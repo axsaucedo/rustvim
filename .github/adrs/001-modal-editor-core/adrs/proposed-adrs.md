@@ -14,6 +14,10 @@ Two decisions carry version 1. Each has one recommendation. Numbers from the ref
 
 **How a check runs.** `make test` replays recorded answers and needs no Neovim. `make parity` makes fresh random cases from a new seed, asks both, shrinks each difference and prints the share that agrees for each family. A new seed on each run means a lookup table cannot pass.
 
+**Real sessions beside random cases.** The first checks of each phase are ordinary editing sessions on real files, typed key by key, with Neovim's answer. Random cases come after them. In another run 10,000 random cases passed while one real use gave a silent wrong answer.
+
+**Holdouts come first.** A separate worker writes the holdout checks of a phase from the intents before its builder starts, and that worker's open questions are settled in the design first.
+
 **What counts as done.** 99.5% on fresh cases, no family under 98%, counted only over cases where the command changed something. Every accepted difference is a file in `exceptions/` with its reason. More than 20 of them and the run may not claim success.
 
 **Stop rule.** If nothing has adopted the engine within a month of version 1, work on it stops. The number can climb for weeks with no user, and a perfect check does not replace one.

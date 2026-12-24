@@ -12,6 +12,9 @@ This repository is built by an autonomous run. The owner is not at the keyboard.
 - **Prove the reference first.** Before relying on a reference program, show it is right in the cases you use, and record where it is wrong.
 - **Never weaken, skip or delete a check to make it pass.** If you think one is wrong, say so in `DECISIONS.md` and leave it.
 - **Holdouts.** `holdout/` holds checks written by a separate worker from the intents, not by the worker that builds the feature. A builder never reads or edits that folder.
+- **Holdouts first.** The holdout checks of a phase are written before its builder starts, and the writer's open questions go back into the design before the build.
+- **Real events first.** The first set of checks of a phase holds the real event and not only generated cases: real files edited with ordinary keys typed one at a time, and for the terminal program a real pty, a real save and the bytes on disk.
+- **Never change directory.** No `cd` in a script or a shared command. Use full paths, `git -C` or `make -C`, so no shell ends up in `holdout/` or another worker's folder.
 - **Forbidden dependencies.** `FORBIDDEN.md` lists what may not be borrowed, so the run cannot import the hard part. `make lint` fails if one appears.
 - **Count three things, not one.** Changes to the product, to its checks, and to records. `make count` prints them.
 - **Decisions.** Where you would ask the owner, take the default the research page gives, or the simplest reversible choice, and add a line to `DECISIONS.md`: the question, what you chose, why, and how to undo it. If something truly cannot go on without him, write it under "Waiting on the owner" and carry on with everything else.
