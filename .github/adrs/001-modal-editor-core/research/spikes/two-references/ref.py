@@ -12,6 +12,8 @@ CMD = {
     'nvim': ['/opt/homebrew/bin/nvim', '-u', 'NONE', '-i', 'NONE', '-n'] + SETUP,
     'vim': ['/usr/bin/vim', '-Nu', 'NONE', '-i', 'NONE', '-n'] + SETUP,
 }
+# A pipe that never ends. With no input at all Vim quits as soon as it waits, for example after Esc [.
+HOLD = os.pipe()[0]
 # Three Esc leave any mode or prompt before the undo walk.
 TAIL = b'\x1f\x1b\x1b\x1b\x1e'
 
@@ -20,7 +22,7 @@ def parse(path):
     if not os.path.exists(path):
         return None
     with open(path, 'rb') as f:
-        return dict(line.split(b' ', 1) for line in f.read().splitlines())
+        return dict(line.split(b' ', 1) for line in f.read().split(b'\n')[:-1])
 
 
 def ask(editor, text, keys, route='', extra=(), timeout=10):
@@ -43,7 +45,7 @@ def ask(editor, text, keys, route='', extra=(), timeout=10):
             script = ['-s', 'keys'] if route == 'script' else []
             env['ROUTE'] = '' if script else route
             subprocess.run(CMD[editor] + quiet + list(extra) + script + ['text'], cwd=d, env=env, timeout=timeout,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                           stdin=HOLD, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             return None
         return parse(out)

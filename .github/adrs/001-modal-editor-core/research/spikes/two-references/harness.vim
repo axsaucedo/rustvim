@@ -57,11 +57,22 @@ for k in ['<C-W>', '<C-Z>', '<C-]>', '<C-T>', 'K', '!', 'ZZ', 'ZQ', 'gQ', 'gx', 
 endfor
 set shell=/usr/bin/false keywordprg=:echo
 
+if !has('nvim') && $ROUTE != ''
+  " Fed keys have no pauses, so Vim takes Esc [ or Esc ] for the start of a terminal reply, and CTRL-H for the Backspace key.
+  " Options turn most of that off, but not Esc ], so there the rest waits until Vim has read the Esc.
+  set noesckeys ttimeoutlen=0 t_RV= t_u7= t_RB= t_RF= t_RC= t_RS= t_kb= t_kD=
+endif
+
 " The keys must go in as typed input. With -s neither editor closes an undo step between commands, so one u takes back everything.
 " $ROUTE is empty when a real terminal types them.
 let s:keys = $ROUTE == '' ? '' : join(readfile('keys', 'b'), "\n")
 if $ROUTE == 'input'
   if nvim_input(substitute(s:keys, '<', '<lt>', 'g')) < len(s:keys) | cquit! | endif
 elseif $ROUTE == 'feed'
-  call feedkeys(s:keys, 't')
+  let s:parts = split(s:keys, "\x1b\\zs\\ze]")
+  func! Feed(timer)
+    call feedkeys(remove(s:parts, 0), 't')
+    if !empty(s:parts) | call timer_start(1, 'Feed') | endif
+  endfunc
+  call Feed(0)
 endif
