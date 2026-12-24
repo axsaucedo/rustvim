@@ -430,11 +430,6 @@ impl Editor {
         let last = self.last();
         self.marks.start.line = self.marks.start.line.min(last);
         self.marks.end.line = self.marks.end.line.min(last);
-        if let Some(area) = &mut self.marks.visual {
-            area.start.line = area.start.line.min(last);
-            area.end.line = area.end.line.min(last);
-        }
-
         self.cursor = target.unwrap_or(Pos { line: MAX, col: 0 });
         self.cursor.line = self.cursor.line.min(last);
         if was_empty && self.lines == [""] {

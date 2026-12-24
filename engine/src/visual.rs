@@ -293,6 +293,7 @@ impl Editor {
             _ => {
                 span.shape = Shape::Block;
                 self.square(&mut span, columns);
+                span.end.col += len_at(self.line(span.end.line), span.end.col).max(1) - 1;
             }
         }
         span
@@ -341,6 +342,12 @@ impl Editor {
         if span.shape == Shape::Lines {
             span.start.col = 0;
         }
+        // The line end is not a character that it replaces.
+        let to_line_end = !span.inclusive && span.end.col == 0;
+        if span.shape == Shape::Chars && to_line_end {
+            span.end.line -= 1;
+            span.end.col = self.line(span.end.line).len();
+        }
         let mut end = span.end;
         if span.shape == Shape::Block {
             end.line = self.replace_block(&span, new, c.literal);
@@ -364,9 +371,7 @@ impl Editor {
                     text.push(new);
                 }
                 if line == span.end.line {
-                    end.col = text
-                        .len()
-                        .saturating_sub(usize::from(span.shape == Shape::Lines || span.inclusive));
+                    end.col = text.len().saturating_sub(usize::from(!to_line_end));
                 }
                 text.push_str(&self.line(line)[at.min(len)..]);
                 self.set_line(line, text);
@@ -432,6 +437,9 @@ impl Editor {
         self.run_visual(delete, mode, start);
         let empty = self.empty;
         let by_line = mode == 'V';
+        if by_line {
+            self.go_to_column(0);
+        }
         let mut how = crate::command::paste_of(c);
         let below = !how.before;
         // Behind the end of the line or of the text there is nothing to put it in front of.
@@ -452,15 +460,19 @@ impl Editor {
         if let Some(area) = &mut self.marks.visual {
             (area.start, area.end) = (self.marks.start, self.marks.end);
         }
-        if empty && !self.empty && self.last() > 1 && self.line(self.last()).is_empty() {
-            let cursor = self.cursor;
-            self.cursor.line = self.last();
-            self.remove_lines(1, true);
-            if cursor.line <= self.last() {
+        if empty && self.line(self.last()).is_empty() {
+            // Neovim does not save this line for undo.
+            let (cursor, last) = (self.cursor, self.last());
+            if last > 1 {
+                self.cursor.line = last;
+                self.remove_lines(1, false);
                 self.cursor = cursor;
-            } else {
-                self.go_to_column(MAX);
+                if cursor.line == last {
+                    self.cursor.line -= 1;
+                    self.go_to_column(MAX);
+                }
             }
+            self.changed(last + 1, 0);
         }
     }
 
