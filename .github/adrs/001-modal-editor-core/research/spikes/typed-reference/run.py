@@ -1,8 +1,14 @@
 """Record the answers of one route, compare two recordings, measure what the cases really do.
 
-run.py record ROUTE SEED N [JOBS]   routes: rpc burst pty slowpty blindpty normal shared shuffled bare without
+run.py record ROUTE SEED N [JOBS]   routes:
+  rpc again      a fresh process for each case, one key at a time
+  burst normal   all keys in one nvim_input; all keys through :normal!
+  pty slowpty blindpty plainpty   a terminal, waiting for idle between keys; the same but slow; at a fixed pace; that with no option set
+  shared shuffled bare            one process for many cases with the reset recipe; in another order; with only a new buffer
+  without        the case without its focus command
 run.py compare SEED A B [show]
 run.py shrink SEED A B CASE...
+run.py leaks
 run.py effect SEED                            needs the routes rpc and without
 """
 import collections, json, os, random, sys, time
@@ -21,7 +27,8 @@ def without(c):
 def work_one(route):
     if route == "slowpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.4, 0.03)
     if route == "blindpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.2, 0.02, False)
-    return getattr(ref, ("rpc" if route == "without" else route) + "_case")
+    if route == "plainpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.2, 0.02, False, "")
+    return getattr(ref, ("rpc" if route in ("without", "again") else route) + "_case")
 
 
 def work(job):
@@ -92,6 +99,23 @@ def shrink(seed, i, a, b):
     print(i, repr("".join(keys)), text, bad(keys, text))
 
 
+LEAKS = [("register", '"ayw', '"ap'), ("small delete", "x", '"-p'), ("last change", "x", "."), ("last insert", "ihi<Esc>", '".p'), ("last insert, CTRL-A", "ihi<Esc>", "i<C-a><Esc>"),
+         ("last f", "fo", ";"), ("last search", "/o<CR>", "n"), ("search direction", "?o<CR>", "/a<CR>:let @/='o'<CR>n"), ("search offset", "/o/e<CR>", "//<CR>"), ("last substitute", ":s/o/0/<CR>", "&"),
+         ("substitute string", ":s/o/0/<CR>", ":s/a/~/<CR>"), ("last macro", "qaxq@a", "@@"), ("last command line", ":s/o/0/<CR>", "@:"), ("command line register", ":s/o/0/<CR>", '":p'), ("visual area", "vjd", "gv"),
+         ("visual size", "vlld", "1vd"), ("last insert place", "3lix<Esc>", "gix<Esc>"), ("undo", "x", "u"), ("line undo", "x", "U"), ("mark", "ma", "j`a"), ("jump mark", "Gw", "'' "), ("jump list", "Ggg", "<C-o>"),
+         ("change list", "jx", "g;"), ("wanted column", "$", "j"), ("recording", "qax", "q"), ("insert mode", "ix", "x"), ("visual mode", "vj", "x"), ("pending", "2d", "w"), ("virtual replace", "gRab<Esc>", "Rxy<Esc>"), ("history", ":s/o/0/<CR>", ":<Up><CR>")]
+
+
+def leaks():
+    """One case leaves something behind, the next one asks for it. The answer must be that of a fresh process."""
+    t = ["foo boa one", "two oak", "three"]
+    for name, first, then in LEAKS:
+        want, got = ref.rpc_case(t, then, True), {}
+        for full in (False, True):
+            s = ref.Shared(full); s.case(t, first); got[full] = ref.diff(want, s.case(t, then, True)); s.close()
+        print("%-22s new buffer only: %-8s with the recipe: %s" % (name, "leaks" if got[False] else "clean", " ".join(got[True]) or "clean"))
+
+
 def effect(seed):
     A, B = load(seed, "rpc"), load(seed, "without")
     all_, did, text = collections.Counter(), collections.Counter(), collections.Counter()
@@ -112,6 +136,7 @@ if __name__ == "__main__":
     if cmd == "record":
         out = record(a[0], a[1], range(int(a[2])), int(a[3]) if len(a) > 3 else 10)
         json.dump(out, open(path(a[1], a[0]), "w"))
+    elif cmd == "leaks": leaks()
     elif cmd == "shrink":
         for i in a[3:]: shrink(a[0], int(i), a[1], a[2])
     elif cmd == "compare": compare(a[0], a[1], a[2], int(a[3]) if len(a) > 3 else 0)

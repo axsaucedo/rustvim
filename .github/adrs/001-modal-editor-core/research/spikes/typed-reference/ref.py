@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(HERE + "/../../../../../..")
 TMP = ROOT + "/tmp/typed-reference"
 FLAGS = ["-u", "NONE", "-i", "NONE", "-n"]
-LIMIT = 10  # seconds before a case counts as a runaway
+LIMIT = 5  # seconds before a case counts as a runaway
 
 
 def env(d):
@@ -148,7 +148,7 @@ return out
 
 
 # Neovim pauses up to 4 seconds after an error so that a person can read it. These two options remove nearly all of those pauses.
-QUIET = "set noshowmode cmdheight=3"
+QUIET = "set noshowmode cmdheight=3 | "
 # Where the jump mark starts on an indented first line depends on whether a terminal is attached, so every route sets it.
 START = "call cursor(1, 1) | call setpos(\"''\", [0, 1, 1, 0])"
 
@@ -207,7 +207,7 @@ class Embedded:
 def fresh(text, extra, ask):
     """One process for one case. ask() types the keys and says whether the editor is blocked."""
     n = Embedded(text)
-    n.rpc.call("nvim_command", QUIET + " | " + START)
+    n.rpc.call("nvim_command", QUIET + START)
     try: return cancel_and_walk(n.rpc, ask(n.rpc), extra)
     except Timeout: return {"timeout": True}
     except EOFError: return {"gone": True}
@@ -240,8 +240,8 @@ def normal_case(text, keys, extra=False):
 ESC_GAP = 0.12  # the terminal side of nvim waits 50 ms (ttimeoutlen) before a lone Escape is an Escape
 
 
-def pty_case(text, keys, extra=False, esc_gap=ESC_GAP, key_gap=0.003, paced=True):
-    """nvim in a real 80x24 terminal, with no option touched. Keys go in as terminal bytes; state comes back over a socket.
+def pty_case(text, keys, extra=False, esc_gap=ESC_GAP, key_gap=0.003, paced=True, options=QUIET):
+    """nvim in a real 80x24 terminal. Keys go in as terminal bytes; state comes back over a socket.
     paced: wait until nvim is idle before each next key. Otherwise the keys come at a fixed pace and nothing asks in between."""
     d = workdir(); sock = "./s"  # relative, since macOS allows 104 bytes for a socket path
     os.chdir(d)
@@ -277,7 +277,7 @@ def pty_case(text, keys, extra=False, esc_gap=ESC_GAP, key_gap=0.003, paced=True
         # Focus events travel through the terminal behind the keys, so the last one says that all keys have arrived.
         rpc.lua("""local ch = ...
           vim.api.nvim_create_autocmd('FocusGained', {callback = function() vim.rpcnotify(ch, 'focus') end})""", rpc.call("nvim_get_chan_info", 0)["id"])
-        rpc.call("nvim_command", START)
+        rpc.call("nvim_command", options + START)
         os.write(master, b"\x1b[I")
         wait_focus(rpc, drain, 20)
         for t in tokens(keys):
@@ -327,7 +327,7 @@ if full then
   for r in ('0123456789-abcdefghijklmnopqrstuvwxyz"'):gmatch('.') do f.setreg(r, {}) end
   f.setreg('/', '')
   vim.v.searchforward = 1
-  f.setcharsearch({char = '', forward = 1, ['until'] = 0})
+  f.setcharsearch({char = '', forward = 1, ['until'] = 1})
   f.histdel(':') f.histdel('/')
 end
 vim.cmd('silent! %bwipeout!')
