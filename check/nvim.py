@@ -106,7 +106,8 @@ return s
 # its start shows it, and is asked again in a new Neovim.
 OLD = chr(0xE041)  # not U+E000: Neovim keeps the byte 80 in another spelling in "."
 # The first yl is for zy: Neovim keeps leaving out trailing blanks from deleted blocks until the next y.
-PRIME = "ylqzq@z:s/%s/%s/<CR>vdi%s<Esc>" % (OLD, OLD, OLD)
+# The 0 at the end is for d<C-v>gg: whether a line motion takes its last character is left from the motion before it.
+PRIME = "ylqzq@z:s/%s/%s/<CR>vdi%s<Esc>0" % (OLD, OLD, OLD)
 LEFT = {"reg .": "v " + OLD, "reg :": "v s/%s/%s/" % (OLD, OLD), "reg /": "v " + OLD, "reg z": "v i" + OLD + "\\x1b"}
 RESET = r"""
 local file, old = ...
