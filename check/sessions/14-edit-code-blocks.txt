@@ -7,7 +7,7 @@ u
 4Gfddt!yi(
 ci(x<Esc>
 u
-5Gci"mode {} now<Esc>
+5G0ci"mode {} now<Esc>
 6Gf"va"~
 3GviBo<Esc>
 VjjjD
