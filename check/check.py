@@ -63,7 +63,7 @@ def squeeze(states):
     """Only what changes from one state to the next, and a digest in place of a long value."""
     out, last = [], {}
     for s in states:
-        s = {k: digest(v) if len(v) > 300 else v for k, v in s.items()}
+        s = {k: digest(v) if len(v) > 300 else v for k, v in sorted(s.items())}  # in order, so that recording again shows what changed
         out.append({**{k: v for k, v in s.items() if last.get(k) != v}, **{k: None for k in last if k not in s}})
         last = s
     return out
