@@ -1,0 +1,827 @@
+mode	keys	intent	family	generator	reason
+insert	CTRL-@	5	insert	yes	
+insert	CTRL-A	5	insert	yes	
+insert	CTRL-C	5	insert	yes	
+insert	CTRL-D	5	insert	yes	
+insert	CTRL-E	5	insert	yes	
+insert	CTRL-G CTRL-J	5	insert	yes	
+insert	CTRL-G j	5	insert	yes	
+insert	CTRL-G <Down>	5	insert	yes	
+insert	CTRL-G CTRL-K	5	insert	yes	
+insert	CTRL-G k	5	insert	yes	
+insert	CTRL-G <Up>	5	insert	yes	
+insert	CTRL-G u	5	insert	yes	
+insert	CTRL-G U	5	insert	yes	
+insert	<BS>	5	insert	yes	
+insert	{char1}<BS>{char2}	out	-	yes	digraphs
+insert	CTRL-H	5	insert	yes	
+insert	<Tab>	5	insert	yes	
+insert	CTRL-I	5	insert	yes	
+insert	<NL>	5	insert	yes	
+insert	CTRL-J	5	insert	yes	
+insert	CTRL-K {char1} {char2}	out	-	yes	digraphs
+insert	<CR>	5	insert	yes	
+insert	CTRL-M	5	insert	yes	
+insert	CTRL-N	out	-	yes	completion
+insert	CTRL-O	5	insert	yes	
+insert	CTRL-P	out	-	yes	completion
+insert	CTRL-Q	5	insert	yes	
+insert	CTRL-SHIFT-Q {char}	out	-	yes	depends on the terminal's key encoding; CTRL-V does the same
+insert	CTRL-R {register}	7	register	yes	
+insert	CTRL-R CTRL-R {register}	7	register	yes	
+insert	CTRL-R CTRL-O {register}	7	register	yes	
+insert	CTRL-R CTRL-P {register}	7	register	yes	
+insert	CTRL-T	5	insert	yes	
+insert	CTRL-U	5	insert	yes	
+insert	CTRL-V {char}	5	insert	yes	
+insert	CTRL-SHIFT-V {char}	out	-	yes	depends on the terminal's key encoding; CTRL-V does the same
+insert	CTRL-V {number}	5	insert	yes	
+insert	CTRL-W	5	insert	yes	
+insert	CTRL-X {mode}	out	-	yes	completion
+insert	CTRL-Y	5	insert	yes	
+insert	<Esc>	5	insert	yes	
+insert	CTRL-[	5	insert	yes	
+insert	CTRL-\ CTRL-N	out	-	yes	only the harness needs it, to get back to normal mode
+insert	CTRL-\ CTRL-G	out	-	yes	only the harness needs it, to get back to normal mode
+insert	CTRL-]	out	-	yes	abbreviations
+insert	CTRL-^	out	-	yes	needs a language map or 'allowrevins'
+insert	CTRL-_	out	-	yes	needs a language map or 'allowrevins'
+insert	0 CTRL-D	5	insert	yes	
+insert	^ CTRL-D	5	insert	yes	
+insert	<Del>	5	insert	yes	
+insert	<Left>	5	insert	yes	
+insert	<S-Left>	5	insert	yes	
+insert	<C-Left>	5	insert	yes	
+insert	<Right>	5	insert	yes	
+insert	<S-Right>	5	insert	yes	
+insert	<C-Right>	5	insert	yes	
+insert	<Up>	5	insert	yes	
+insert	<S-Up>	out	-	yes	scrolling
+insert	<Down>	5	insert	yes	
+insert	<S-Down>	out	-	yes	scrolling
+insert	<Home>	5	insert	yes	
+insert	<C-Home>	5	insert	yes	
+insert	<End>	5	insert	yes	
+insert	<C-End>	5	insert	yes	
+insert	<PageUp>	out	-	yes	scrolling
+insert	<PageDown>	out	-	yes	scrolling
+insert	<F1>	out	-	never	opens a help window
+insert	<Help>	out	-	never	opens a help window
+insert	<Insert>	5	insert	yes	
+insert	<LeftMouse>	out	-	yes	mouse
+insert	<ScrollWheelDown>	out	-	yes	mouse
+insert	<S-ScrollWheelDown>	out	-	yes	mouse
+insert	<ScrollWheelUp>	out	-	yes	mouse
+insert	<S-ScrollWheelUp>	out	-	yes	mouse
+insert	<ScrollWheelLeft>	out	-	yes	mouse
+insert	<S-ScrollWheelLeft>	out	-	yes	mouse
+insert	<ScrollWheelRight>	out	-	yes	mouse
+insert	<S-ScrollWheelRight>	out	-	yes	mouse
+insert	CTRL-X CTRL-D	out	-	yes	completion
+insert	CTRL-X CTRL-E	out	-	yes	scrolling
+insert	CTRL-X CTRL-F	out	-	never	completion; reads the owner's folders
+insert	CTRL-X CTRL-I	out	-	yes	completion
+insert	CTRL-X CTRL-K	out	-	yes	completion
+insert	CTRL-X CTRL-L	out	-	yes	completion
+insert	CTRL-X CTRL-N	out	-	yes	completion
+insert	CTRL-X CTRL-O	out	-	yes	completion
+insert	CTRL-X CTRL-P	out	-	yes	completion
+insert	CTRL-X CTRL-S	out	-	yes	completion
+insert	CTRL-X CTRL-T	out	-	yes	completion
+insert	CTRL-X CTRL-Y	out	-	yes	scrolling
+insert	CTRL-X CTRL-U	out	-	yes	completion
+insert	CTRL-X CTRL-V	out	-	yes	completion
+insert	CTRL-X CTRL-Z	out	-	yes	completion
+insert	CTRL-X CTRL-]	out	-	yes	completion
+insert	CTRL-X s	out	-	yes	completion
+completion-menu	CTRL-E	out	-	yes	completion
+completion-menu	CTRL-Y	out	-	yes	completion
+normal	CTRL-A	out	-	yes	adding to a number: no intent names it
+normal	CTRL-B	out	-	yes	scrolling
+normal	CTRL-C	out	-	yes	only stops a running command
+normal	CTRL-D	out	-	yes	scrolling
+normal	CTRL-E	out	-	yes	scrolling
+normal	CTRL-F	out	-	yes	scrolling
+normal	CTRL-G	out	-	yes	shows a message only
+normal	<BS>	1	motion	yes	
+normal	CTRL-H	1	motion	yes	
+normal	<Tab>	13	mark	yes	
+normal	CTRL-I	13	mark	yes	
+normal	<NL>	1	motion	yes	
+normal	<S-NL>	out	-	yes	scrolling
+normal	CTRL-J	1	motion	yes	
+normal	CTRL-L	out	-	yes	redraws the screen
+normal	<CR>	1	motion	yes	
+normal	<S-CR>	out	-	yes	scrolling
+normal	CTRL-M	1	motion	yes	
+normal	CTRL-N	1	motion	yes	
+normal	CTRL-O	13	mark	yes	
+normal	CTRL-P	1	motion	yes	
+normal	CTRL-R	8	undo	yes	
+normal	CTRL-T	out	-	never	tags; may leave the buffer
+normal	CTRL-U	out	-	yes	scrolling
+normal	CTRL-V	6	visual	yes	
+normal	CTRL-W {char}	out	-	never	windows; takes the next key
+normal	CTRL-X	out	-	yes	adding to a number: no intent names it
+normal	CTRL-Y	out	-	yes	scrolling
+normal	CTRL-Z	out	-	never	suspends the editor
+normal	CTRL-\ CTRL-N	out	-	yes	only the harness needs it, to get back to normal mode
+normal	CTRL-\ CTRL-G	out	-	yes	only the harness needs it, to get back to normal mode
+normal	CTRL-]	out	-	never	tags; may leave the buffer
+normal	CTRL-^	out	-	never	leaves the buffer
+normal	CTRL-<Tab>	out	-	never	tab pages
+normal	<Space>	1	motion	yes	
+normal	!{motion}{filter}	out	-	never	runs a shell command
+normal	!!{filter}	out	-	never	runs a shell command
+normal	"{register}	7	register	yes	
+normal	#	10	search	yes	
+normal	$	1	motion	yes	
+normal	%	1	motion-block	yes	
+normal	{count}%	1	motion	yes	
+normal	&	11	substitute	yes	
+normal	'{a-zA-Z0-9}	13	mark	yes	
+normal	''	13	mark	yes	
+normal	'(	13	mark	yes	
+normal	')	13	mark	yes	
+normal	'<	13	mark	yes	
+normal	'>	13	mark	yes	
+normal	'[	13	mark	yes	
+normal	']	13	mark	yes	
+normal	'{	13	mark	yes	
+normal	'}	13	mark	yes	
+normal	(	1	motion-block	yes	
+normal	)	1	motion-block	yes	
+normal	*	10	search	yes	
+normal	+	1	motion	yes	
+normal	<S-+>	out	-	yes	scrolling
+normal	,	2	find-char	yes	
+normal	-	1	motion	yes	
+normal	<S-->	out	-	yes	scrolling
+normal	.	9	repeat	yes	
+normal	/{pattern}<CR>	10	search	yes	
+normal	/<CR>	10	search	yes	
+normal	0	1	motion	yes	
+normal	1	1	motion	yes	
+normal	2	1	motion	yes	
+normal	3	1	motion	yes	
+normal	4	1	motion	yes	
+normal	5	1	motion	yes	
+normal	6	1	motion	yes	
+normal	7	1	motion	yes	
+normal	8	1	motion	yes	
+normal	9	1	motion	yes	
+normal	:	11	substitute	yes	
+normal	{count}:	11	substitute	yes	
+normal	;	2	find-char	yes	
+normal	<{motion}	3	operator	yes	
+normal	<<	3	operator	yes	
+normal	={motion}	out	-	yes	indents by C rules when no option is set: no intent names it
+normal	==	out	-	yes	indents by C rules when no option is set: no intent names it
+normal	>{motion}	3	operator	yes	
+normal	>>	3	operator	yes	
+normal	?{pattern}<CR>	10	search	yes	
+normal	?<CR>	10	search	yes	
+normal	@{a-z}	12	macro	yes	
+normal	@:	out	-	yes	repeats an Ex command: no intent names it; safe only if every ":" line typed was safe
+normal	@@	12	macro	yes	
+normal	A	5	insert	yes	
+normal	B	1	motion	yes	
+normal	C	3	operator	yes	
+normal	D	3	operator	yes	
+normal	E	1	motion	yes	
+normal	F{char}	2	find-char	yes	
+normal	G	1	motion	yes	
+normal	H	out	-	yes	depends on the window
+normal	I	5	insert	yes	
+normal	J	3	operator	yes	
+normal	K	out	-	never	runs a program (:Man)
+normal	L	out	-	yes	depends on the window
+normal	M	out	-	yes	depends on the window
+normal	N	10	search	yes	
+normal	O	5	insert	yes	
+normal	P	7	register	yes	
+normal	R	5	insert	yes	
+normal	S	3	operator	yes	
+normal	T{char}	2	find-char	yes	
+normal	U	8	undo	yes	
+normal	V	6	visual	yes	
+normal	W	1	motion	yes	
+normal	X	3	operator	yes	
+normal	Y	7	register	yes	
+normal	ZZ	out	-	never	leaves the editor
+normal	ZQ	out	-	never	leaves the editor
+normal	[{char}	out	-	yes	only a prefix; its commands have their own rows
+normal	]{char}	out	-	yes	only a prefix; its commands have their own rows
+normal	^	1	motion	yes	
+normal	_	1	motion	yes	
+normal	`{a-zA-Z0-9}	13	mark	yes	
+normal	`(	13	mark	yes	
+normal	`)	13	mark	yes	
+normal	`<	13	mark	yes	
+normal	`>	13	mark	yes	
+normal	`[	13	mark	yes	
+normal	`]	13	mark	yes	
+normal	``	13	mark	yes	
+normal	`{	13	mark	yes	
+normal	`}	13	mark	yes	
+normal	a	5	insert	yes	
+normal	b	1	motion	yes	
+normal	c{motion}	3	operator	yes	
+normal	cc	3	operator	yes	
+normal	d{motion}	3	operator	yes	
+normal	dd	3	operator	yes	
+normal	do	out	-	yes	diff mode
+normal	dp	out	-	yes	diff mode
+normal	e	1	motion	yes	
+normal	f{char}	2	find-char	yes	
+normal	g{char}	out	-	yes	only a prefix; its commands have their own rows
+normal	h	1	motion	yes	
+normal	i	5	insert	yes	
+normal	j	1	motion	yes	
+normal	k	1	motion	yes	
+normal	l	1	motion	yes	
+normal	m{A-Za-z}	13	mark	yes	
+normal	n	10	search	yes	
+normal	o	5	insert	yes	
+normal	p	7	register	yes	
+normal	q{0-9a-zA-Z"}	12	macro	yes	
+normal	q	12	macro	yes	
+normal	Q	12	macro	yes	
+normal	q:	out	-	never	opens the command-line window
+normal	q/	out	-	never	opens the command-line window
+normal	q?	out	-	never	opens the command-line window
+normal	r{char}	5	insert	yes	
+normal	s	3	operator	yes	
+normal	t{char}	2	find-char	yes	
+normal	u	8	undo	yes	
+normal	v	6	visual	yes	
+normal	w	1	motion	yes	
+normal	x	3	operator	yes	
+normal	y{motion}	7	register	yes	
+normal	yy	7	register	yes	
+normal	z{char}	out	-	yes	only a prefix; its commands have their own rows
+normal	{	1	motion-block	yes	
+normal	|	1	motion	yes	
+normal	}	1	motion-block	yes	
+normal	~	3	operator	yes	
+normal	~{motion}	out	-	yes	needs 'tildeop'
+normal	<C-End>	1	motion	yes	
+normal	<C-Home>	1	motion	yes	
+normal	<C-Left>	1	motion	yes	
+normal	<C-LeftMouse>	out	-	yes	mouse
+normal	<C-Right>	1	motion	yes	
+normal	<C-RightMouse>	out	-	yes	mouse
+normal	<C-Tab>	out	-	never	tab pages
+normal	<Del>	3	operator	yes	
+normal	{count}<Del>	1	motion	yes	
+normal	<Down>	1	motion	yes	
+normal	<End>	1	motion	yes	
+normal	<F1>	out	-	never	opens a help window
+normal	<Help>	out	-	never	opens a help window
+normal	<Home>	1	motion	yes	
+normal	<Insert>	5	insert	yes	
+normal	<Left>	1	motion	yes	
+normal	<LeftMouse>	out	-	yes	mouse
+normal	<MiddleMouse>	out	-	yes	mouse
+normal	<PageDown>	out	-	yes	scrolling
+normal	<PageUp>	out	-	yes	scrolling
+normal	<Right>	1	motion	yes	
+normal	<RightMouse>	out	-	yes	mouse
+normal	<S-Down>	out	-	yes	scrolling
+normal	<S-Left>	1	motion	yes	
+normal	<S-LeftMouse>	out	-	yes	mouse
+normal	<S-Right>	1	motion	yes	
+normal	<S-RightMouse>	out	-	yes	mouse
+normal	<S-Up>	out	-	yes	scrolling
+normal	<Undo>	out	-	yes	no such key on a terminal; u does the same
+normal	<Up>	1	motion	yes	
+normal	<ScrollWheelDown>	out	-	yes	mouse
+normal	<S-ScrollWheelDown>	out	-	yes	mouse
+normal	<ScrollWheelUp>	out	-	yes	mouse
+normal	<S-ScrollWheelUp>	out	-	yes	mouse
+normal	<ScrollWheelLeft>	out	-	yes	mouse
+normal	<S-ScrollWheelLeft>	out	-	yes	mouse
+normal	<ScrollWheelRight>	out	-	yes	mouse
+normal	<S-ScrollWheelRight>	out	-	yes	mouse
+text-object	a"	4	text-object	yes	
+text-object	a'	4	text-object	yes	
+text-object	a(	4	text-object	yes	
+text-object	a)	4	text-object	yes	
+text-object	a<	4	text-object	yes	
+text-object	a>	4	text-object	yes	
+text-object	aB	4	text-object	yes	
+text-object	aW	4	text-object	yes	
+text-object	a[	4	text-object	yes	
+text-object	a]	4	text-object	yes	
+text-object	a`	4	text-object	yes	
+text-object	ab	4	text-object	yes	
+text-object	ap	4	text-object	yes	
+text-object	as	4	text-object	yes	
+text-object	at	4	text-object	yes	
+text-object	aw	4	text-object	yes	
+text-object	a{	4	text-object	yes	
+text-object	a}	4	text-object	yes	
+text-object	i"	4	text-object	yes	
+text-object	i'	4	text-object	yes	
+text-object	i(	4	text-object	yes	
+text-object	i)	4	text-object	yes	
+text-object	i<	4	text-object	yes	
+text-object	i>	4	text-object	yes	
+text-object	iB	4	text-object	yes	
+text-object	iW	4	text-object	yes	
+text-object	i[	4	text-object	yes	
+text-object	i]	4	text-object	yes	
+text-object	i`	4	text-object	yes	
+text-object	ib	4	text-object	yes	
+text-object	ip	4	text-object	yes	
+text-object	is	4	text-object	yes	
+text-object	it	4	text-object	yes	
+text-object	iw	4	text-object	yes	
+text-object	i{	4	text-object	yes	
+text-object	i}	4	text-object	yes	
+window	CTRL-W CTRL-B	out	-	never	windows
+window	CTRL-W CTRL-C	out	-	never	windows
+window	CTRL-W CTRL-D	out	-	never	windows
+window	CTRL-W CTRL-F	out	-	never	windows
+window	CTRL-W CTRL-H	out	-	never	windows
+window	CTRL-W CTRL-I	out	-	never	windows
+window	CTRL-W CTRL-J	out	-	never	windows
+window	CTRL-W CTRL-K	out	-	never	windows
+window	CTRL-W CTRL-L	out	-	never	windows
+window	CTRL-W CTRL-N	out	-	never	windows
+window	CTRL-W CTRL-O	out	-	never	windows
+window	CTRL-W CTRL-P	out	-	never	windows
+window	CTRL-W CTRL-Q	out	-	never	windows
+window	CTRL-W CTRL-R	out	-	never	windows
+window	CTRL-W CTRL-S	out	-	never	windows
+window	CTRL-W CTRL-T	out	-	never	windows
+window	CTRL-W CTRL-V	out	-	never	windows
+window	CTRL-W CTRL-W	out	-	never	windows
+window	CTRL-W CTRL-X	out	-	never	windows
+window	CTRL-W CTRL-Z	out	-	never	windows
+window	CTRL-W CTRL-]	out	-	never	windows
+window	CTRL-W CTRL-^	out	-	never	windows
+window	CTRL-W CTRL-_	out	-	never	windows
+window	CTRL-W +	out	-	never	windows
+window	CTRL-W -	out	-	never	windows
+window	CTRL-W <	out	-	never	windows
+window	CTRL-W =	out	-	never	windows
+window	CTRL-W >	out	-	never	windows
+window	CTRL-W H	out	-	never	windows
+window	CTRL-W J	out	-	never	windows
+window	CTRL-W K	out	-	never	windows
+window	CTRL-W L	out	-	never	windows
+window	CTRL-W P	out	-	never	windows
+window	CTRL-W R	out	-	never	windows
+window	CTRL-W S	out	-	never	windows
+window	CTRL-W T	out	-	never	windows
+window	CTRL-W W	out	-	never	windows
+window	CTRL-W ]	out	-	never	windows
+window	CTRL-W ^	out	-	never	windows
+window	CTRL-W _	out	-	never	windows
+window	CTRL-W b	out	-	never	windows
+window	CTRL-W c	out	-	never	windows
+window	CTRL-W d	out	-	never	windows
+window	CTRL-W f	out	-	never	windows
+window	CTRL-W F	out	-	never	windows
+window	CTRL-W g CTRL-]	out	-	never	windows
+window	CTRL-W g ]	out	-	never	windows
+window	CTRL-W g }	out	-	never	windows
+window	CTRL-W g f	out	-	never	windows
+window	CTRL-W g F	out	-	never	windows
+window	CTRL-W g t	out	-	never	windows
+window	CTRL-W g T	out	-	never	windows
+window	CTRL-W g <Tab>	out	-	never	windows
+window	CTRL-W h	out	-	never	windows
+window	CTRL-W i	out	-	never	windows
+window	CTRL-W j	out	-	never	windows
+window	CTRL-W k	out	-	never	windows
+window	CTRL-W l	out	-	never	windows
+window	CTRL-W n	out	-	never	windows
+window	CTRL-W o	out	-	never	windows
+window	CTRL-W p	out	-	never	windows
+window	CTRL-W q	out	-	never	windows
+window	CTRL-W r	out	-	never	windows
+window	CTRL-W s	out	-	never	windows
+window	CTRL-W t	out	-	never	windows
+window	CTRL-W v	out	-	never	windows
+window	CTRL-W w	out	-	never	windows
+window	CTRL-W x	out	-	never	windows
+window	CTRL-W z	out	-	never	windows
+window	CTRL-W |	out	-	never	windows
+window	CTRL-W }	out	-	never	windows
+window	CTRL-W <Down>	out	-	never	windows
+window	CTRL-W <Up>	out	-	never	windows
+window	CTRL-W <Left>	out	-	never	windows
+window	CTRL-W <Right>	out	-	never	windows
+bracket	[ CTRL-D	out	-	never	include-file search; may leave the buffer
+bracket	[ CTRL-I	out	-	never	include-file search; may leave the buffer
+bracket	[#	out	-	yes	C comments and preprocessor lines
+bracket	['	13	mark	yes	
+bracket	[(	1	motion-block	yes	
+bracket	[*	out	-	yes	C comments and preprocessor lines
+bracket	[`	13	mark	yes	
+bracket	[/	out	-	yes	C comments and preprocessor lines
+bracket	[D	out	-	never	include-file search; shows a list and waits for a key
+bracket	[I	out	-	never	include-file search; shows a list and waits for a key
+bracket	[P	7	register	yes	
+bracket	[[	out	-	yes	sections: intent 1 does not name them
+bracket	[]	out	-	yes	sections: intent 1 does not name them
+bracket	[c	out	-	yes	diff mode
+bracket	[d	out	-	yes	include-file search; shows a message
+bracket	[f	out	-	never	opens a file
+bracket	[i	out	-	yes	include-file search; shows a message
+bracket	[m	out	-	yes	program structure: intent 1 does not name it
+bracket	[p	7	register	yes	
+bracket	[s	out	-	yes	spelling
+bracket	[z	out	-	yes	folds
+bracket	[{	1	motion-block	yes	
+bracket	[<MiddleMouse>	out	-	yes	mouse
+bracket	] CTRL-D	out	-	never	include-file search; may leave the buffer
+bracket	] CTRL-I	out	-	never	include-file search; may leave the buffer
+bracket	]#	out	-	yes	C comments and preprocessor lines
+bracket	]'	13	mark	yes	
+bracket	])	1	motion-block	yes	
+bracket	]*	out	-	yes	C comments and preprocessor lines
+bracket	]`	13	mark	yes	
+bracket	]/	out	-	yes	C comments and preprocessor lines
+bracket	]D	out	-	never	include-file search; shows a list and waits for a key
+bracket	]I	out	-	never	include-file search; shows a list and waits for a key
+bracket	]P	7	register	yes	
+bracket	][	out	-	yes	sections: intent 1 does not name them
+bracket	]]	out	-	yes	sections: intent 1 does not name them
+bracket	]c	out	-	yes	diff mode
+bracket	]d	out	-	yes	include-file search; shows a message
+bracket	]f	out	-	never	opens a file
+bracket	]i	out	-	yes	include-file search; shows a message
+bracket	]m	out	-	yes	program structure: intent 1 does not name it
+bracket	]p	7	register	yes	
+bracket	]s	out	-	yes	spelling
+bracket	]z	out	-	yes	folds
+bracket	]}	1	motion-block	yes	
+bracket	]<MiddleMouse>	out	-	yes	mouse
+g	g CTRL-G	out	-	yes	shows a message only
+g	g CTRL-H	out	-	yes	select mode
+g	g CTRL-]	out	-	never	tags; may leave the buffer
+g	g#	10	search	yes	
+g	g$	out	-	yes	screen lines: depend on the window's width
+g	g&	11	substitute	yes	
+g	g'{mark}	13	mark	yes	
+g	g`{mark}	13	mark	yes	
+g	g*	10	search	yes	
+g	g+	out	-	yes	walks the undo tree by time: intent 8 names undo and redo only
+g	g,	out	-	yes	change list: intent 13 names marks, and the jump list is enough to go back
+g	g-	out	-	yes	walks the undo tree by time: intent 8 names undo and redo only
+g	g0	out	-	yes	screen lines: depend on the window's width
+g	g8	out	-	yes	shows a message only
+g	g;	out	-	yes	change list: intent 13 names marks, and the jump list is enough to go back
+g	g<	out	-	never	shows old output and waits for a key
+g	g?	out	-	yes	rot13: no intent names it
+g	g??	out	-	yes	rot13: no intent names it
+g	g?g?	out	-	yes	rot13: no intent names it
+g	gD	out	-	yes	program structure: no intent names it
+g	gE	1	motion	yes	
+g	gH	out	-	yes	select mode
+g	gI	5	insert	yes	
+g	gJ	3	operator	yes	
+g	gN	10	search	yes	
+g	gP	7	register	yes	
+g	gQ	out	-	never	enters Ex mode, where every later key is a command line
+g	gR	out	-	yes	virtual replace: depends on tab width
+g	gT	out	-	never	tab pages
+g	gU{motion}	3	operator	yes	
+g	gV	out	-	yes	select mode
+g	g]	out	-	never	tags; may leave the buffer
+g	g^	out	-	yes	screen lines: depend on the window's width
+g	g_	1	motion	yes	
+g	ga	out	-	yes	shows a message only
+g	gd	out	-	yes	program structure: no intent names it
+g	ge	1	motion	yes	
+g	gf	out	-	never	opens a file
+g	gF	out	-	never	opens a file
+g	gg	1	motion	yes	
+g	gh	out	-	yes	select mode
+g	gi	5	insert	yes	
+g	gj	out	-	yes	screen lines: depend on the window's width
+g	gk	out	-	yes	screen lines: depend on the window's width
+g	gm	out	-	yes	screen lines: depend on the window's width
+g	gM	1	motion	yes	
+g	gn	10	search	yes	
+g	go	1	motion	yes	
+g	gp	7	register	yes	
+g	gq{motion}	out	-	yes	formatting: no intent names it
+g	gr{char}	out	-	never	virtual replace; the prefix is also Neovim's LSP mappings
+g	gs	out	-	never	sleeps
+g	gt	out	-	never	tab pages
+g	gu{motion}	3	operator	yes	
+g	gv	6	visual	yes	
+g	gw{motion}	out	-	yes	formatting: no intent names it
+g	gx	out	-	never	opens a program or a browser
+g	g@{motion}	out	-	yes	needs a function
+g	g~{motion}	3	operator	yes	
+g	g<Down>	out	-	yes	screen lines: depend on the window's width
+g	g<End>	out	-	yes	screen lines: depend on the window's width
+g	g<Home>	out	-	yes	screen lines: depend on the window's width
+g	g<LeftMouse>	out	-	yes	mouse
+g	g<RightMouse>	out	-	yes	mouse
+g	g<Tab>	out	-	never	tab pages
+g	g<Up>	out	-	yes	screen lines: depend on the window's width
+z	z<CR>	out	-	yes	scrolling
+z	z{height}<CR>	out	-	never	changes the window
+z	z+	out	-	yes	scrolling
+z	z-	out	-	yes	scrolling
+z	z.	out	-	yes	scrolling
+z	z=	out	-	never	spelling; waits for a choice
+z	zA	out	-	yes	folds
+z	zC	out	-	yes	folds
+z	zD	out	-	yes	folds
+z	zE	out	-	yes	folds
+z	zF	out	-	yes	folds
+z	zG	out	-	never	spelling; writes a word list
+z	zH	out	-	yes	scrolling
+z	zL	out	-	yes	scrolling
+z	zM	out	-	yes	folds
+z	zN	out	-	yes	folds
+z	zO	out	-	yes	folds
+z	zR	out	-	yes	folds
+z	zW	out	-	never	spelling; writes a word list
+z	zX	out	-	yes	folds
+z	z^	out	-	yes	scrolling
+z	za	out	-	yes	folds
+z	zb	out	-	yes	scrolling
+z	zc	out	-	yes	folds
+z	zd	out	-	yes	folds
+z	ze	out	-	yes	scrolling
+z	zf{motion}	out	-	yes	folds
+z	zg	out	-	never	spelling; writes a word list
+z	zh	out	-	yes	scrolling
+z	zi	out	-	yes	folds
+z	zj	out	-	yes	folds
+z	zk	out	-	yes	folds
+z	zl	out	-	yes	scrolling
+z	zm	out	-	yes	folds
+z	zn	out	-	yes	folds
+z	zo	out	-	yes	folds
+z	zp	7	register	yes	
+z	zP	7	register	yes	
+z	zr	out	-	yes	folds
+z	zs	out	-	yes	scrolling
+z	zt	out	-	yes	scrolling
+z	zuw	out	-	never	spelling; writes a word list
+z	zug	out	-	never	spelling; writes a word list
+z	zuW	out	-	never	spelling; writes a word list
+z	zuG	out	-	never	spelling; writes a word list
+z	zv	out	-	yes	folds
+z	zw	out	-	never	spelling; writes a word list
+z	zx	out	-	yes	folds
+z	zy	7	register	yes	
+z	zz	out	-	yes	scrolling
+z	z<Left>	out	-	yes	scrolling
+z	z<Right>	out	-	yes	scrolling
+operator-pending	v	3	operator	yes	
+operator-pending	V	3	operator	yes	
+operator-pending	CTRL-V	3	operator	yes	
+visual	CTRL-\ CTRL-N	out	-	yes	only the harness needs it, to get back to normal mode
+visual	CTRL-\ CTRL-G	out	-	yes	only the harness needs it, to get back to normal mode
+visual	CTRL-A	out	-	yes	adding to a number: no intent names it
+visual	CTRL-C	6	visual	yes	
+visual	CTRL-G	out	-	yes	select mode
+visual	<BS>	out	-	yes	select mode; in visual mode it moves like h
+visual	CTRL-H	out	-	yes	select mode; in visual mode it moves like h
+visual	CTRL-O	out	-	yes	select mode
+visual	CTRL-V	6	visual	yes	
+visual	CTRL-X	out	-	yes	adding to a number: no intent names it
+visual	<Esc>	6	visual	yes	
+visual	CTRL-]	out	-	never	tags; may leave the buffer
+visual	!{filter}	out	-	never	runs a shell command
+visual	:	11	substitute	yes	
+visual	<	6	visual	yes	
+visual	=	out	-	yes	indents by C rules when no option is set: no intent names it
+visual	>	6	visual	yes	
+visual	A	6	visual	yes	
+visual	C	6	visual	yes	
+visual	D	6	visual	yes	
+visual	I	6	visual	yes	
+visual	J	6	visual	yes	
+visual	K	out	-	never	runs a program (:Man)
+visual	O	6	visual	yes	
+visual	P	7	register	yes	
+visual	R	6	visual	yes	
+visual	S	6	visual	yes	
+visual	U	6	visual	yes	
+visual	V	6	visual	yes	
+visual	X	6	visual	yes	
+visual	Y	6	visual	yes	
+visual	a"	4	text-object	yes	
+visual	a'	4	text-object	yes	
+visual	a(	4	text-object	yes	
+visual	a)	4	text-object	yes	
+visual	a<	4	text-object	yes	
+visual	a>	4	text-object	yes	
+visual	aB	4	text-object	yes	
+visual	aW	4	text-object	yes	
+visual	a[	4	text-object	yes	
+visual	a]	4	text-object	yes	
+visual	a`	4	text-object	yes	
+visual	ab	4	text-object	yes	
+visual	ap	4	text-object	yes	
+visual	as	4	text-object	yes	
+visual	at	4	text-object	yes	
+visual	aw	4	text-object	yes	
+visual	a{	4	text-object	yes	
+visual	a}	4	text-object	yes	
+visual	c	6	visual	yes	
+visual	d	6	visual	yes	
+visual	g CTRL-A	out	-	yes	adding to a number: no intent names it
+visual	g CTRL-X	out	-	yes	adding to a number: no intent names it
+visual	gJ	6	visual	yes	
+visual	gq	out	-	yes	formatting: no intent names it
+visual	gv	6	visual	yes	
+visual	i"	4	text-object	yes	
+visual	i'	4	text-object	yes	
+visual	i(	4	text-object	yes	
+visual	i)	4	text-object	yes	
+visual	i<	4	text-object	yes	
+visual	i>	4	text-object	yes	
+visual	iB	4	text-object	yes	
+visual	iW	4	text-object	yes	
+visual	i[	4	text-object	yes	
+visual	i]	4	text-object	yes	
+visual	i`	4	text-object	yes	
+visual	ib	4	text-object	yes	
+visual	ip	4	text-object	yes	
+visual	is	4	text-object	yes	
+visual	it	4	text-object	yes	
+visual	iw	4	text-object	yes	
+visual	i{	4	text-object	yes	
+visual	i}	4	text-object	yes	
+visual	o	6	visual	yes	
+visual	p	7	register	yes	
+visual	r	6	visual	yes	
+visual	s	6	visual	yes	
+visual	u	6	visual	yes	
+visual	v	6	visual	yes	
+visual	x	6	visual	yes	
+visual	y	7	register	yes	
+visual	~	6	visual	yes	
+command-line	CTRL-A	out	-	never	completion; may list the owner's files
+command-line	CTRL-B	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	CTRL-C	10	search	yes	
+command-line	CTRL-D	out	-	never	completion; may list the owner's files
+command-line	CTRL-E	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	CTRL-F	out	-	never	opens the command-line window
+command-line	CTRL-G	out	-	yes	jumps between matches while typing: no intent names it
+command-line	<BS>	10	search	yes	
+command-line	{char1} <BS> {char2}	out	-	yes	digraphs
+command-line	CTRL-H	10	search	yes	
+command-line	<Tab>	out	-	never	completion; may list the owner's files
+command-line	<S-Tab>	out	-	never	completion; may list the owner's files
+command-line	'wildchar'	out	-	never	completion; may list the owner's files
+command-line	CTRL-I	out	-	never	completion; may list the owner's files
+command-line	<NL>	10	search	yes	
+command-line	CTRL-J	10	search	yes	
+command-line	CTRL-K {char1} {char2}	out	-	yes	digraphs
+command-line	CTRL-L	out	-	never	completion; may list the owner's files
+command-line	<CR>	10	search	yes	
+command-line	CTRL-M	10	search	yes	
+command-line	CTRL-N	out	-	yes	command history: no intent names it
+command-line	CTRL-P	out	-	yes	command history: no intent names it
+command-line	CTRL-Q	10	search	yes	
+command-line	CTRL-R {regname}	10	search	yes	
+command-line	CTRL-R CTRL-R {regname}	10	search	yes	
+command-line	CTRL-R CTRL-O {regname}	10	search	yes	
+command-line	CTRL-T	out	-	yes	jumps between matches while typing: no intent names it
+command-line	CTRL-U	10	search	yes	
+command-line	CTRL-V	10	search	yes	
+command-line	CTRL-W	10	search	yes	
+command-line	<Esc>	10	search	yes	
+command-line	CTRL-[	10	search	yes	
+command-line	CTRL-\ CTRL-N	out	-	yes	only the harness needs it, to get back to normal mode
+command-line	CTRL-\ CTRL-G	out	-	yes	only the harness needs it, to get back to normal mode
+command-line	CTRL-\ e {expr} replace the command line with the result of	out	-	never	evaluates an expression
+command-line	CTRL-]	out	-	yes	abbreviations and language maps
+command-line	CTRL-^	out	-	yes	abbreviations and language maps
+command-line	<Del>	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	<Left>	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	<S-Left>	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	<C-Left>	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	<Right>	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	<S-Right>	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	<C-Right>	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	<Up>	out	-	yes	command history: no intent names it
+command-line	<S-Up>	out	-	yes	command history: no intent names it
+command-line	<Down>	out	-	yes	command history: no intent names it
+command-line	<S-Down>	out	-	yes	command history: no intent names it
+command-line	<Home>	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	<End>	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	<PageDown>	out	-	yes	command history: no intent names it
+command-line	<PageUp>	out	-	yes	command history: no intent names it
+command-line	<Insert>	out	-	yes	moving inside the command line: a pattern can be typed and corrected without it
+command-line	<LeftMouse>	out	-	yes	mouse
+mapping-n	&	out	-	yes	in version 1 under normal; the mapping is why it differs from Vim
+mapping-n	Y	out	-	yes	in version 1 under normal; the mapping is why it differs from Vim
+mapping-n	[<Space>	out	-	yes	Neovim only: adds an empty line; no intent names it
+mapping-n	[B	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[b	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[<C-T>	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[T	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[t	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[A	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[a	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[<C-L>	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[L	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[l	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[<C-Q>	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[Q	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[q	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	[D	out	-	yes	diagnostics
+mapping-n	[d	out	-	yes	diagnostics
+mapping-n	]<Space>	out	-	yes	Neovim only: adds an empty line; no intent names it
+mapping-n	]B	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]b	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]<C-T>	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]T	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]t	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]A	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]a	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]<C-L>	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]L	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]l	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]<C-Q>	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]Q	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]q	out	-	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-n	]D	out	-	yes	diagnostics
+mapping-n	]d	out	-	yes	diagnostics
+mapping-n	gO	out	-	never	language server
+mapping-n	grt	out	-	never	language server
+mapping-n	gri	out	-	never	language server
+mapping-n	grr	out	-	never	language server
+mapping-n	gra	out	-	never	language server
+mapping-n	grn	out	-	never	language server
+mapping-n	gcc	out	-	yes	comments; decided out before this spike
+mapping-n	gc	out	-	yes	comments; decided out before this spike
+mapping-n	gx	out	-	never	opens a program or a browser
+mapping-n	<C-W><C-D>	out	-	never	windows
+mapping-n	<C-W>d	out	-	never	windows
+mapping-n	<C-L>	out	-	yes	redraws the screen
+mapping-x	#	out	-	yes	in version 1 under visual; the mapping is why it differs from Vim
+mapping-x	*	out	-	yes	in version 1 under visual; the mapping is why it differs from Vim
+mapping-x	@	out	-	yes	in version 1 under visual; the mapping is why it differs from Vim
+mapping-x	Q	out	-	yes	in version 1 under visual; the mapping is why it differs from Vim
+mapping-x	gra	out	-	never	language server
+mapping-x	gc	out	-	yes	comments; decided out before this spike
+mapping-x	gx	out	-	never	opens a program or a browser
+mapping-o	gc	out	-	yes	comments; decided out before this spike
+mapping-i	<S-Tab>	out	-	yes	jumps in a snippet only if one is active; otherwise the plain key
+mapping-i	<C-S>	out	-	never	language server
+mapping-i	<C-W>	out	-	yes	in version 1 under insert; the mapping is why it differs from Vim
+mapping-i	<C-U>	out	-	yes	in version 1 under insert; the mapping is why it differs from Vim
+mapping-i	<Tab>	out	-	yes	jumps in a snippet only if one is active; otherwise the plain key
+g	gUU	3	operator	yes	
+g	guu	3	operator	yes	
+g	g~~	3	operator	yes	
+visual	$	6	visual	yes	
+visual	gu	6	visual	yes	
+visual	gU	6	visual	yes	
+visual	g~	6	visual	yes	
+visual	*	10	search	yes	
+visual	#	10	search	yes	
+visual	@	12	macro	yes	
+visual	Q	12	macro	yes	
+ex	:{range}	11	substitute	yes	
+ex	:s	11	substitute	yes	
+ex	:&	11	substitute	yes	
+ex	:&&	11	substitute	yes	
+ex	:~	11	substitute	yes	
+ex	:g	out	-	yes	no intent names it; needs only ranges and one Ex command if wanted
+ex	:v	out	-	yes	no intent names it; needs only ranges and one Ex command if wanted
+ex	:normal	out	-	never	keys inside it are not typed, so undo differs (portfolio page, 10% of answers)
+ex	:d	out	-	yes	no intent names it; the operators do the same
+ex	:y	out	-	yes	no intent names it; the operators do the same
+ex	:pu	out	-	yes	no intent names it; p does nearly the same
+ex	:m	out	-	yes	no intent names it
+ex	:t	out	-	yes	no intent names it
+ex	:co	out	-	yes	no intent names it
+ex	:j	out	-	yes	no intent names it; J does the same
+ex	:>	out	-	yes	no intent names it; >> does the same
+ex	:<	out	-	yes	no intent names it; << does the same
+ex	:k	out	-	yes	no intent names it; m does the same
+ex	:mark	out	-	yes	no intent names it; m does the same
+ex	:delmarks	out	-	yes	no intent names it
+ex	:marks	out	-	never	shows a list and waits for a key
+ex	:registers	out	-	never	shows a list and waits for a key
+ex	:undo	out	-	yes	u does the same; :undo N walks the tree by number
+ex	:redo	out	-	yes	CTRL-R does the same
+ex	:earlier	out	-	yes	walks the undo tree by time
+ex	:later	out	-	yes	walks the undo tree by time
+ex	:sort	out	-	yes	no intent names it
+ex	:@	out	-	never	runs a register as Ex lines, which may be any text
+ex	:!	out	-	never	runs a shell command
+ex	:r	out	-	never	reads a file or a command's output
+ex	:w	out	-	never	writes a file; saving is intent 14 and has its own check
+ex	:q	out	-	never	leaves the editor
+ex	:x	out	-	never	writes a file and leaves the editor
+ex	:e	out	-	never	opens a file
+ex	:set	out	-	never	changes the options both editors must share
+ex	:map	out	-	never	changes what later keys mean
+ex	:lua	out	-	never	runs any code

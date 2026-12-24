@@ -1,0 +1,164 @@
+# What is not in version 1: mode (* for any), a Lua pattern for the keys, may a generator type it, why it is out. First match wins.
+# "+ex" adds a row for an Ex command by its plain name.
+# never = it runs a program, touches a file, leaves the editor or the buffer, opens a window, or leaves the next key in the wrong hands.
+*	Mouse>	yes	mouse
+*	ScrollWheel	yes	mouse
+*	<F1>	never	opens a help window
+*	<Help>	never	opens a help window
+insert	^CTRL%-X CTRL%-F$	never	completion; reads the owner's folders
+insert	^CTRL%-X CTRL%-[EY]$	yes	scrolling
+insert	^CTRL%-X CTRL%-V$	yes	completion
+insert	^CTRL%-X	yes	completion
+insert	^CTRL%-[NP]$	yes	completion
+insert	^{char1}	yes	digraphs
+insert	^CTRL%-K	yes	digraphs
+insert	^CTRL%-SHIFT	yes	depends on the terminal's key encoding; CTRL-V does the same
+insert	^CTRL%-\	yes	only the harness needs it, to get back to normal mode
+insert	^CTRL%-%]$	yes	abbreviations
+insert	^CTRL%-[%^_]$	yes	needs a language map or 'allowrevins'
+insert	^<S%-Up>$	yes	scrolling
+insert	^<S%-Down>$	yes	scrolling
+insert	^<Page	yes	scrolling
+completion-menu	.	yes	completion
+normal	^CTRL%-[AX]$	yes	adding to a number: no intent names it
+normal	^CTRL%-[BDEFUY]$	yes	scrolling
+normal	^<S%-[NCUD+%-]	yes	scrolling
+normal	^<Page	yes	scrolling
+normal	^[HLM]$	yes	depends on the window
+normal	^CTRL%-C$	yes	only stops a running command
+normal	^CTRL%-G$	yes	shows a message only
+normal	^CTRL%-L$	yes	redraws the screen
+normal	^CTRL%-T$	never	tags; may leave the buffer
+normal	^CTRL%-%]$	never	tags; may leave the buffer
+normal	^CTRL%-%^$	never	leaves the buffer
+normal	^CTRL%-W	never	windows; takes the next key
+normal	^CTRL%-Z$	never	suspends the editor
+normal	^CTRL%-\	yes	only the harness needs it, to get back to normal mode
+normal	Tab>$	never	tab pages
+normal	^!	never	runs a shell command
+normal	^=	yes	indents by C rules when no option is set: no intent names it
+normal	^@:$	yes	repeats an Ex command: no intent names it; safe only if every ":" line typed was safe
+normal	^K$	never	runs a program (:Man)
+normal	^Z[ZQ]$	never	leaves the editor
+normal	^[%[%]gz]{char}$	yes	only a prefix; its commands have their own rows
+normal	^d[op]$	yes	diff mode
+normal	^q[:/?]$	never	opens the command-line window
+normal	^~{motion}$	yes	needs 'tildeop'
+normal	^<Undo>$	yes	no such key on a terminal; u does the same
+window	.	never	windows
+bracket	^[%[%]] CTRL%-[DI]$	never	include-file search; may leave the buffer
+bracket	^[%[%]][#%*/]$	yes	C comments and preprocessor lines
+bracket	^[%[%]][DI]$	never	include-file search; shows a list and waits for a key
+bracket	^[%[%]][di]$	yes	include-file search; shows a message
+bracket	^[%[%]][%[%]]$	yes	sections: intent 1 does not name them
+bracket	^[%[%]]m$	yes	program structure: intent 1 does not name it
+bracket	^[%[%]]c$	yes	diff mode
+bracket	^[%[%]]f$	never	opens a file
+bracket	^[%[%]]s$	yes	spelling
+bracket	^[%[%]]z$	yes	folds
+g	^g CTRL%-G$	yes	shows a message only
+g	^g CTRL%-H$	yes	select mode
+g	^g[hHV]$	yes	select mode
+g	^g CTRL%-%]$	never	tags; may leave the buffer
+g	^g%]$	never	tags; may leave the buffer
+g	^g[%$0%^jkm]$	yes	screen lines: depend on the window's width
+g	^g<[DUEH]	yes	screen lines: depend on the window's width
+g	^g[+-]$	yes	walks the undo tree by time: intent 8 names undo and redo only
+g	^g[;,]$	yes	change list: intent 13 names marks, and the jump list is enough to go back
+g	^g[8a]$	yes	shows a message only
+g	^g<$	never	shows old output and waits for a key
+g	^g%?	yes	rot13: no intent names it
+g	^g[dD]$	yes	program structure: no intent names it
+g	^gQ$	never	enters Ex mode, where every later key is a command line
+g	^gR$	yes	virtual replace: depends on tab width
+g	^gr{char}$	never	virtual replace; the prefix is also Neovim's LSP mappings
+g	^g[tT]$	never	tab pages
+g	Tab>$	never	tab pages
+g	^g[fF]$	never	opens a file
+g	^g[qw]{motion}$	yes	formatting: no intent names it
+g	^gs$	never	sleeps
+g	^gx$	never	opens a program or a browser
+g	^g@	yes	needs a function
+z	^z[=]$	never	spelling; waits for a choice
+z	^z[gGwW]$	never	spelling; writes a word list
+z	^zu	never	spelling; writes a word list
+z	^z{height}	never	changes the window
+z	^z[ACDEFMNORXacdfijkmnorvx]	yes	folds
+z	^z	yes	scrolling
+visual	^CTRL%-\	yes	only the harness needs it, to get back to normal mode
+visual	^CTRL%-[AX]$	yes	adding to a number: no intent names it
+visual	^g CTRL%-[AX]$	yes	adding to a number: no intent names it
+visual	^CTRL%-[GO]$	yes	select mode
+visual	^<BS>$	yes	select mode; in visual mode it moves like h
+visual	^CTRL%-H$	yes	select mode; in visual mode it moves like h
+visual	^CTRL%-%]$	never	tags; may leave the buffer
+visual	^!	never	runs a shell command
+visual	^=$	yes	indents by C rules when no option is set: no intent names it
+visual	^K$	never	runs a program (:Man)
+visual	^gq$	yes	formatting: no intent names it
+command-line	^CTRL%-F$	never	opens the command-line window
+command-line	^CTRL%-\ e	never	evaluates an expression
+command-line	^CTRL%-\	yes	only the harness needs it, to get back to normal mode
+command-line	^CTRL%-[AD]$	never	completion; may list the owner's files
+command-line	^CTRL%-[IL]$	never	completion; may list the owner's files
+command-line	Tab>$	never	completion; may list the owner's files
+command-line	wildchar	never	completion; may list the owner's files
+command-line	^CTRL%-[NP]$	yes	command history: no intent names it
+command-line	^<S?%-?Up>$	yes	command history: no intent names it
+command-line	^<S?%-?Down>$	yes	command history: no intent names it
+command-line	^<Page	yes	command history: no intent names it
+command-line	^CTRL%-[GT]$	yes	jumps between matches while typing: no intent names it
+command-line	^{char1}	yes	digraphs
+command-line	^CTRL%-K	yes	digraphs
+command-line	^CTRL%-[%]%^]$	yes	abbreviations and language maps
+command-line	.	yes	moving inside the command line: a pattern can be typed and corrected without it
+mapping-n	^[&Y]$	yes	in version 1 under normal; the mapping is why it differs from Vim
+mapping-n	^<C%-L>$	yes	redraws the screen
+mapping-n	^gc	yes	comments; decided out before this spike
+mapping-n	^[%[%]]<Space>$	yes	Neovim only: adds an empty line; no intent names it
+mapping-n	^[%[%]][dD]$	yes	diagnostics
+mapping-n	^gx$	never	opens a program or a browser
+mapping-n	^gr	never	language server
+mapping-n	^gO$	never	language server
+mapping-n	^<C%-W>	never	windows
+mapping-n	^[%[%]]	never	argument, buffer, quickfix and tag lists; may leave the buffer
+mapping-x	^[#%*@Q]$	yes	in version 1 under visual; the mapping is why it differs from Vim
+mapping-x	^gc$	yes	comments; decided out before this spike
+mapping-x	^gra$	never	language server
+mapping-x	^gx$	never	opens a program or a browser
+mapping-o	^gc$	yes	comments; decided out before this spike
+mapping-i	^<C%-[UW]>$	yes	in version 1 under insert; the mapping is why it differs from Vim
+mapping-i	^<S?%-?Tab>$	yes	jumps in a snippet only if one is active; otherwise the plain key
+mapping-i	^<C%-S>$	never	language server
++ex	:g	yes	no intent names it; needs only ranges and one Ex command if wanted
++ex	:v	yes	no intent names it; needs only ranges and one Ex command if wanted
++ex	:normal	never	keys inside it are not typed, so undo differs (portfolio page, 10% of answers)
++ex	:d	yes	no intent names it; the operators do the same
++ex	:y	yes	no intent names it; the operators do the same
++ex	:pu	yes	no intent names it; p does nearly the same
++ex	:m	yes	no intent names it
++ex	:t	yes	no intent names it
++ex	:co	yes	no intent names it
++ex	:j	yes	no intent names it; J does the same
++ex	:>	yes	no intent names it; >> does the same
++ex	:<	yes	no intent names it; << does the same
++ex	:k	yes	no intent names it; m does the same
++ex	:mark	yes	no intent names it; m does the same
++ex	:delmarks	yes	no intent names it
++ex	:marks	never	shows a list and waits for a key
++ex	:registers	never	shows a list and waits for a key
++ex	:undo	yes	u does the same; :undo N walks the tree by number
++ex	:redo	yes	CTRL-R does the same
++ex	:earlier	yes	walks the undo tree by time
++ex	:later	yes	walks the undo tree by time
++ex	:sort	yes	no intent names it
++ex	:@	never	runs a register as Ex lines, which may be any text
++ex	:!	never	runs a shell command
++ex	:r	never	reads a file or a command's output
++ex	:w	never	writes a file; saving is intent 14 and has its own check
++ex	:q	never	leaves the editor
++ex	:x	never	writes a file and leaves the editor
++ex	:e	never	opens a file
++ex	:set	never	changes the options both editors must share
++ex	:map	never	changes what later keys mean
++ex	:lua	never	runs any code
