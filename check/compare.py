@@ -1,6 +1,6 @@
 """The engine behind PROTOCOL.md, and what counts as a difference (ADR-001)."""
 import hashlib, os, select, subprocess, time
-from nvim import ROOT, esc, run
+from nvim import ROOT, case_limit, esc, run
 
 ENGINE = [os.environ.get("ENGINE") or ROOT + "/target/release/replay"]
 LIMIT = 10
@@ -32,12 +32,17 @@ class Engine:
         return s
 
     def close(self):
-        if self.p: self.p.kill(); self.p.wait(); self.p.stdin.close(); self.p.stdout.close(); self.p = None
+        if not self.p: return
+        self.p.kill(); self.p.wait(); self.p.stdout.close()
+        try: self.p.stdin.close()  # it may still hold keys that nobody will read
+        except OSError: pass
+        self.p = None
 
     def ask(self, text, keys, walk):
         """The states, or a list with one broken state if the engine dies or hangs."""
-        try: return run(self, text, keys, walk)[0]
-        except (OSError, EOFError) as e:  # TimeoutError is an OSError
+        try:
+            with case_limit("the engine"): return run(self, text, keys, walk)[0]
+        except (OSError, EOFError, RuntimeError) as e:  # TimeoutError is an OSError
             self.close()
             return [{"broken": str(e) or type(e).__name__}]
 
