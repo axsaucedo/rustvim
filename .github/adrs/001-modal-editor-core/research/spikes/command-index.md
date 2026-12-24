@@ -25,7 +25,7 @@ A row is in when the verb of an intent covers it ("move", "paste", "undo") on th
 
 Many rows are second names: arrow keys, CTRL-H for h, `a)` for `a(`. `undo` and `repeat` have few rows but touch every other family, so their parity must be counted over sequences and not over rows.
 
-Of the 459 rows that are out, 190 must never be typed by the generator and 269 are harmless. The largest groups are windows (77), scrolling (36), mouse (29), Neovim's list mappings such as `]b` (26), folds (25) and completion (26). Out rows have no family; the reason column says why.
+Of the 459 rows that are out, 190 must never be typed by the generator and 269 are harmless. The largest groups are windows (77), scrolling (36), mouse (29), Neovim's list mappings such as `]b` (26), completion (27) and folds (25). Out rows have no family; the reason column says why.
 
 ## How it was checked
 
@@ -37,7 +37,7 @@ From a folder that may be written to, with `HOME` and the XDG folders pointed at
 - `verify.lua hazards` types the dangerous ones, with a screen attached.
 - `verify.lua hard` runs the hard cases below.
 
-Every process runs under `sandbox-exec`, which refuses to start any program and to write outside the folder. It costs nothing we could notice. In the test `:!date`, `K` and `gx` start nothing, and `:w /tmp/...` is refused.
+Every process runs under `sandbox-exec`, which refuses to start any program and to write outside the folder. It costs nothing we could notice. In the test the spawn made by `gx` and the write made by `:w /tmp/...` are both refused.
 
 ## Hazards and how the generator avoids them
 
@@ -45,7 +45,7 @@ Every process runs under `sandbox-exec`, which refuses to start any program and 
 |---|---|---|
 | `ZZ` `ZQ` `:q` | The editor ends. `ZZ` stays only if the buffer has changes and no name. | No "Z" in any alphabet; Ex lines come from a template. |
 | `!` in normal and visual mode, `:!` | Runs a shell command, then waits for a key. | Not in the vocabulary; no "!" in any alphabet; the sandbox. |
-| `K` `gx` | Run a program. | Not in the vocabulary; the sandbox. |
+| `K` `gx` | `gx` runs a program. `K` calls `:Man`, which is only an error under `-u NONE`. | Not in the vocabulary; the sandbox. |
 | `gf` `[f` CTRL-] CTRL-^ `]b` | May open another file or buffer. | Not in the vocabulary; an empty working folder. |
 | CTRL-Z | Suspends an editor in a terminal. | Not in the vocabulary. |
 | CTRL-W in normal mode | Takes the next key and may open a window. | Typed only when the mode is known to be insert or command line. |
@@ -64,12 +64,12 @@ Every process runs under `sandbox-exec`, which refuses to start any program and 
 3. **The index is wrong in three places.** `<C-Left>` and `<C-Right>` move by WORD, like `B` and `W`, not like `b` and `w`. `<C-End>` goes to the end of the last line and not just to the line.
 4. **The index leaves things out.** `gUU`, `guu`, `g~~`, visual `$` and visual `gu` are not listed. Neither are the visual mappings `*` `#` `@` `Q`, and `[d` and `[D` are now about diagnostics.
 5. **Neovim shows a search while it is typed.** A cursor read in the middle of `/ab` is at the match and not where the cursor was.
-6. **Text objects and `])` move the jump mark.** `di(` and `das` change `''`. `d%` fills both `"1` and `"-`.
+6. **Text objects can move the jump mark.** `da(` and `das` change `''`. `d%` fills both `"1` and `"-`.
 7. `&` is mapped to `:&&` but does not leave that in the ":" register, unlike typing it. The same is true of `g&`.
 
 ## Hard cases
 
-[hard.tsv](command-index/hard.tsv) holds 145 cases, 7 to 14 for each family: starting text, keys, the help tag that states the rule, and what is asked. All of them run, and every help tag exists in 0.11.5. The answers were read over once and looked right. They were not worked out from the help one by one; gate 4 still needs that.
+[hard.tsv](command-index/hard.tsv) holds 145 cases, 6 to 14 for each family: starting text, keys, the help tag that states the rule, and what is asked. All of them run, and every help tag exists in 0.11.5. The answers were read over once and looked right. They were not worked out from the help one by one; gate 4 still needs that.
 
 The subjects come from the names of tests in Vim v9.1.0000 (normal, visual, textobjects, registers, undo, search, substitute, put, marks, edit, join, gn, charsearch, blockedit) and Neovim v0.11.5's `test/functional/editor`. No test text was copied.
 

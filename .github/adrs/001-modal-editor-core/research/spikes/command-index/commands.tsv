@@ -194,7 +194,7 @@ normal	G	1	motion	yes
 normal	H	out	-	yes	depends on the window
 normal	I	5	insert	yes	
 normal	J	3	operator	yes	
-normal	K	out	-	never	runs a program (:Man)
+normal	K	out	-	never	calls :Man, which runs a program where it exists
 normal	L	out	-	yes	depends on the window
 normal	M	out	-	yes	depends on the window
 normal	N	10	search	yes	
@@ -603,7 +603,7 @@ visual	C	6	visual	yes
 visual	D	6	visual	yes	
 visual	I	6	visual	yes	
 visual	J	6	visual	yes	
-visual	K	out	-	never	runs a program (:Man)
+visual	K	out	-	never	calls :Man, which runs a program where it exists
 visual	O	6	visual	yes	
 visual	P	7	register	yes	
 visual	R	6	visual	yes	

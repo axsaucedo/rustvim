@@ -38,7 +38,7 @@ normal	Tab>$	never	tab pages
 normal	^!	never	runs a shell command
 normal	^=	yes	indents by C rules when no option is set: no intent names it
 normal	^@:$	yes	repeats an Ex command: no intent names it; safe only if every ":" line typed was safe
-normal	^K$	never	runs a program (:Man)
+normal	^K$	never	calls :Man, which runs a program where it exists
 normal	^Z[ZQ]$	never	leaves the editor
 normal	^[%[%]gz]{char}$	yes	only a prefix; its commands have their own rows
 normal	^d[op]$	yes	diff mode
@@ -94,7 +94,7 @@ visual	^CTRL%-H$	yes	select mode; in visual mode it moves like h
 visual	^CTRL%-%]$	never	tags; may leave the buffer
 visual	^!	never	runs a shell command
 visual	^=$	yes	indents by C rules when no option is set: no intent names it
-visual	^K$	never	runs a program (:Man)
+visual	^K$	never	calls :Man, which runs a program where it exists
 visual	^gq$	yes	formatting: no intent names it
 command-line	^CTRL%-F$	never	opens the command-line window
 command-line	^CTRL%-\ e	never	evaluates an expression
