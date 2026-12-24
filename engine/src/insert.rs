@@ -1,11 +1,11 @@
 //! Typing text: insert and replace mode, and the keys that correct what was typed.
 
 use crate::command::{Command, char_of, literal};
-use crate::operator::{Slice, Span, slice};
 use crate::register::Paste;
 use crate::text::{
     MAX, Pos, before, char_at, class, columns, indent_len, is_blank, is_word, len_at, width,
 };
+use crate::visual::Fill;
 use crate::{Editor, Key};
 
 /// What CTRL-O goes back to after one command.
@@ -20,9 +20,9 @@ pub(crate) struct Back {
 pub(crate) struct Insert {
     pub replace: bool,
     /// Where the text that was typed starts. A backspace may go before it.
-    start: Pos,
+    pub start: Pos,
     /// Where CTRL-W and CTRL-U stop once.
-    stop: Pos,
+    pub stop: Pos,
     /// Whether stop goes along with start.
     stop_follows: bool,
     /// The cursor was moved, so the next text is a new insert.
@@ -49,7 +49,9 @@ pub(crate) struct Insert {
     /// CTRL-G U: the next left or right does not split the insert.
     joins_move: bool,
     /// A block that gets the typed text on each of its lines.
-    block: Option<(Span, usize, String)>,
+    block: Option<Fill>,
+    /// CTRL-C ended it, so the other lines of a block get nothing.
+    interrupted: bool,
     pub back: Option<Back>,
 }
 
@@ -136,25 +138,23 @@ impl Editor {
     }
 
     /// Starts to type after an operator took something out. The command is recorded already.
-    pub(crate) fn enter_insert_after(&mut self, block: Option<Span>, auto_indent: bool) {
+    pub(crate) fn enter_insert_after(
+        &mut self,
+        block: Option<Fill>,
+        auto_indent: bool,
+        count: usize,
+    ) {
         let recorded = self.repeat.take();
         let Some(command) = recorded.as_ref().map(|r| r.command) else {
             return;
         };
-        let block = block.map(|span| {
-            (
-                span,
-                self.cursor.col,
-                self.line(self.cursor.line).to_string(),
-            )
-        });
         self.enter_insert(Command {
             key: Key::Char('i'),
             ..command
         });
         self.repeat = recorded;
         if let Some(insert) = &mut self.insert {
-            insert.count = 1;
+            insert.count = count;
             insert.auto_indent = auto_indent;
             insert.block = block;
         }
@@ -291,50 +291,14 @@ impl Editor {
         }
         let insert = self.insert.take();
         self.back = back;
-        if let Some(insert) = insert {
-            if let Some((span, col, old)) = insert.block {
-                self.fill_block(span, col, &old);
+        if let Some(mut insert) = insert {
+            if let Some(fill) = insert.block.take().filter(|_| !insert.interrupted) {
+                self.fill_block(fill, &insert);
             }
             if back.is_none() {
                 self.back = insert.back;
             }
         }
-    }
-
-    /// Puts what was typed in the first line of a block into the others too.
-    fn fill_block(&mut self, span: Span, col: usize, old: &str) {
-        let line = span.start.line;
-        let new = self.line(line);
-        if self.marks.insert.line != line || new.len() <= old.len() {
-            return;
-        }
-        let Some(typed) = new.get(col..col + new.len() - old.len()).map(String::from) else {
-            return;
-        };
-        // The delete saved these lines already.
-        if span.end.line == line {
-            return;
-        }
-        for other in line + 1..=span.end.line {
-            let Slice {
-                col, before, short, ..
-            } = slice(
-                self.line(other),
-                &Span {
-                    right: span.left,
-                    ..span
-                },
-                false,
-            );
-            let text = self.line(other);
-            if short && columns(text, MAX).0 < span.left {
-                continue;
-            }
-            let new = text[..col].to_string() + &" ".repeat(before) + &typed + &text[col..];
-            self.set_line(other, new);
-        }
-        self.check_cursor();
-        self.changed(line + 1, 0);
     }
 
     // --- one key ---
@@ -411,7 +375,7 @@ impl Editor {
             Key::Esc => self.leave_insert(None),
             Key::Ctrl('c') => {
                 if let Some(insert) = &mut self.insert {
-                    insert.count = 1;
+                    (insert.count, insert.interrupted) = (1, true);
                 }
                 self.leave_insert(None);
             }
@@ -693,7 +657,7 @@ impl Editor {
                 before: true,
                 cursor_after: true,
                 fix_indent: how == Key::Ctrl('p'),
-                no_padding: false,
+                ..Paste::default()
             };
             self.paste(Some(name), 1, how);
             return;

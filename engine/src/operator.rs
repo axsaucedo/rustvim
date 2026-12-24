@@ -48,65 +48,80 @@ pub(crate) struct Slice {
     pub len: usize,
     pub before: usize,
     pub after: usize,
-    /// The line ends in front of the block.
+    /// The line ends in front of the block. To copy, to append and to replace also if it ends in the block.
     pub short: bool,
+    /// The screen column behind the slice, and how wide the characters on its two edges are.
+    pub end_column: usize,
+    pub start_width: usize,
+    pub end_width: usize,
 }
 
-/// Finds the slice of a line. To take it out, the blanks are what stays of a tab on the edge. To copy it, they are what is copied of it.
-pub(crate) fn slice(line: &str, span: &Span, taking: bool) -> Slice {
+/// Finds the slice of a line for an operator. To take it out, the blanks are what stays of a tab on the edge. To copy it (y), they are what
+/// is copied of it.
+pub(crate) fn slice(line: &str, span: &Span, how: char) -> Slice {
     let mut s = Slice::default();
-    let (mut at, mut column, mut last_at, mut last_width) = (0, 0, 0, 0);
+    let (mut at, mut column, mut last_at) = (0, 0, 0);
+    let size = (span.right + 1).saturating_sub(span.left);
     while column < span.left && at < line.len() {
-        last_width = width(char_at(line, at), column);
-        column += last_width;
+        s.start_width = width(char_at(line, at), column);
+        column += s.start_width;
         last_at = at;
         at += len_at(line, at);
     }
+    (s.end_width, s.end_column) = (s.start_width, column);
     if column < span.left {
-        s.short = true;
-        s.col = at;
-        if !taking {
-            s.after = span.right - span.left + 1;
+        (s.short, s.col) = (true, at);
+        if matches!(how, 'y' | 'A') {
+            s.after = size;
         }
         return s;
     }
-    s.before = column - span.left;
-    if taking && s.before > 0 {
-        s.before = last_width - s.before;
-    }
     let mut end = at;
+    let over = column - span.left; // of a character that starts in front of the block
+    s.before = if over > 0 && how != 'y' {
+        s.start_width - over
+    } else {
+        over
+    };
     if column > span.right {
         // The block is inside one character.
-        s.before = span.right - span.left + 1;
-        if taking {
-            s.before = last_width - (column - span.left);
-            s.after = column - span.right - 1;
+        match how {
+            'y' => s.before = size,
+            'I' => s.after = over,
+            'A' => {
+                s.before += size;
+                s.after = s.start_width.saturating_sub(s.before);
+            }
+            _ => s.after = column - span.right - 1,
         }
     } else {
         let mut last_end = end;
         while column <= span.right && end < line.len() {
             last_end = end;
-            last_width = width(char_at(line, end), column);
-            column += last_width;
+            s.end_width = width(char_at(line, end), column);
+            column += s.end_width;
             end += len_at(line, end);
         }
+        s.end_column = column;
         if column > span.right {
             s.after = column - span.right - 1;
-            if !taking && s.after > 0 {
-                s.after = last_width - s.after;
+            if how == 'y' && s.after > 0 {
+                s.after = s.end_width - s.after;
                 if end != at {
                     end = last_end;
                 }
             }
-        } else {
+        } else if matches!(how, 'y' | 'A' | 'r') {
             s.short = true;
+            if how == 'A' {
+                s.after = span.right + 1 - column;
+            }
         }
     }
-    if taking && s.before > 0 {
+    if how != 'y' && s.before > 0 {
         at = last_at;
     }
-    s.col = at;
-    s.len = end - at;
+    (s.col, s.len) = (at, end - at);
     s
 }
 
@@ -150,7 +165,7 @@ impl Editor {
                     wide = wide.saturating_sub(1);
                 }
                 let cut = |line: &String| {
-                    let s = slice(line, span, false);
+                    let s = slice(line, span, 'y');
                     let (text, after) = (
                         &line[s.col..s.col + s.len],
                         if span.trims { 0 } else { s.after },
@@ -290,7 +305,7 @@ impl Editor {
     fn delete_block(&mut self, span: &Span) {
         self.save(span.start.line - 1, span.end.line + 1);
         for line in span.start.line..=span.end.line {
-            let s = slice(self.line(line), span, true);
+            let s = slice(self.line(line), span, 'd');
             if s.len == 0 {
                 continue;
             }
@@ -345,14 +360,8 @@ impl Editor {
             self.cursor.col += len_at(self.line(self.cursor.line), self.cursor.col);
         }
         self.back = back;
-        self.enter_insert_after(
-            if span.shape == Shape::Block {
-                Some(span)
-            } else {
-                None
-            },
-            span.shape == Shape::Lines,
-        );
+        let block = (span.shape == Shape::Block).then(|| self.fill_for_change(span));
+        self.enter_insert_after(block, span.shape == Shape::Lines, 1);
     }
 
     fn fold(&mut self, mut span: Span, how: char) {
@@ -360,7 +369,7 @@ impl Editor {
         let mut changed = false;
         if span.shape == Shape::Block {
             for line in span.start.line..=span.end.line {
-                let s = slice(self.line(line), &span, false);
+                let s = slice(self.line(line), &span, 'y');
                 changed |= self.change_case(line, s.col, s.col + s.len, how);
             }
             if changed {
@@ -450,8 +459,8 @@ impl Editor {
     /// Moves what is right of the left edge of a block. Only blanks there can go.
     fn shift_block(&mut self, line: usize, span: &Span, left: bool, amount: usize) {
         let text = self.line(line);
-        let s = slice(text, span, true);
-        if s.short && s.len == 0 {
+        let s = slice(text, span, '>');
+        if s.len == 0 {
             return;
         }
         let total = 8 * amount;

@@ -5,10 +5,12 @@
 mod command;
 mod insert;
 mod motion;
+mod object;
 mod operator;
 mod register;
 mod text;
 mod undo;
+mod visual;
 
 use command::{Find, Repeat};
 use insert::Insert;
@@ -102,6 +104,8 @@ pub struct Editor {
     returns: bool,
     /// The mode and the start of a visual selection.
     visual: Option<(char, Pos)>,
+    /// How much was selected last, for a count in front of v.
+    last_size: Option<visual::Size>,
     find: Option<Find>,
     repeat: Option<Repeat>,
     message: Option<String>,
@@ -146,6 +150,7 @@ impl Editor {
             back: None,
             returns: false,
             visual: None,
+            last_size: None,
             find: None,
             repeat: None,
             message: None,
@@ -260,15 +265,15 @@ impl Editor {
         if let Some(insert) = &self.insert {
             return if insert.replace { "R" } else { "i" };
         }
-        if let Some((mode, _)) = self.visual {
+        let operator = self.unfinished().and_then(|w| w.operator);
+        if let Some((mode, _)) = self.visual.filter(|_| operator != Some('r')) {
             return match mode {
                 'v' => "v",
                 'V' => "V",
                 _ => "\x16",
             };
         }
-        let waiting = self.unfinished();
-        match waiting.and_then(|w| w.operator) {
+        match operator {
             Some('r') => "R",
             Some('v') => "nov",
             Some('V') => "noV",
@@ -384,7 +389,7 @@ impl Editor {
         let line = self.line(self.cursor.line);
         let (first, after) = columns(line, self.cursor.col);
         let on_tab = line.as_bytes().get(self.cursor.col) == Some(&b'\t');
-        if on_tab && self.insert.is_none() && self.visual.is_none() {
+        if on_tab && self.insert.is_none() && self.visual.is_none_or(|(_, p)| p < self.cursor) {
             after - 1
         } else {
             first

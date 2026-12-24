@@ -9,6 +9,8 @@ pub(crate) struct Area {
     pub mode: char,
     pub start: Pos,
     pub end: Pos,
+    /// The wanted column, which is MAX after $.
+    pub want: usize,
 }
 
 /// The marks that move with the text. A mark on line 0 is not set.
@@ -78,7 +80,8 @@ impl Editor {
     }
 
     pub(crate) fn add_line(&mut self, after: usize, text: String) {
-        self.charge(text.len() + EACH);
+        // The lines below move up, which is quick but not free.
+        self.charge(text.len() + EACH + (self.last() - after) / 8);
         self.lines.insert(after, text);
         self.empty = false;
     }
@@ -126,8 +129,14 @@ impl Editor {
             gone(p, true);
         }
         if let Some(area) = &mut m.visual {
-            gone(&mut area.start, true);
-            gone(&mut area.end, true);
+            // These two stay on the line that takes the place of theirs.
+            for p in [&mut area.start, &mut area.end] {
+                if amount.is_none() && p.line >= first && p.line <= last {
+                    p.line = first;
+                } else {
+                    gone(p, true);
+                }
+            }
         }
     }
 

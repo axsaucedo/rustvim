@@ -21,7 +21,7 @@ ODD = ["", "\n", "\n\n", "a", "aaa\n", "e%sx%s\n" % (ACUTE, ACUTE), ACUTE + "\n"
 # What a review of phase 2 found: text, keys, and the text that must be left, or None if any will do.
 FOUND = [("aaa\n", "A<Esc>03régix", None), ("ab\ncd\n", "d<Insert>", "ab\ncd\n"), ("ab\n", "r<C-v>010", "\0b\n"), ("ab\n", "r<C-v>x0a", "\0b\n"), ("ab\n", "x\x1bx", "\n"),
          ("e%se%s\n" % (ACUTE, ACUTE), "3rx", "e%se%s\n" % (ACUTE, ACUTE)), ("a\n", "R<C-d>z<Esc>51694.", None), ("a\n", "99999999R<C-t>a<Esc>", None), ("x" * 20 + "\n", "y$99999999p", None), ("\n", "ix<Esc>99999999\".p", None),
-         ("\n", "99999999ix<Esc><Esc><Esc>", None), (LONG, "dG", ""), (LONG, "yG99999999P", LONG), (LONG, "v99999jdu", LONG), ("\ta漢\nx\n", "yyj]p", "\ta漢\nx\na漢\n")]
+         ("\n", "99999999ix<Esc><Esc><Esc>", None), (LONG, "dG", ""), (LONG, "yG99999999P", LONG), (LONG, "v99999jdu", LONG), ("\n" * 100000, "51616I<CR><Esc>", None), ("\ta漢\nx\n", "yyj]p", "\ta漢\nx\na漢\n")]
 
 
 class Watched(Engine):

@@ -22,6 +22,8 @@ pub(crate) struct Moved {
     pub shape: Shape,
     /// Whether the character at the far end is taken too.
     pub inclusive: bool,
+    /// Where a text object starts. A motion starts at the cursor.
+    pub start: Option<Pos>,
     /// These motions put what a delete takes into "1 even if it is short.
     pub big: bool,
     /// The end is where it is, also at the start of a line.
@@ -32,6 +34,7 @@ pub(crate) struct Moved {
 const JUMPS: usize = 100;
 
 const CHARS: Moved = Moved {
+    start: None,
     shape: Shape::Chars,
     inclusive: false,
     big: false,
@@ -49,7 +52,7 @@ const BIG: Moved = Moved { big: true, ..CHARS };
 
 /// What one step over the text met.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Step {
+pub(crate) enum Step {
     Inside,
     /// It stands on the end of the line now.
     LineEnd,
@@ -89,7 +92,7 @@ impl Editor {
         self.want_cursor = true;
     }
 
-    fn at(&self, p: Pos) -> char {
+    pub(crate) fn at(&self, p: Pos) -> char {
         char_at(self.line(p.line), p.col)
     }
 
@@ -102,7 +105,7 @@ impl Editor {
     }
 
     /// The next place, where the end of a line is one too.
-    fn step(&self, p: &mut Pos) -> Step {
+    pub(crate) fn step(&self, p: &mut Pos) -> Step {
         let line = self.line(p.line);
         if p.col < line.len() {
             p.col += len_at(line, p.col);
@@ -123,7 +126,7 @@ impl Editor {
     }
 
     /// The next character. The end of a line counts only if the line is empty.
-    fn step_char(&self, p: &mut Pos) -> Step {
+    pub(crate) fn step_char(&self, p: &mut Pos) -> Step {
         match self.step(p) {
             Step::Inside => Step::Inside,
             Step::Stop => Step::Stop,
@@ -135,7 +138,7 @@ impl Editor {
         }
     }
 
-    fn step_back(&self, p: &mut Pos) -> Step {
+    pub(crate) fn step_back(&self, p: &mut Pos) -> Step {
         if p.col > 0 {
             p.col = before(self.line(p.line), p.col);
             return Step::Inside;
@@ -221,6 +224,14 @@ impl Editor {
     pub(crate) fn motion(&mut self, c: &Command, repeating: bool) -> Option<Moved> {
         let n = c.count.max(1);
         let operator = c.operator.is_some();
+        if let (Some(which @ ('i' | 'a')), Key::Char(kind)) = (c.prefix, c.key) {
+            let moved = self.object(kind, which == 'a', n)?;
+            self.last_shape = moved.shape;
+            if moved.shape != Shape::Lines {
+                self.last_inclusive = moved.inclusive;
+            }
+            return Some(moved);
+        }
         let key = match c.key {
             Key::Char(k) => k,
             Key::Left => 'h',
@@ -331,7 +342,7 @@ impl Editor {
             }
             (Some('g'), 'e' | 'E') => {
                 self.want_cursor = true;
-                self.word_end_back(n, key == 'E').then_some(ONTO)
+                self.word_end_back(n, key == 'E', false).then_some(ONTO)
             }
             (None, '{' | '}') => {
                 self.want_cursor = true;
@@ -515,7 +526,7 @@ impl Editor {
 
     // --- words ---
 
-    fn class_at(&self, p: Pos, big: bool) -> u32 {
+    pub(crate) fn class_at(&self, p: Pos, big: bool) -> u32 {
         let class = class(self.at(p));
         if big { class.min(1) } else { class }
     }
@@ -532,7 +543,7 @@ impl Editor {
         }
         self.want_cursor = true;
         let ok = if to_end {
-            self.word_end(n, big, stay)
+            self.word_end(n, big, stay, false)
         } else {
             self.word_forward(n, big, c.operator.is_some())
         };
@@ -617,17 +628,27 @@ impl Editor {
         ok
     }
 
-    /// stay lets the first word end where the cursor is.
-    fn word_end(&mut self, n: usize, big: bool, mut stay: bool) -> bool {
+    /// stay lets the first word end where the cursor is, and stop_empty lets an empty line end one.
+    pub(crate) fn word_end(
+        &mut self,
+        n: usize,
+        big: bool,
+        mut stay: bool,
+        stop_empty: bool,
+    ) -> bool {
         let mut p = self.cursor;
         let ok = 'words: {
-            for _ in 0..n {
+            'word: for _ in 0..n {
                 let class = self.class_at(p, big);
                 if self.step(&mut p) == Step::Stop {
                     break 'words false;
                 }
                 if class == 0 || !stay || self.class_at(p, big) == class {
                     while self.class_at(p, big) == 0 {
+                        if stop_empty && self.line_is_empty(p.line) {
+                            stay = false;
+                            continue 'word;
+                        }
                         if self.step(&mut p) == Step::Stop {
                             break 'words false;
                         }
@@ -648,16 +669,19 @@ impl Editor {
         ok
     }
 
-    fn word_end_back(&mut self, n: usize, big: bool) -> bool {
+    /// in_line stops at the end of the line before.
+    pub(crate) fn word_end_back(&mut self, n: usize, big: bool, in_line: bool) -> bool {
         let mut p = self.cursor;
+        let ends = |s: Step| s == Step::Stop || in_line && s == Step::NextLine;
         let ok = 'words: {
             for _ in 0..n {
                 let class = self.class_at(p, big);
-                if self.step_back(&mut p) == Step::Stop {
-                    break 'words false;
+                let step = self.step_back(&mut p);
+                if ends(step) {
+                    break 'words step != Step::Stop;
                 }
                 while class != 0 && self.class_at(p, big) == class {
-                    if self.step_back(&mut p) == Step::Stop {
+                    if ends(self.step_back(&mut p)) {
                         break 'words true;
                     }
                 }
@@ -665,7 +689,7 @@ impl Editor {
                     if p.col == 0 && self.line_is_empty(p.line) {
                         break;
                     }
-                    if self.step_back(&mut p) == Step::Stop {
+                    if ends(self.step_back(&mut p)) {
                         break 'words true;
                     }
                 }
@@ -679,7 +703,7 @@ impl Editor {
     // --- paragraphs and sentences ---
 
     /// An empty line, or one that starts a paragraph or a section for nroff.
-    fn starts_paragraph(&self, line: usize) -> bool {
+    pub(crate) fn starts_paragraph(&self, line: usize) -> bool {
         const MACROS: &str = "SHNHH HUnhshIPLPPPQPP TPHPLIPpLpItpplpipbp";
         let line = self.line(line);
         let Some(first) = line.chars().next() else {
@@ -727,7 +751,7 @@ impl Editor {
         Some(false)
     }
 
-    fn sentence(&self, forward: bool, n: usize) -> Option<Pos> {
+    pub(crate) fn sentence(&self, forward: bool, n: usize) -> Option<Pos> {
         let closing = |c: char| matches!(c, ')' | ']' | '"' | '\'');
         let ending = |c: char| matches!(c, '.' | '!' | '?');
         let go = |p: &mut Pos| {
@@ -878,7 +902,7 @@ impl Editor {
         }
         let escaped = escaped(line, p.col);
         let here = char_at(line, p.col);
-        self.find_bracket(p, here, partner(here), "([{".contains(here), escaped)
+        self.find_bracket(p, here, partner(here), "([{".contains(here), escaped, true)
             .map(|p| (p, false))
     }
 
@@ -890,18 +914,20 @@ impl Editor {
             bracket,
             ")}".contains(bracket),
             false,
+            true,
         )
     }
 
     /// Looks for a bracket that is not matched by one of the same kind on the way. What is in quotes does not count if the line has an even
-    /// number of them.
-    fn find_bracket(
+    /// number of them, unless with_quotes is false.
+    pub(crate) fn find_bracket(
         &self,
         from: Pos,
         same: char,
         wanted: char,
         forward: bool,
         escaped_too: bool,
+        with_quotes: bool,
     ) -> Option<Pos> {
         let mut p = from;
         let mut depth = 0;
@@ -981,6 +1007,7 @@ impl Editor {
             let started = *started_in_quotes.get_or_insert(false);
             let byte = |i: usize| bytes.get(i).copied().unwrap_or(0);
             match char_at(line, p.col) {
+                '"' | '\'' if !with_quotes => {}
                 _ if p.col >= line.len() && !line.ends_with('\\') => {
                     in_quotes = false;
                     started_in_quotes = Some(false);
@@ -1007,7 +1034,7 @@ impl Editor {
                 }
                 '\'' if forward && byte(p.col + 1) != 0 && byte(p.col + 2) == b'\'' => p.col += 2,
                 c if (c == same || c == wanted)
-                    && (!in_quotes || started)
+                    && (!with_quotes || !in_quotes || started)
                     && escaped(line, p.col) == escaped_too =>
                 {
                     if c == same {
