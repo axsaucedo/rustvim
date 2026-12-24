@@ -1,10 +1,20 @@
 """Neovim as the reference, asked with the same calls as the engine: text, key, state. Standard library only."""
-import os, re, select, struct, subprocess, sys, time
+import contextlib, os, re, select, signal, struct, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 NVIM = "/opt/homebrew/bin/nvim"
 LIMIT = 10  # seconds for one key before it counts as a runaway
+CASE = 120  # seconds for a whole case, whatever it hangs on
+
+
+@contextlib.contextmanager
+def case_limit(who):
+    """The limit for one key does not end a case whose every key is slow, or a write that blocks. This fails it."""
+    def late(*_): raise RuntimeError("%s took more than %d s for one case" % (who, CASE))
+    signal.signal(signal.SIGALRM, late); signal.alarm(CASE)
+    try: yield
+    finally: signal.alarm(0)
 
 # A second fence behind the generator, which never types a hazard: no other program starts and nothing is written outside the folder.
 SANDBOX = '(version 1)(allow default)(deny process-fork)(deny file-write*)(allow file-write* (subpath "%s") (literal "/dev/null"))'
@@ -158,7 +168,11 @@ class Nvim:
         self.lua(WATCH, self.call("nvim_get_chan_info", 0)["id"])
 
     def close(self):
-        if self.p: self.p.kill(); self.p.wait(); self.p.stdin.close(); self.p.stdout.close(); self.p = None
+        if not self.p: return
+        self.p.kill(); self.p.wait(); self.p.stdout.close()
+        try: self.p.stdin.close()  # it may still hold keys that nobody will read
+        except OSError: pass
+        self.p = None
 
     def pump(self, wait):
         fd = self.p.stdout.fileno()
@@ -284,7 +298,8 @@ def ask(text, keys):
     KEPT, NEW = KEPT or Nvim(), NEW or Nvim(fresh=True)
     for ed in (KEPT, NEW):
         if ed is KEPT and NEEDS_NEW.search(keys): continue
-        try: states, walk = run(ed, text, keys)
+        try:
+            with case_limit("Neovim"): states, walk = run(ed, text, keys)
         except Timeout:
             try: ed.call("nvim_input", "<C-c>", limit=1)
             except (Timeout, EOFError, OSError): pass
