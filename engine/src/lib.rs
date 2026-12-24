@@ -1,10 +1,29 @@
 //! The editing engine of a Vim-like editor. It knows nothing about a terminal, a file or a test.
+//!
+//! Make an [`Editor`] from a text, send it one [`Key`] at a time, and read what became of the text, the cursor and the rest after any of them.
+
+mod command;
+mod insert;
+mod motion;
+mod operator;
+mod register;
+mod text;
+mod undo;
+
+use command::{Find, Repeat};
+use insert::Insert;
+use register::Registers;
+use std::collections::VecDeque;
+use text::{MAX, Pos, columns};
+use undo::{Marks, Undo};
+
+pub use register::RegisterKind;
 
 /// One key as a person types it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Char(char),
-    /// CTRL and a small letter or one of @ [ ] ^ _. CTRL-M is not told apart from Enter by a terminal, but it is here.
+    /// CTRL and a small letter or one of @ [ ] ^ _. CTRL-M is Enter, CTRL-I is Tab, CTRL-J is NewLine and CTRL-[ is Esc.
     Ctrl(char),
     Esc,
     Enter,
@@ -27,65 +46,307 @@ pub enum Key {
     CtrlEnd,
 }
 
+/// Where a visual selection starts and where the cursor is, each as a line from 1 and a byte offset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Selection {
+    /// v by character, V by line, CTRL-V (U+0016) by block
+    pub mode: char,
+    pub start: (usize, usize),
+    pub cursor: (usize, usize),
+}
+
+/// How many keys one typed key may set off, so that nothing hangs the caller.
+const STEPS: usize = 1_000_000;
+
 /// An editor that holds one text.
 pub struct Editor {
-    /// Never empty: an empty text is one empty line without a final newline.
+    /// Never empty: a text without lines is one empty line.
     lines: Vec<String>,
     final_newline: bool,
+    /// Whether that one empty line stands for no line at all.
+    empty: bool,
+    cursor: Pos,
+    /// The screen column that j and k aim for. MAX after $.
+    want: usize,
+    /// Whether the wanted column is wherever the cursor is.
+    want_cursor: bool,
+    /// A cursor and the column that Neovim still has for it after an undo.
+    old_column: Option<(Pos, usize)>,
+    /// Where CTRL-O and CTRL-I go, the oldest first, and the place in it, which is behind the end after a new jump.
+    jumps: Vec<Pos>,
+    jump_at: usize,
+    /// How much the last motion would have taken. go forgets to say its own.
+    last_shape: motion::Shape,
+    /// Whether the last motion took the character under its end. Motions by line forget to say it.
+    last_inclusive: bool,
+    marks: Marks,
+    undo: Undo,
+    registers: Registers,
+    /// The keys of a command that is not finished.
+    typed: Vec<Key>,
+    /// Keys that a command puts in, which come before the next typed one.
+    pushed: VecDeque<Key>,
+    /// Steps left for the key that was typed last.
+    steps: usize,
+    /// While text is typed.
+    insert: Option<Insert>,
+    /// Insert or replace mode, which CTRL-O left for one command.
+    back: Option<insert::Back>,
+    /// Whether that command ran.
+    returns: bool,
+    /// The mode and the start of a visual selection.
+    visual: Option<(char, Pos)>,
+    find: Option<Find>,
+    repeat: Option<Repeat>,
+    message: Option<String>,
 }
 
 impl Editor {
+    /// A text without a final newline keeps that, and an empty one has no line at all.
     pub fn new(text: &str) -> Editor {
-        let final_newline = text.ends_with('\n');
         let body = text.strip_suffix('\n').unwrap_or(text);
+        let lines: Vec<String> = body.split('\n').map(String::from).collect();
+        let first = Pos { line: 1, col: 0 };
+        let end = Pos {
+            line: if text.is_empty() { 0 } else { lines.len() },
+            col: 0,
+        };
         Editor {
-            lines: body.split('\n').map(String::from).collect(),
-            final_newline,
+            lines,
+            final_newline: text.is_empty() || text.ends_with('\n'),
+            empty: text.is_empty(),
+            cursor: first,
+            want: 0,
+            want_cursor: true,
+            old_column: None,
+            jumps: Vec::new(),
+            jump_at: 0,
+            last_shape: motion::Shape::Chars,
+            last_inclusive: false,
+            marks: Marks {
+                start: first,
+                end,
+                jump: first,
+                ..Marks::default()
+            },
+            undo: Undo::default(),
+            registers: Registers::default(),
+            typed: Vec::new(),
+            pushed: VecDeque::new(),
+            steps: 0,
+            insert: None,
+            back: None,
+            returns: false,
+            visual: None,
+            find: None,
+            repeat: None,
+            message: None,
         }
     }
 
-    /// Types one key. Nothing edits yet, so every key is taken and does nothing.
-    pub fn key(&mut self, _key: Key) {}
+    /// Types one key.
+    pub fn key(&mut self, key: Key) {
+        // A step of undo ends when a person types the next command, so that all that one key sets off is one step.
+        if self.insert.as_ref().is_none_or(|i| i.moved) {
+            self.close_step();
+        }
+        self.message = None;
+        self.steps = STEPS;
+        self.take(key);
+        while let Some(key) = self.pushed.pop_front() {
+            if self.steps == 0 {
+                self.error("The command takes too long");
+                break;
+            }
+            self.steps -= 1;
+            self.take(key);
+        }
+    }
+
+    fn take(&mut self, key: Key) {
+        let key = match key {
+            Key::Ctrl('m') => Key::Enter,
+            Key::Ctrl('i') => Key::Tab,
+            Key::Ctrl('j') => Key::NewLine,
+            Key::Ctrl('[') => Key::Esc,
+            key => key,
+        };
+        self.typed.push(key);
+        if self.insert.is_some() {
+            self.insert_key();
+        } else {
+            self.command_key();
+        }
+        if self.insert.is_none() && self.typed.is_empty() {
+            self.check_jump();
+        }
+        if self.returns
+            && self.insert.is_none()
+            && self.typed.is_empty()
+            && self.pushed.is_empty()
+            && self.visual.is_none()
+        {
+            self.returns = false;
+            self.resume_insert();
+        }
+    }
+
+    /// The command failed, so what was to come after it does not.
+    fn fail(&mut self) {
+        self.pushed.clear();
+    }
+
+    fn error(&mut self, message: &str) {
+        self.message = Some(message.into());
+        self.fail();
+    }
 
     /// The whole text, with its final newline if it has one.
     pub fn text(&self) -> String {
         let mut text = self.lines.join("\n");
-        if self.final_newline {
+        if self.final_newline && !self.empty {
             text.push('\n');
         }
         text
     }
 
-    /// The mode in the short form that Neovim uses, such as "n" for normal mode.
+    /// The mode in the short form that Neovim uses, such as "n" for normal mode and "no" behind an operator. CTRL-V is U+0016 in it.
     pub fn mode(&self) -> &'static str {
-        "n"
+        if let Some(insert) = &self.insert {
+            return if insert.replace { "R" } else { "i" };
+        }
+        if let Some((mode, _)) = self.visual {
+            return match mode {
+                'v' => "v",
+                'V' => "V",
+                _ => "\x16",
+            };
+        }
+        let waiting = self.unfinished();
+        match waiting.and_then(|w| w.operator) {
+            Some('r') => "R",
+            Some('v') => "nov",
+            Some('V') => "noV",
+            Some('\x16') => "no\x16",
+            Some(_) => "no",
+            None => match &self.back {
+                Some(back) if back.replace => "niR",
+                Some(_) => "niI",
+                None => "n",
+            },
+        }
     }
 
-    /// Whether an unfinished command waits for more keys.
+    /// Whether the middle of a command waits for more keys, as after f or a count. After an operator and after a register it does not count.
     pub fn pending(&self) -> bool {
-        false
+        !self.typed.is_empty()
+            && (self.insert.is_some() || self.unfinished().is_some_and(|w| w.blocks))
     }
 
     /// Line from 1 and byte offset in it from 0.
     pub fn cursor(&self) -> (usize, usize) {
-        (1, 0)
+        (self.cursor.line, self.cursor.col)
     }
 
-    /// The screen column from 0 that j and k aim for. On a tab it is the last column the tab covers.
+    /// The screen column from 0 that j and k aim for, 2147483647 for the end of every line. On a tab it is the last column the tab covers.
     pub fn wanted_column(&self) -> usize {
-        if self.lines[0].starts_with('\t') {
-            7
+        if self.want_cursor || self.insert.as_ref().is_some_and(|i| !i.moved) {
+            self.cursor_column()
         } else {
-            0
+            self.want
         }
     }
 
-    /// The marks that are set, each with its line and byte offset. In a new editor they are where Neovim puts them when it opens a file.
+    /// The visual selection.
+    pub fn selection(&self) -> Option<Selection> {
+        let (mode, start) = self.visual?;
+        Some(Selection {
+            mode,
+            start: (start.line, start.col),
+            cursor: self.cursor(),
+        })
+    }
+
+    /// The marks that are set, each with its line and byte offset.
     pub fn marks(&self) -> Vec<(char, (usize, usize))> {
-        let mut marks = vec![('\'', (1, 0)), ('[', (1, 0))];
-        if self.final_newline || self.lines != [""] {
-            marks.push((']', (self.lines.len(), 0)));
+        let m = &self.marks;
+        let mut marks: Vec<(char, Pos)> = ('a'..='z').zip(m.named).collect();
+        marks.extend([
+            ('^', m.insert),
+            ('.', m.change),
+            ('[', m.start),
+            (']', m.end),
+            ('\'', m.jump),
+        ]);
+        if let Some(area) = m.visual {
+            let (first, last) = (area.start.min(area.end), area.start.max(area.end));
+            let whole = area.mode == 'V';
+            marks.push((
+                '<',
+                if whole {
+                    Pos { col: 0, ..first }
+                } else {
+                    first
+                },
+            ));
+            marks.push((
+                '>',
+                if whole {
+                    Pos { col: MAX, ..last }
+                } else {
+                    last
+                },
+            ));
         }
-        marks
+        let set = marks.into_iter().filter(|(_, p)| p.line > 0);
+        set.map(|(name, p)| (name, (p.line, if p.col == MAX { MAX - 1 } else { p.col })))
+            .collect()
+    }
+
+    /// The registers that hold something, each with its kind and its lines. In ". a line end is a NUL, and a key without a character starts
+    /// with U+10FF80, as <BS> does with that and "kb".
+    pub fn registers(&self) -> Vec<(char, RegisterKind, Vec<String>)> {
+        self.registers.all()
+    }
+
+    /// The error of the last typed key, if there was one.
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+
+    /// Where the cursor may stand behind the last character.
+    fn past_end(&self) -> bool {
+        self.insert.is_some() || self.back.is_some() || self.visual.is_some()
+    }
+
+    /// The screen column of the cursor. On a tab it is the last one, but the first while typing or selecting.
+    fn cursor_column(&self) -> usize {
+        if let Some((at, column)) = self.old_column
+            && at == self.cursor
+        {
+            return column;
+        }
+        let line = self.line(self.cursor.line);
+        let (first, after) = columns(line, self.cursor.col);
+        let on_tab = line.as_bytes().get(self.cursor.col) == Some(&b'\t');
+        if on_tab && self.insert.is_none() && self.visual.is_none() {
+            after - 1
+        } else {
+            first
+        }
+    }
+}
+
+/// A character in the other case, in lower case (u) or in upper case (U).
+fn fold_case(c: char, how: char) -> char {
+    let one = |mut i: Box<dyn Iterator<Item = char>>| {
+        i.next().filter(|_| i.next().is_none()).unwrap_or(c)
+    };
+    if c.is_lowercase() && how != 'u' {
+        one(Box::new(c.to_uppercase()))
+    } else if c.is_uppercase() && how != 'U' {
+        one(Box::new(c.to_lowercase()))
+    } else {
+        c
     }
 }

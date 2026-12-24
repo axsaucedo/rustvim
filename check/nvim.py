@@ -106,7 +106,8 @@ return s
 # its start shows it, and is asked again in a new Neovim.
 OLD = chr(0xE041)  # not U+E000: Neovim keeps the byte 80 in another spelling in "."
 # The first yl is for zy: Neovim keeps leaving out trailing blanks from deleted blocks until the next y.
-PRIME = "ylqzq@z:s/%s/%s/<CR>vdi%s<Esc>" % (OLD, OLD, OLD)
+# The 0 at the end is for d<C-v>gg: whether a line motion takes its last character is left from the motion before it.
+PRIME = "ylqzq@z:s/%s/%s/<CR>vdi%s<Esc>0" % (OLD, OLD, OLD)
 LEFT = {"reg .": "v " + OLD, "reg :": "v s/%s/%s/" % (OLD, OLD), "reg /": "v " + OLD, "reg z": "v i" + OLD + "\\x1b"}
 RESET = r"""
 local file, old = ...
@@ -123,8 +124,8 @@ vim.cmd('clearjumps') f.visualmode(1)
 """
 # The jump mark on an indented first line depends on how Neovim was started.
 START = "call cursor(1, 1) | call setpos(\"''\", [0, 1, 1, 0])"
-# A count before v uses the size of the last visual area, which cannot be marked.
-NEEDS_NEW = re.compile(r"\d([vV]|<C-v>)")
+# A count before v uses the size of the last visual area, which cannot be marked. What . repeats from the case before is marked, but u takes the mark away.
+NEEDS_NEW = re.compile(r"\d([vV]|<C-v>)|\..*[uU]")
 
 
 # Keys that usually wait for more in normal mode. Neovim is asked about them at once, which halves the time of a case.
