@@ -1,0 +1,147 @@
+# Hard cases by family: family, starting text (\n between lines, \t a tab), keys from the first column of line 1, help tag that states the rule, what it asks.
+# Keys are in nvim_input form: a plain "<" is written <lt>. The ideas come from reading the subjects of Vim's and Neovim's tests; the texts and keys are ours.
+motion	one two	wwx	w	w on the last word stops on its last character
+motion	a.b-c d\n\n  e	wwwwwwix<Esc>	word	an empty line is a word, and so is a run of punctuation
+motion	long line here\nab\nlong line here	$jjx	$	$ makes j stick to the end of every line
+motion	long line here\nab\nlong line here	7ljjx	j	j comes back to the wanted column after a short line
+motion	abc\ndef	lk	k	a motion that cannot move fails and leaves everything alone
+motion	a b\nc d	10lx	l	a count past the end of the line stops at the end
+motion	one.two  three	$gegex	ge	ge lands on ends of words, going back
+motion	a\nb\nc\nd\ne	60%x	N%	the line for a percentage is rounded up
+motion	a\tb	lx	l	a tab is one character but several columns
+motion	äö ü	lxwx	l	characters of more than one byte
+motion-block	f(a, (b), c) + (d)	%x	%	% from before a bracket first looks forward on the line
+motion-block	(a "(" b)	%	cpo-%	a bracket inside quotes
+motion-block	One.  Two!) Three? no.four	))x	sentence	closing brackets after the full stop belong to the sentence
+motion-block	a\n\n\nb\nc\n\nd	}}x	paragraph	several empty lines are one boundary
+motion-block	a\n  \nb\n\nc	}x	paragraph	a line with only blanks is no paragraph boundary
+motion-block	((a) b (c d))	fd[(x	[(	the unmatched bracket, past a matched pair
+motion-block	One two.\n\nThree four.	d)	sentence	a sentence motion with an operator stops at the empty line
+find-char	a,b,c,d	t,;x	cpo-;	; after t does not stick before the same character
+find-char	a,b,c,d	$F,,x	,	, turns the direction around but keeps the letter
+find-char	a,b,c,d	3f,;x	;	; does not repeat the count
+find-char	a b c	fzx	f	a failed f leaves the cursor, and x still runs
+find-char	abcabc	dfc;	;	; after an operator with f repeats only the motion
+find-char	abcabcabc	d2tcx	t	a count with t and an operator
+operator	one two three	2d2w	count	counts before and after the operator multiply
+operator	one  two	cwX<Esc>	cw	cw on a word acts like ce and keeps the blanks
+operator	one  two	3lcwX<Esc>	cw	cw on blanks changes the blanks before the word
+operator	one\n  two	dw	w	dw on the last word does not join the lines
+operator	one two\nthree	wd2w	WORD	a count that crosses the line end does join them
+operator	  ab\n  cd\nef	lld}	exclusive-linewise	an exclusive motion that ends in column one becomes linewise
+operator	a\nb\nc	jd2j	d	dj past the last line fails and deletes nothing
+operator	one\ntwo\nthree	jlgUkx	gU	where the cursor lands after a case change going up
+operator	a(\n  )\nb\n\nc	JJJ	J	J puts no blank before ) and none for an empty line
+operator	a\nb\nc\nd	3Jx	J	3J joins three lines, and the cursor goes to the last join
+operator	\t  a\n\n    b	>2jj>>	shift-left-right	> skips an empty line and mixes tabs with blanks
+operator	aBc dEf	g~~ww~~	g~~	~ moves on, g~~ does not
+operator	one two	dve	o_v	v makes an inclusive motion exclusive
+operator	abc\ndef\nghi	ld<C-V>j	o_CTRL-V	CTRL-V makes a linewise motion blockwise
+text-object	one  two  three	5ldaw	aw	aw with blanks after, and with only blanks before
+text-object	one  two  three	$daw	aw	the last word takes the blanks before it
+text-object	one  two  three	3ld2aw	aw	starting on blanks with a count
+text-object	f("a \" b", 'c')	fbdi"	aquote	an escaped quote does not end the string
+text-object	x = "a" + "b"	di"	iquote	from before a string the next one is taken
+text-object	x = "a" + "b"	2di"	iquote	a count of two takes the quotes but not the blanks
+text-object	((a (b) c))	fbd2i(	ib	a count goes out one more level
+text-object	f(\n  a\n)	jdi(	ib	the inside of a bracket over several lines
+text-object	f()	fflldi(	ib	an empty bracket
+text-object	<a><b>x</b><i/></a>	fxd2it	it	nested tags with a count, past a tag that closes itself
+text-object	<a><b></b></a>	fbcitx<Esc>	it	an empty tag
+text-object	a\n\n\nb\nc\n\nd	jdap	ap	ap that starts on an empty line takes the paragraph after it
+text-object	One.  Two.  Three.	fTdas	as	a sentence with the blanks after it
+text-object	a b c d	vawawd	aw	aw again in visual mode grows the selection
+insert	abc	A def<C-W><C-W><C-W>	i_CTRL-W	CTRL-W stops once at where insert began
+insert	abc def	A ghi<C-U><C-U>	i_CTRL-U	CTRL-U takes the new text first, then the rest
+insert	abc	3ix-<Esc>	i	a count repeats the text at <Esc>
+insert	abc	3oxy<Esc>	o	a count with o makes new lines
+insert	abcdef	Rxy<BS><BS><BS>z<Esc>	Replace-mode	backspace in replace mode brings the old text back
+insert	ab	Rxyz<BS><BS><BS><Esc>	Replace-mode	replace past the line end, and back
+insert	abc	2Rxy<Esc>	R	a count with R
+insert	a\n  b	joc<Esc>	'autoindent'	a new line takes the indent of the line above
+insert	  a	A<CR><Esc>	'autoindent'	an indent that nothing followed is removed again
+insert	abc	rx4rz	r	r with a count longer than the line changes nothing
+insert	abc	lr<CR>	r	r with <CR> breaks the line
+insert	abc	ix<Left>y<Esc>u	ins-special-special	an arrow key splits the undo step
+insert	abc	ix<C-O>$y<Esc>.	i_CTRL-O	what . repeats after CTRL-O
+visual	abc\nd\nefg	l<C-V>jjd	blockwise-visual	a block over a line that is too short
+visual	abc\nd\nefg	l<C-V>jjAx<Esc>	v_b_A	A on a short line adds blanks first
+visual	abc\nd\nefg	l<C-V>jjIx<Esc>	v_b_I	I on a short line leaves it alone
+visual	abc\nd\nefg	<C-V>jj$Ax<Esc>	v_b_A	A after $ appends at each line's own end
+visual	a\tb\nabcdefghijk	ll<C-V>jd	blockwise-operators	a block edge that cuts through a tab
+visual	abcd\nefgh	l<C-V>jlcX<Esc>	v_b_c	c in a block changes all lines at <Esc>
+visual	abcd\nefgh	l<C-V>jlrx	v_b_r	r fills a block
+visual	abcd efgh\nij	lvlldjhgvd	gv	gv after the text has changed
+visual	abcd\nefgh\nijkl	v1j:s/./X/<CR>	v_:	: gives whole lines even for a charwise selection
+visual	one two three	vlldw.	visual-repeat	. after a visual delete takes the same amount of text
+visual	abc def\nabc def	vlld.j0.	visual-repeat	. repeats over the same number of characters
+visual	a\n  b\nc	Vj>.	v_>	. on lines after a visual shift
+register	one two\nthree	dwjdd"1p"-p	quote_-	small deletes go to "-, whole lines to "1
+register	(a b) c	d%P"-P"1P	quote_number	d% goes to "1 and also to "-
+register	a\nb\nc	dddddd"1pu.u.	redo-register	. after "1p moves on to the next number
+register	one two	"aywwyiw"Ayw"ap	quote_alpha	an upper-case name appends
+register	one\ntwo	"ayw"Ayyj"ap	quote_alpha	appending a line to a word makes the register linewise
+register	one\ntwo	yl2p	p	a count with a charwise put
+register	a\nb	yyjp"_ddp	quote_	the black hole keeps the other registers
+register	abcd\nefgh\nx	l<C-V>jyG$p	blockwise-put	a block put past the last line makes new lines
+register	one two	yiwwviwpP	v_p	p over a selection swaps the text into the unnamed register
+register	a\nb	yy3gpix<Esc>	gp	gp with a count leaves the cursor after the new lines
+register	  a\nb	yyjp]p	]p	]p takes the indent of the current line
+undo	one two three	dwdwuu<C-R>x<C-R>	redo	a new change ends what can be redone
+undo	one two	xxxUU	U	U takes back the line, and U again takes back U
+undo	one two	xxxUu	U	U is itself one change for u
+undo	abc	ix<Esc>ay<Esc>3u	u	a count past the oldest change
+undo	a\nb\nc	jddkddjuu	undo	where the cursor lands after each undo
+undo	abc	ixy<C-G>uz<Esc>u	i_CTRL-G_u	CTRL-G u splits the insert into two steps
+undo	a b c	qqxwq2@qu	undo-blocks	a macro makes one step for each change in it
+undo	a\na\na	:%s/a/b/<CR>u	undo-blocks	a substitute over many lines is one step
+repeat	a b c d e f	d2w3.	.	a new count replaces both old counts
+repeat	a b c d e f	2dw.	.	without a count the old one is used again
+repeat	one two one two	cwX<Esc>w.	.	. after cw types the text again
+repeat	abc abc	fcxfa.	.	a motion between does not change what . repeats
+repeat	a,b,c,d	df,..	.	. repeats an operator with its f
+repeat	a\nb	Ax<Esc>j.	.	. after A goes to the end of the new line
+repeat	abcd	xu.	.	u is not what . repeats
+search	ab ab ab	/ab<CR>nnx	'wrapscan'	n goes around the end
+search	ab ab	/ab/e<CR>x	search-offset	an offset to the end of the match
+search	ab\ncd\nab\nef	/ab/+1<CR>x	search-offset	a line offset lands in the first column
+search	ab ab ab	d/ab/e<CR>	search-offset	an operator with /e takes in the last character
+search	one two one	/one<CR>?<CR>	last-pattern	an empty pattern uses the last one
+search	ab ab ab ab	?ab<CR>nNx	N	N after ? goes forward
+search	foobar foo foo	wwb*x	star	* looks for whole words only
+search	a.b a-b a.b	*x	star	* off a keyword takes the next keyword
+search	aXbx	/\cx/e<CR>x	/\c	ignore case for one search
+search	abab ab	/\(ab\)\1<CR>x	/\1	a back reference
+search	foobar foobaz	/foo\(baz\)\@=<CR>x	/\@=	match only if something follows
+search	foobar	/foo\zsbar<CR>x	/\zs	where the match is said to start
+search	aaa	/a\{-1,}/e<CR>x	/\{-	as few as possible
+search	ab ab ab	/ab<CR>cgnX<Esc>.	gn	. after cgn goes on to the next match
+substitute	aaa	:s/a/b/g<CR>	:s_g	g takes every match on the line
+substitute	a\na\na\na	:2,3s/a/b/<CR>	:range	a range, and where the cursor ends
+substitute	a b	:s/\(.\) \(.\)/\2 \1/<CR>	s/\1	groups swapped
+substitute	ab	:s/a/&&/<CR>	s/\&	& is the whole match
+substitute	ab	:s/a/\&/<CR>	s/\&	\& is a plain &
+substitute	a,b	:s/,/\r/<CR>	s/\r	\r breaks the line
+substitute	foo bar	:s/\w\+/\u&/g<CR>	s/\u	the next letter in upper case
+substitute	abc	:s/x*/-/g<CR>	:s_g	empty matches, one between each two characters
+substitute	aAa	:s/a/x/gi<CR>	:s_i	ignore case as a flag
+substitute	a\nb\nc	:1,2s/\n/,/<CR>	:s	a match that takes in the line break
+substitute	aa\naa\naa	:s/a/b/g<CR>j&	&-default	& keeps the flags in Neovim, and drops them in Vim
+substitute	a a\nb	:s/z/y/e<CR>:s/a/~x/<CR>	s~	~ is the last replacement
+substitute	a\na\na	:s/a/b/<CR>:2;+1s//c/<CR>	:;	; moves the current line inside a range
+macro	1 a\n2 b\n3 c	qqxj0q5@q	@	a failed motion ends the whole count
+macro	a b c d	qqdwq@q@@	@@	@@ repeats the last register
+macro	a b c	qqxqqQwq@q	q	an upper-case name appends to the recording
+macro	x	qqAa<Esc>q2@q	recording	a recording holds insert mode and its <Esc>
+macro	a a a a	qwfaq2@wx	@	a macro that is only a motion
+macro	a\nb\nc	qqA,<Esc>jq2@q	@	a macro over several lines
+macro	ab ab	qqcwx<Esc>wq@qu	undo-blocks	undo after a macro
+macro	a b c	qaxqQ	Q	Q runs the register recorded last
+mark	a\nb\nc\nd	jmakdd'a	mark-motions	a mark moves with its line
+mark	a\nb\nc	jmadd'a	mark-motions	a mark goes when its line is deleted
+mark	abc def	wmaxd`a	`	an operator with a mark in the same place
+mark	a\nb\nc\nd	majjd'a	'	' with an operator is linewise
+mark	abc\ndef	yG`]x	`]	the end mark of a linewise yank
+mark	abc\ndef\nghi	GggG<C-O><C-O>x	CTRL-O	the jump list drops a repeated line
+mark	abc\ndef\nghi	jG''''x	''	'' twice comes back
+mark	abc def	ix<Esc>$`^ay<Esc>	`^	the place where insert mode last stopped
