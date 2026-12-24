@@ -307,28 +307,29 @@ impl Editor {
     pub(crate) fn undo(&mut self, count: usize) {
         let count = if self.undo.open { 1 } else { count };
         self.close_step();
-        for _ in 0..count {
+        for left in (0..count).rev() {
             if self.undo.done == 0 {
                 return self.fail();
             }
             self.undo.done -= 1;
-            self.swap_step(self.undo.done);
+            self.swap_step(self.undo.done, left == 0 || self.undo.done == 0);
         }
     }
 
     pub(crate) fn redo(&mut self, count: usize) {
         self.close_step();
-        for _ in 0..count {
-            if self.undo.done == self.undo.steps.len() {
+        for left in (0..count).rev() {
+            let steps = self.undo.steps.len();
+            if self.undo.done == steps {
                 return self.fail();
             }
             self.undo.done += 1;
-            self.swap_step(self.undo.done - 1);
+            self.swap_step(self.undo.done - 1, left == 0 || self.undo.done == steps);
         }
     }
 
     /// Puts the text of a step in place and keeps what was there, so that doing it again goes back.
-    fn swap_step(&mut self, n: usize) {
+    fn swap_step(&mut self, n: usize, final_step: bool) {
         self.set_jump();
         let blocks = std::mem::take(&mut self.undo.steps[n].blocks);
         let (saved_cursor, was_empty) = (self.undo.steps[n].cursor, self.undo.steps[n].was_empty);
@@ -384,7 +385,18 @@ impl Editor {
             }
             let by = new as isize - old as isize;
             if by != 0 {
+                // The marks of the last selection stay on lines that go, other than after a delete.
+                let area = self.marks.visual;
                 self.move_marks(top + 1, top + old, None, by);
+                if let (Some(old_area), Some(new_area)) = (area, &mut self.marks.visual) {
+                    let gone = top + 1..=top + old;
+                    if gone.contains(&old_area.start.line) {
+                        new_area.start.line = old_area.start.line;
+                    }
+                    if gone.contains(&old_area.end.line) {
+                        new_area.end.line = old_area.end.line;
+                    }
+                }
                 for p in [&mut self.marks.start, &mut self.marks.end] {
                     if p.line > top + old {
                         p.line = p.line.saturating_add_signed(by);
@@ -409,6 +421,10 @@ impl Editor {
         let last = self.last();
         self.marks.start.line = self.marks.start.line.min(last);
         self.marks.end.line = self.marks.end.line.min(last);
+        if let Some(area) = &mut self.marks.visual {
+            area.start.line = area.start.line.min(last);
+            area.end.line = area.end.line.min(last);
+        }
         self.cursor = target.unwrap_or(Pos { line: MAX, col: 0 });
         self.cursor.line = self.cursor.line.min(last);
         if was_empty && self.lines == [""] {
@@ -436,7 +452,7 @@ impl Editor {
             self.go_to_wanted_column();
         }
         // Neovim compares before it moves the cursor from the middle of a character to its start.
-        if self.cursor.col < self.line(self.cursor.line).len() {
+        if final_step && self.cursor.col < self.line(self.cursor.line).len() {
             self.check_jump();
         }
         self.check_cursor();

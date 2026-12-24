@@ -62,7 +62,7 @@ pub(crate) struct Find {
 
 /// What an unfinished command looks like from outside.
 pub(crate) struct Waiting {
-    /// The operator, or what forces its motion to be by character, line or block.
+    /// The operator, or what forces its motion to be by character, line or block. r waits in a mode of its own as well.
     pub operator: Option<char>,
     /// Whether it is in the middle of a key sequence.
     pub blocks: bool,
@@ -90,39 +90,38 @@ pub(crate) fn char_of(key: Key) -> Option<char> {
 /// Reads the character that CTRL-V stands for from the keys behind it: up to three digits, x with two, o with three, u with four or U with
 /// eight, or any other key as it is. The number is how many keys it took. None if more have to come.
 pub(crate) fn literal(keys: &[Key]) -> Option<(Result<char, Key>, usize)> {
-    let first = *keys.first()?;
-    let (base, most, skip) = match first {
-        Key::Char('x' | 'X') => (16, 2, 1),
-        Key::Char('o' | 'O') => (8, 3, 1),
-        Key::Char('u') => (16, 4, 1),
-        Key::Char('U') => (16, 8, 1),
-        _ => (10, 3, 0),
-    };
-    let digit = |k: &Key| {
-        if let Key::Char(c) = k {
-            c.to_digit(base)
-        } else {
-            None
+    let (mut base, mut most, mut wide) = (10, 3, false);
+    let (mut digits, mut value) = (0, 0u32);
+    for (i, key) in keys.iter().enumerate() {
+        match key {
+            // These may also come late or more than once, as in x4oo, where only x counts.
+            Key::Char('x' | 'X') => (base, most) = (16, 2),
+            Key::Char('o' | 'O') if base == 10 => base = 8,
+            Key::Char('o' | 'O') => {}
+            Key::Char(u @ ('u' | 'U')) if base != 16 || wide => {
+                (base, most, wide) = (16, if *u == 'u' { 4 } else { 8 }, true);
+            }
+            Key::Char('u' | 'U') => wide = true,
+            _ => match char_of(*key)
+                .filter(|_| matches!(key, Key::Char(_)))
+                .and_then(|c| c.to_digit(base))
+            {
+                Some(d) => {
+                    digits += 1;
+                    value = value.saturating_mul(base).saturating_add(d);
+                    if !wide {
+                        value = value.min(255);
+                    }
+                }
+                None if digits == 0 => return Some((char_of(*key).ok_or(*key), i + 1)),
+                None => return Some((Ok(char::from_u32(value).unwrap_or('\u{fffd}')), i)),
+            },
         }
-    };
-    let digits: Vec<u32> = keys[skip..].iter().map_while(digit).take(most).collect();
-    let used = skip + digits.len();
-    if digits.len() < most && used == keys.len() {
-        return None;
+        if digits >= most {
+            return Some((Ok(char::from_u32(value).unwrap_or('\u{fffd}')), i + 1));
+        }
     }
-    if digits.is_empty() {
-        return Some((char_of(keys[skip]).ok_or(keys[skip]), skip + 1));
-    }
-    let value = digits
-        .iter()
-        .fold(0u32, |all, d| all.saturating_mul(base) + d);
-    let value = if matches!(first, Key::Char('u' | 'U')) {
-        value
-    } else {
-        value.min(255)
-    };
-    // The text keeps a NUL, which other editors store as a line end.
-    Some((Ok(char::from_u32(value).unwrap_or('\u{fffd}')), used))
+    None
 }
 
 fn parse(keys: &[Key], selecting: bool) -> Parsed {
@@ -224,7 +223,10 @@ fn parse(keys: &[Key], selecting: bool) -> Parsed {
         }
         if c.prefix.is_none() && matches!(k, 'f' | 'F' | 't' | 'T' | 'r') {
             let Some(arg) = keys.get(at) else {
-                return wait(&c, true);
+                return Parsed::Waiting(Waiting {
+                    operator: c.force.or(c.operator).or((k == 'r').then_some(k)),
+                    blocks: true,
+                });
             };
             if k == 'r' && matches!(arg, Key::Ctrl('v' | 'q')) {
                 let Some((value, _)) = literal(&keys[at + 1..]) else {
@@ -388,10 +390,13 @@ impl Editor {
         let old_want = self.want;
         let from = self.cursor;
         let moved = if c.key == WHOLE_LINES {
-            self.lines_down(&c)
+            let moved = self.lines_down(&c);
+            self.last_shape = Shape::Lines;
+            moved
         } else {
             self.motion(&c, repeating)
         };
+
         let Some(mut moved) = moved else {
             return self.fail();
         };
@@ -470,6 +475,7 @@ impl Editor {
             }
         }
         self.apply(operator, c.register, span, 1);
+        self.last_shape = span.shape;
         if span.shape == Shape::Lines && !span.adjusted && matches!(operator, 'd' | '<' | '>') {
             self.go_to_column(old_want);
         }

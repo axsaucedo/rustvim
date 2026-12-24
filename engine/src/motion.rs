@@ -250,7 +250,7 @@ impl Editor {
             }
             _ => return None,
         };
-        match (c.prefix, key) {
+        let moved = match (c.prefix, key) {
             (None, 'h') => self.left(n, operator, c.operator, false),
             (None, 'l') => self.right(n, operator, false),
             (None, ' ') => self.right(n, operator, true),
@@ -260,11 +260,13 @@ impl Editor {
             (None, '-') => self.up(n).then(|| self.go_to_text(false)).map(|_| LINES),
             (None, '_') => self.lines_down(c),
             (None, '0') => {
+                self.forget_line_end();
                 self.cursor.col = 0;
                 self.want_cursor = true;
                 Some(CHARS)
             }
             (None, '^') => {
+                self.forget_line_end();
                 self.go_to_text(false);
                 Some(CHARS)
             }
@@ -302,7 +304,13 @@ impl Editor {
                 self.want_cursor = true;
                 Some(CHARS)
             }
-            (Some('g'), 'o') => Some(self.go_to_byte(c.count)),
+            (Some('g'), 'o') => {
+                self.go_to_byte(c.count);
+                Some(Moved {
+                    shape: self.last_shape,
+                    ..CHARS
+                })
+            }
             (Some('g'), 'g') => self.go_to_line(n),
             (None, 'G') => self.go_to_line(if c.count > 0 { c.count } else { self.last() }),
             (None, '%') if c.count > 100 => None,
@@ -350,8 +358,16 @@ impl Editor {
                 Some(CHARS)
             }
             (None, 'f' | 'F' | 't' | 'T' | ';' | ',') => self.find_char(c, key, n, repeating),
-            _ => None,
-        }
+            _ => return None,
+        };
+        self.last_shape = moved.map_or(
+            match key {
+                'j' | 'k' | '+' | '-' | '_' => Shape::Lines,
+                _ => Shape::Chars,
+            },
+            |m| m.shape,
+        );
+        moved
     }
 
     fn jump_to(&mut self, to: Pos) {
@@ -403,7 +419,7 @@ impl Editor {
         Some(LINES)
     }
 
-    fn go_to_byte(&mut self, n: usize) -> Moved {
+    fn go_to_byte(&mut self, n: usize) {
         self.set_jump();
         let mut left = n.max(1) - 1;
         for line in 1..=self.last() {
@@ -411,8 +427,7 @@ impl Editor {
             if left <= len {
                 self.cursor = Pos { line, col: left };
                 self.want_cursor = true;
-                self.check_cursor();
-                return CHARS;
+                return self.check_cursor();
             }
             left -= len + 1;
         }
@@ -420,7 +435,6 @@ impl Editor {
         self.want = MAX;
         self.want_cursor = false;
         self.go_to_wanted_column();
-        CHARS
     }
 
     /// wraps is for the keys that go on in the line before.
@@ -546,7 +560,7 @@ impl Editor {
                     break;
                 }
                 step = self.step(&mut p);
-                if step == Step::Stop || (ends(step) && last_line) {
+                if step == Step::Stop || (ends(step) && (last_line || in_line && left == 0)) {
                     break 'words;
                 }
             }
@@ -1087,11 +1101,18 @@ impl Editor {
                 forward: matches!(key, 'f' | 't'),
                 short: matches!(key, 't' | 'T'),
             };
-            // What . repeats is not what ; repeats.
-            if !repeating {
-                self.find = Some(find);
+            // What . repeats is not what ; repeats, but Neovim looks for the character of ; if that is a long one.
+            match self.find {
+                Some(last) if repeating && last.to.len_utf8() > 1 => Find {
+                    to: last.to,
+                    ..find
+                },
+                _ if repeating => find,
+                _ => {
+                    self.find = Some(find);
+                    find
+                }
             }
-            find
         } else {
             let last = self.find?;
             again = true;

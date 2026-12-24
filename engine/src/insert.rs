@@ -151,6 +151,13 @@ impl Editor {
         }
     }
 
+    /// 0 and ^ after CTRL-O stay where they go, also in a line of one character.
+    pub(crate) fn forget_line_end(&mut self) {
+        if let Some(back) = &mut self.back {
+            back.end_of = None;
+        }
+    }
+
     pub(crate) fn continue_insert(&mut self, back: Back) {
         self.settle_wanted_column();
         let line = self.line(self.cursor.line);
@@ -297,7 +304,10 @@ impl Editor {
         let Some(typed) = new.get(col..col + new.len() - old.len()).map(String::from) else {
             return;
         };
-        self.save(line, span.end.line + 1);
+        // The delete saved these lines already.
+        if span.end.line == line {
+            return;
+        }
         for other in line + 1..=span.end.line {
             let Slice {
                 col, before, short, ..
@@ -346,10 +356,10 @@ impl Editor {
                     return;
                 };
                 self.typed.clear();
-                self.type_literal(value);
                 for key in more[used..].iter().rev() {
                     self.pushed.push_front(*key);
                 }
+                self.type_literal(value);
             }
             (Key::Ctrl('r'), [] | [Key::Ctrl('r' | 'o' | 'p')]) | (Key::Ctrl('g'), []) => return,
             (Key::Ctrl('r'), [how, .., name]) | (Key::Ctrl('r'), [how @ name]) => {
@@ -618,8 +628,12 @@ impl Editor {
 
     /// The key behind CTRL-V.
     fn type_literal(&mut self, value: Result<char, Key>) {
+        // After a cursor key Neovim forgets that there was a CTRL-V.
+        let moved = self.insert.as_ref().is_some_and(|i| i.moved);
         self.begin_change();
-        self.record(Key::Ctrl('v'));
+        if !moved {
+            self.record(Key::Ctrl('v'));
+        }
         match value {
             Ok('\n') => self.type_char('\0', true),
             Ok(c) => self.type_char(c, true),
@@ -664,13 +678,14 @@ impl Editor {
             }
             return;
         }
-        if (name == '-' && how == Key::Esc) || matches!(how, Key::Ctrl('o' | 'p')) {
-            if self.registers.get(Some(name)).is_none() && how == Key::Esc {
+        let inline = matches!(how, Key::Ctrl('o' | 'p'));
+        if name == '-' || inline {
+            if self.registers.get(Some(name)).is_none() && !inline {
                 return;
             }
             // The register is recorded and not its text, so that . puts in what is there then.
             self.record(Key::Ctrl('r'));
-            if how != Key::Esc {
+            if inline {
                 self.record(how);
             }
             self.record(Key::Char(name));
@@ -749,8 +764,11 @@ impl Editor {
             Key::Ctrl('d') => old.saturating_sub(1) / 8 * 8,
             _ => (old / 8 + 1) * 8,
         };
+        let before_it = self.line(line).len();
         self.set_indent(line, new);
-        self.changed(line, 0);
+        if new != old || self.line(line).len() != before_it {
+            self.changed(line, 0);
+        }
         let new_len = self.cursor.col;
         let mut shift = old_len as isize - new_len as isize;
         if from_text >= 0 {

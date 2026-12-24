@@ -482,15 +482,16 @@ impl Editor {
                 free
             };
             let to = column + free + total;
-            // Tabs as far as they go, from where the block starts.
-            let from = column + s.before;
-            let (keep, mut fill) = (" ".repeat(s.before), String::new());
-            let mut at = from;
+            // Tabs as far as they go, also in place of the blanks in front of the block.
+            let start = text[..s.col].trim_end_matches(is_blank).len();
+
+            let mut fill = String::new();
+            let mut at = columns(text, start).0;
             while at / 8 < to / 8 {
                 fill.push('\t');
                 at = (at / 8 + 1) * 8;
             }
-            text[..s.col].to_string() + &keep + &fill + &" ".repeat(to - at) + &text[s.col + gap..]
+            text[..start].to_string() + &fill + &" ".repeat(to - at) + &text[s.col + gap..]
         };
         self.set_line(line, new);
     }

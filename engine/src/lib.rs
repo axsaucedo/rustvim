@@ -75,6 +75,8 @@ pub struct Editor {
     /// Where CTRL-O and CTRL-I go, the oldest first, and the place in it, which is behind the end after a new jump.
     jumps: Vec<Pos>,
     jump_at: usize,
+    /// How much the last motion would have taken. go forgets to say its own.
+    last_shape: motion::Shape,
     marks: Marks,
     undo: Undo,
     registers: Registers,
@@ -117,6 +119,7 @@ impl Editor {
             old_column: None,
             jumps: Vec::new(),
             jump_at: 0,
+            last_shape: motion::Shape::Chars,
             marks: Marks {
                 start: first,
                 end,
@@ -218,6 +221,7 @@ impl Editor {
         }
         let waiting = self.unfinished();
         match waiting.and_then(|w| w.operator) {
+            Some('r') => "R",
             Some('v') => "nov",
             Some('V') => "noV",
             Some('\x16') => "no\x16",

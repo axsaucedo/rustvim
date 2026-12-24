@@ -196,11 +196,11 @@ impl Editor {
         let first = self.cursor;
         if let [text] = lines {
             let all = text.repeat(count);
-            self.splice(Pos { line, col }, 0, &all);
             if all.is_empty() {
                 self.marks.end = self.cursor;
                 return;
             }
+            self.splice(Pos { line, col }, 0, &all);
             let end = col + all.len();
             let last = before(self.line(line), end);
             self.marks.end = Pos { line, col: last };
@@ -226,15 +226,37 @@ impl Editor {
             self.move_marks(line + 1, usize::MAX, Some(all as isize), 0);
         }
         self.changed(line, col);
+        let mut cut = 0;
+        if how.fix_indent {
+            cut = self.fix_indents(self.indent(line), line + 1..=line + all);
+        }
         let end = Pos {
             line: line + all,
-            col: last.len(),
+            col: last.len().saturating_add_signed(-cut),
         };
         self.marks.end = Pos {
-            col: before(last, last.len()),
+            col: before(last, last.len()).saturating_add_signed(-cut),
             ..end
         };
         self.cursor = if how.cursor_after { end } else { first };
+    }
+
+    /// Gives new lines an indent. The first with text sets by how much, and the others go along. Returns what the last one lost.
+    fn fix_indents(&mut self, indent: usize, lines: std::ops::RangeInclusive<usize>) -> isize {
+        let (mut difference, mut cut) = (None, 0);
+        let cursor = self.cursor;
+        for line in lines {
+            let (own, old) = (self.indent(line) as isize, self.line(line).len() as isize);
+            let new = if old == 0 {
+                0
+            } else {
+                own + *difference.get_or_insert(indent as isize - own)
+            };
+            self.set_indent(line, new.max(0) as usize);
+            cut = old - self.line(line).len() as isize;
+        }
+        self.cursor = cursor;
+        cut
     }
 
     fn paste_lines(&mut self, lines: &[String], count: usize, how: Paste) {
@@ -246,30 +268,16 @@ impl Editor {
             self.save(after, after + 1)
         }
         let indent = self.indent(line);
-        let mut difference = None; // what the first line with text needs, and all others get
-        let mut cut = 0;
-        let mut at = after;
-        for n in 0..count {
-            for (i, text) in lines.iter().enumerate() {
-                self.add_line(at, text.clone());
-                at += 1;
-                if how.fix_indent {
-                    let own = self.indent(at) as isize;
-                    let new = if text.is_empty() {
-                        0
-                    } else {
-                        own + *difference.get_or_insert(indent as isize - own)
-                    };
-                    let cursor = self.cursor;
-                    self.set_indent(at, new.max(0) as usize);
-                    self.cursor = cursor;
-                    if n + 1 == count && i + 1 == lines.len() {
-                        cut = text.len() as isize - self.line(at).len() as isize;
-                    }
-                }
-            }
-        }
         let all = lines.len() * count;
+        self.lines
+            .splice(after..after, lines.iter().cloned().cycle().take(all));
+        self.empty = false;
+        let at = after + all;
+        let cut = if how.fix_indent {
+            self.fix_indents(indent, after + 1..=at)
+        } else {
+            0
+        };
         self.marks.start = Pos {
             line: after + 1,
             col: 0,
