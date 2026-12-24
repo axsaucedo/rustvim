@@ -22,7 +22,7 @@ Each case gets a new process, so nothing can leak. That costs about 4 cases a se
 
 ## Options and mappings
 
-[options.vim](two-references/options.vim) sets 114 options that both editors report the same. Three differ in name only: `cpoptions` (`_` in Neovim and `z` in Vim, both for the `cw` rule), `jumpoptions` (`clean`, about unloaded buffers) and `foldcolumn` (a string in one, a number in the other).
+[options.vim](../../../../../check/options.vim) sets 114 options that both editors report the same. Three differ in name only: `cpoptions` (`_` in Neovim and `z` in Vim, both for the `cw` rule), `jumpoptions` (`clean`, about unloaded buffers) and `foldcolumn` (a string in one, a number in the other).
 
 Neovim's default mappings (help tag `default-mappings`). Version 1 should follow the mapped meaning, since that is what the owner gets:
 
