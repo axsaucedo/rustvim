@@ -151,7 +151,7 @@ def case(family, r):
 
 def both(t, keys):
     k = ''.join(keys).encode()
-    a, b = ask('nvim', t, k, timeout=5), ask('vim', t, k, timeout=5)
+    a, b = ask('nvim', t, k), ask('vim', t, k)
     return diff(a, b), a
 
 
@@ -165,7 +165,8 @@ def shrink(t, keys):
     """Drop keys, then lines, then characters, for as long as the editors still disagree in one of the same ways."""
     want = set(both(t, keys)[0])
     if not want: return None
-    bad = lambda t, k: bool(want & set(both(t, k)[0]))
+    end = time.time() + 120
+    bad = lambda t, k: time.time() < end and bool(want & set(both(t, k)[0]))
     keys, lines = list(''.join(keys)), t.splitlines(True)
     changed = True
     while changed:
@@ -213,6 +214,8 @@ if __name__ == '__main__':
         print('recognised:', dict(collections.Counter(known(b[3]) for b in bad)), flush=True)
         bad = [b for b in bad if not known(b[3])]
         with open(TMP + '/diffs-%d.jsonl' % seed, 'w') as out:
-            for (f, t, keys, d), small in zip(bad, pool.map(lambda b: shrink(b[1], b[2]), bad)):
+            jobs = {pool.submit(shrink, b[1], b[2]): b for b in bad}
+            for job in concurrent.futures.as_completed(jobs):
+                (f, t, keys, d), small = jobs[job], job.result()
                 out.write(json.dumps(dict(family=f, text=t, keys=''.join(keys), diff=d, small=small)) + '\n')
                 print(f, 'FLAKY' if small is None else '%r %r %s' % small, flush=True)

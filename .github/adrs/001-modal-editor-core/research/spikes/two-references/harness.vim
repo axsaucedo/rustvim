@@ -55,7 +55,8 @@ for k in ['<C-W>', '<C-Z>', '<C-]>', '<C-T>', 'K', '!', 'ZZ', 'ZQ', 'gQ', 'gx', 
   exe 'nnoremap ' .. k .. ' <Nop>'
   exe 'xnoremap ' .. k .. ' <Nop>'
 endfor
-set shell=/usr/bin/false keywordprg=:echo
+" With showmode an error in Visual or Insert mode is held on the screen for seconds.
+set noshowmode shell=/usr/bin/false keywordprg=:echo
 
 if !has('nvim') && $ROUTE != ''
   " Fed keys have no pauses, so Vim takes Esc [ or Esc ] for the start of a terminal reply, and CTRL-H for the Backspace key.

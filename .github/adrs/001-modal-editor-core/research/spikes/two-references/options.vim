@@ -65,11 +65,11 @@ func! VisualSearch(forward)
     return "\<Esc>"
   endif
   call setreg('/', '\V' .. pat)
-  let v:searchforward = a:forward
   let [line, col, vline, vcol] = [pos[1], pos[2], vpos[1], vpos[2]]
   let ahead = line > vline || (mode ==# 'v' && line == vline && col > vcol)
         \ || (mode ==# 'V' && col != 1) || (mode ==# "\<C-V>" && col > vcol)
-  return "\<Esc>" .. (v:count1 + (!a:forward && ahead)) .. 'n'
+  " Set outside the function, since Vim restores the search direction when a function ends (function-search-undo).
+  return "\<Esc>\<Cmd>let v:searchforward = " .. a:forward .. "\<CR>" .. (v:count1 + (!a:forward && ahead)) .. 'n'
 endfunc
 xnoremap <expr> * VisualSearch(1)
 xnoremap <expr> # VisualSearch(0)
