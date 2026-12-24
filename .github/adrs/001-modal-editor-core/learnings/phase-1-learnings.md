@@ -6,6 +6,7 @@
 - 2026-12-24. `3A<C-r>a<Esc>` with nothing in register a never leaves insert mode in Neovim, since the error drops the `<Esc>` each time.
 - 2026-12-24. A visual `@` waits for its register without telling `on_key`. The driver took each one for an endless macro until it looked at the mode.
 - 2026-12-24. Neovim limits its bell to three in half a second, so bells cannot count failed commands. A command counts as doing nothing if the case ends the same without it.
+- 2026-12-24. An answer from Neovim does not mean that it waits. It answers in the middle of a macro too, and a key sent then changes undo steps. The driver waits for `SafeState`, as the spike found, and asks for the mode only in the middle of a command.
 - 2026-12-24. Python starts pool workers from the file again on macOS. A random seed at the top of a file is then another one in each worker, and the proof compared different cases. A proof that planted faults are caught must also show that no fault gives 100%.
 - 2026-12-24. The `".` register spells a character with the byte 80 in another way, such as U+E000. The typed text of the generator has none.
 - 2026-12-24. An empty text and a text of one empty line differ only in `wordcount().bytes`. The buffer lines and `line2byte` are the same. Checked against what `:w` writes in 16 cases.
