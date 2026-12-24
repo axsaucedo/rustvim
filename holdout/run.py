@@ -3,13 +3,14 @@
 
 Usage: run.py [--engine PATH | --reference] FILE...
 """
-import argparse, collections, json, os, re, select, subprocess, sys, tempfile, time
+import argparse, collections, json, os, re, select, signal, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OPTIONS = ROOT + '/.github/adrs/001-modal-editor-core/research/spikes/two-references/options.vim'
+OPTIONS = ROOT + '/check/options.vim'
 WAIT = 30
+WHOLE = 90  # seconds for a whole check, since a program can answer each read in time and still never end
 NAMED = set('Esc CR BS Del Tab Space lt Up Down Left Right Home End Insert S-Left S-Right '
-            'C-Left C-Right C-Home C-End'.split()) | {'C-' + c for c in 'abcdefghijklmnopqrstuvwxyz'}
+            'C-Left C-Right C-Home C-End NL C-@ C-[ C-] C-^ C-_'.split()) | {'C-' + c for c in 'abcdefghijklmnopqrstuvwxyz'}
 
 
 class Broken(Exception):
@@ -17,11 +18,15 @@ class Broken(Exception):
 
 
 def split_keys(keys):
-    out = re.findall(r'<[A-Za-z][A-Za-z-]*>|.', keys, re.S)
+    out = re.findall(r'<C-[@\[\]^_]>|<[A-Za-z][A-Za-z-]*>|.', keys, re.S)
     bad = [k for k in out if (len(k) > 1 and k[1:-1] not in NAMED) or k in '<\n']
     if bad:
         sys.exit('not a key in check/PROTOCOL.md: %r in %r' % (bad, keys))
     return ['<Space>' if k == ' ' else k for k in out]
+
+
+def late(*_):
+    raise Broken('no end after %d s for the whole check' % WHOLE)
 
 
 class Pipe:
@@ -50,7 +55,12 @@ class Pipe:
         if self.job:
             self.job.kill()
             self.job.wait()
-            self.job.stdin = self.job.stdout = self.job = None
+            self.job.stdout.close()
+            try:
+                self.job.stdin.close()  # it may still hold keys that nobody will read
+            except OSError:
+                pass
+            self.job = None
 
 
 def escape(text):
@@ -172,21 +182,38 @@ def unpack(b, i):
     return many(num(2 if t in (0xdc, 0xde) else 4) * (2 if t >= 0xde else 1)), i
 
 
-# on_key tells when a key has been read. The next one is only sent after that, as a hand would.
+# on_key counts the keys that were read, and SafeState comes when Neovim has done all of them and waits, so not while a macro plays.
+# The built-in mappings of two and more keys are not in version 1, and with them Neovim holds a g or [ until the next key.
 SETUP = """
-vim.on_key(function(_, typed) if typed and typed ~= '' then vim.rpcnotify(1, 'read') end end)
+local n = 0
+vim.on_key(function(_, typed) if typed and typed ~= '' then n = n + 1 vim.rpcnotify(1, 'read', n) end end)
+vim.api.nvim_create_autocmd('SafeState', { callback = function() vim.rpcnotify(1, 'safe', n, vim.api.nvim_get_mode().mode) end })
+for _, m in ipairs(vim.fn.maplist()) do
+  if vim.fn.strchars(m.lhs) > 1 and not m.lhs:match('^<[^<>]+>$') then
+    pcall(vim.keymap.del, m.mode == ' ' and { 'n', 'x', 'o' } or vim.split(m.mode, ''), m.lhs)
+  end
+end
 """
+# More room for messages and no pause after them, so that no prompt eats a key.
+QUIET = 'set cmdheight=3 messagesopt=wait:0,history:500 noshowmode'
 STATE = r"""
 local s = { reg = vim.empty_dict(), mark = vim.empty_dict() }
+local mode = vim.fn.mode()
+if mode == 'v' or mode == 'V' or mode == '\22' then
+  local a, b = vim.fn.getpos('v'), vim.fn.getpos('.')
+  s.visual = ('%s %d %d %d %d'):format(mode:gsub('\22', '^V'), a[2], a[3] - 1, b[2], b[3] - 1)
+end
+if vim.fn.reg_recording() ~= '' then s.recording = vim.fn.reg_recording() end
+if vim.fn.getcmdtype() ~= '' then s.cmdline = vim.fn.getcmdtype() .. vim.fn.getcmdline() end
 local lines = vim.api.nvim_buf_get_lines(0, 0, -1, true)
 s.text = table.concat(lines, '\n') .. (vim.bo.endofline and '\n' or '')
 -- An empty buffer and a buffer with one empty line look the same but save differently. Only the byte count tells them apart.
 if vim.fn.wordcount().bytes == 0 then s.text = '' end
 local c = vim.fn.getpos('.')
 s.cursor = { c[2], c[3] - 1 }
-for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./'):gmatch('.') do
+for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./:'):gmatch('.') do
   local kind = vim.fn.getregtype(r)
-  if kind ~= '' then s.reg[r] = { (kind:gsub('\22', '^V')), vim.fn.getreg(r, 1) } end
+  if kind ~= '' then s.reg[r] = { (kind:gsub('\22', '^V')), (vim.fn.getreg(r, 1):gsub('\128\253.', '')) } end
 end
 for m in ('abcdefghijklmnopqrstuvwxyz[]<>^.\''):gmatch('.') do
   local p = vim.fn.getpos("'" .. m)
@@ -213,10 +240,10 @@ class Neovim(Pipe):
         with open(self.dir.name + '/text', 'w', newline='') as f:
             f.write(text)
         # The options come before the file. After it, "set endofline" would hide that the final newline is missing.
-        self.start(['/opt/homebrew/bin/nvim', '--embed', '-u', 'NONE', '-i', 'NONE', '-n', '--cmd', 'set noshowmode shell=/usr/bin/false',
-                    '--cmd', 'source ' + OPTIONS, 'text'], cwd=self.dir.name, env=self.env)
-        self.read = self.sent = 0
-        self.ids = 0
+        self.start(['/opt/homebrew/bin/nvim', '--embed', '-u', 'NONE', '-i', 'NONE', '-n', '--cmd', 'set shell=/usr/bin/false',
+                    '--cmd', 'source ' + OPTIONS, '--cmd', QUIET, 'text'], cwd=self.dir.name, env=self.env)
+        self.read = self.safe = self.sent = self.ids = 0
+        self.mode, self.last, self.text, self.typed, self.stale = 'n', '', text, [], False
         self.call('nvim_ui_attach', 80, 24, {})
         self.call('nvim_exec_lua', SETUP, [])
 
@@ -229,7 +256,9 @@ class Neovim(Pipe):
             except IndexError:
                 self.more()
         if msg[0] == 2 and msg[1] == 'read':
-            self.read += 1
+            self.read = msg[2][0]
+        elif msg[0] == 2 and msg[1] == 'safe':
+            self.safe, self.mode = msg[2]
         return msg
 
     def call(self, name, *args):
@@ -243,23 +272,41 @@ class Neovim(Pipe):
                 return msg[3]
 
     def type(self, keys):
+        # A question between two keys of an insert or a selection can change what follows, so the check starts again without it.
+        if self.stale:
+            before = self.typed
+            self.open(self.text)
+            self.type(before)
+        self.typed = self.typed + keys
         for k in keys:
-            self.call('nvim_input', k)
-            self.sent += 1
-            # These begin a built-in mapping, so Neovim holds them until the next key.
-            if k in '[]g' and self.mode != 'i':
-                continue
-            while self.read < self.sent:
-                self.next()
-            self.mode = self.call('nvim_get_mode')[1]
+            self.key(k)
 
-    mode = 'n'
+    def key(self, k):
+        inserting, last, self.last = self.mode[0] in 'iR' and self.safe == self.sent, self.last, k
+        self.sent += 1
+        # A macro keeps a control key that is sent by name in another spelling than a typed one.
+        self.call('nvim_input', chr(ord(k[3].upper()) & 31) if re.fullmatch('<C-[a-z]>', k) else k)
+        start = time.time()
+        ask = start + (2 if inserting and k not in ('<C-o>', '<C-v>', '<C-q>', '<C-r>', '<C-g>') else 0.01)
+        while self.safe < self.sent:
+            if time.time() < ask:
+                if self.buf or select.select([self.job.stdout], [], [], ask - time.time())[0]:
+                    self.next()
+                continue
+            # There is no SafeState in the middle of a command: before a waited key, after an operator, a register or CTRL-O.
+            mode, blocking = self.call('nvim_get_mode')[1::2]
+            half = self.read >= self.sent and last != '@' and (mode[:2] in ('no', 'ni') or last == '"')
+            if blocking or half or self.read >= self.sent and time.time() > start + 2:
+                self.mode = mode
+                break
+            ask = time.time() + 0.02
 
     def state(self):
         info = self.call('nvim_get_mode')
         info = dict(zip(info[::2], info[1::2]))
         # While it waits inside a command Neovim answers no other question.
         got = {} if info['blocking'] else json.loads(self.call('nvim_exec_lua', STATE, []))
+        self.stale = info['mode'] != 'n' or bool(info['blocking'])
         got.update(mode=info['mode'].replace('\x16', '^V'), pending=int(info['blocking']))
         return got
 
@@ -279,17 +326,24 @@ def compare(want, got):
 
 def run(check, program):
     """The first step that goes wrong, in words, or nothing."""
-    program.open(check['text'])
-    for n, step in enumerate(check['steps'], 1):
-        wrong = []
-        try:
+    n, step = 0, {'keys': 'the start'}
+    signal.signal(signal.SIGALRM, late)
+    signal.alarm(WHOLE)
+    try:
+        program.open(check['text'])
+        for n, step in enumerate(check['steps'], 1):
             program.type(split_keys(step['keys']))
             wrong = compare(step, program.state())
-        except Broken as e:
-            program.stop()
-            wrong = [str(e)]
-        if wrong:
-            return 'step %d after %s: %s' % (n, step['keys'], '; '.join(wrong))
+            if wrong:
+                break
+        else:
+            return
+    except Broken as e:
+        program.stop()
+        wrong = [str(e)]
+    finally:
+        signal.alarm(0)
+    return 'step %d after %s: %s' % (n, step['keys'], '; '.join(wrong))
 
 
 def main():
