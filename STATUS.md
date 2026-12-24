@@ -1,11 +1,14 @@
 # Status
 
-Run `2026-12-24-modal-editor-core`. Phase: research.
+Run `2026-12-24-modal-editor-core`. Phase: 1 of 6, the harness.
 
 ## What landed
 
-- The research proposal, reviewed by a separate worker and tightened.
-- The list of 826 Neovim commands, of which 367 are in version 1. Two spikes on the reference still run.
+- The list of 826 Neovim commands, of which 367 are in version 1.
+- Typed Vim and Neovim compared on 5,040 fresh cases: 96.09% agree, and nearly every difference is explained.
+- Two ADRs and a plan of six phases, each reviewed by a separate worker.
+- 122 holdout checks for phase 2, written before its builder starts. All pass against Neovim.
+- The spike on typed keys against a real terminal is still open.
 
 ## What to try
 
