@@ -3,7 +3,7 @@
 use crate::motion::Shape;
 use crate::operator::Span;
 use crate::register::{Paste, is_register};
-use crate::text::{MAX, Pos, at_column, before, char_at, is_blank, len_at};
+use crate::text::{MAX, Pos, at_column, before, char_at, head, is_blank, len_at};
 use crate::undo::Area;
 use crate::{Editor, Key};
 
@@ -20,6 +20,8 @@ pub(crate) struct Command {
     /// g z [ or ]
     pub prefix: Option<char>,
     pub key: Key,
+    /// dd, yy and the like, or an operator on a selection: there is no motion.
+    pub whole: bool,
     /// The character behind f, t, r and the like
     pub arg: Option<char>,
     /// The character was typed with CTRL-V.
@@ -35,14 +37,12 @@ impl Command {
             force: None,
             prefix: None,
             key,
+            whole: false,
             arg: None,
             literal: false,
         }
     }
 }
-
-/// Takes the place of a motion in dd, yy and the like, and in an operator on a selection.
-const WHOLE_LINES: Key = Key::Insert;
 
 /// What . does again: a command and the keys that were typed into the text after it.
 #[derive(Clone, Debug)]
@@ -78,7 +78,7 @@ enum Parsed {
 pub(crate) fn char_of(key: Key) -> Option<char> {
     Some(match key {
         Key::Char(c) => c,
-        Key::Ctrl(c) => (c as u8 & 31) as char,
+        Key::Ctrl(c) if c.is_ascii() => (c as u8 & 31) as char,
         Key::Esc => '\x1b',
         Key::Enter => '\r',
         Key::Tab => '\t',
@@ -92,6 +92,11 @@ pub(crate) fn char_of(key: Key) -> Option<char> {
 pub(crate) fn literal(keys: &[Key]) -> Option<(Result<char, Key>, usize)> {
     let (mut base, mut most, mut wide) = (10, 3, false);
     let (mut digits, mut value) = (0, 0u32);
+    // A line end in a line is kept as a NUL.
+    let char_from = |value| match char::from_u32(value) {
+        Some('\n') => '\0',
+        c => c.unwrap_or('\u{fffd}'),
+    };
     for (i, key) in keys.iter().enumerate() {
         match key {
             // These may also come late or more than once, as in x4oo, where only x counts.
@@ -113,12 +118,15 @@ pub(crate) fn literal(keys: &[Key]) -> Option<(Result<char, Key>, usize)> {
                         value = value.min(255);
                     }
                 }
-                None if digits == 0 => return Some((char_of(*key).ok_or(*key), i + 1)),
-                None => return Some((Ok(char::from_u32(value).unwrap_or('\u{fffd}')), i)),
+                None if digits == 0 => {
+                    let c = char_of(*key).map(|c| char_from(c as u32));
+                    return Some((c.ok_or(*key), i + 1));
+                }
+                None => return Some((Ok(char_from(value)), i)),
             },
         }
         if digits >= most {
-            return Some((Ok(char::from_u32(value).unwrap_or('\u{fffd}')), i + 1));
+            return Some((Ok(char_from(value)), i + 1));
         }
     }
     None
@@ -164,7 +172,7 @@ fn parse(keys: &[Key], selecting: bool) -> Parsed {
                 Some(k) if !selecting => shorthand(c, k),
                 Some(_) => Parsed::Command(Command {
                     operator: Some('d'),
-                    key: WHOLE_LINES,
+                    whole: true,
                     ..c
                 }),
                 None => Parsed::Command(c),
@@ -209,7 +217,7 @@ fn parse(keys: &[Key], selecting: bool) -> Parsed {
         if let Some(operator) = operator {
             let same = |o: char| if o == 'z' { 'y' } else { o };
             if selecting || c.operator.map(same) == Some(same(operator)) {
-                (c.operator, c.prefix, c.key) = (Some(operator), None, WHOLE_LINES);
+                (c.operator, c.prefix, c.whole) = (Some(operator), None, true);
                 return Parsed::Command(c);
             } else if c.operator.is_some() {
                 return Parsed::Wrong;
@@ -259,14 +267,14 @@ fn shorthand(mut c: Command, k: char) -> Parsed {
         'D' => ('d', Key::Char('$')),
         'C' => ('c', Key::Char('$')),
         's' => ('c', Key::Char('l')),
-        'S' => ('c', WHOLE_LINES),
+        'S' => ('c', c.key),
         'Y' => ('y', Key::Char('$')),
         _ => return Parsed::Command(c),
     };
     if c.operator.is_some() {
         return Parsed::Wrong;
     }
-    (c.operator, c.key) = (Some(operator), key);
+    (c.operator, c.key, c.whole) = (Some(operator), key, k == 'S');
     Parsed::Command(c)
 }
 
@@ -370,9 +378,7 @@ impl Editor {
         }
         // r pushes the keys it needs itself.
         if last.command.key != Key::Char('r') {
-            for key in last.keys.iter().rev() {
-                self.pushed.push_front(*key);
-            }
+            self.push_keys(&last.keys, 1);
         }
         self.run(last.command, true);
     }
@@ -389,7 +395,7 @@ impl Editor {
         }
         let old_want = self.want;
         let from = self.cursor;
-        let moved = if c.key == WHOLE_LINES {
+        let moved = if c.whole {
             let moved = self.lines_down(&c);
             self.last_shape = Shape::Lines;
             moved
@@ -593,7 +599,7 @@ impl Editor {
         }
     }
 
-    fn leave_visual(&mut self) {
+    pub(crate) fn leave_visual(&mut self) {
         if let Some((mode, start)) = self.visual.take() {
             self.marks.visual = Some(Area {
                 mode,
@@ -642,13 +648,16 @@ impl Editor {
         let Some(new) = c.arg else { return self.fail() };
         let n = c.count.max(1);
         let line = self.line(self.cursor.line);
-        if line[self.cursor.col..].chars().count() < n {
-            return self.fail();
+        let mut end = self.cursor.col;
+        for _ in 0..n {
+            if end >= line.len() {
+                return self.fail();
+            }
+            end += len_at(line, end);
         }
         // A tab may depend on the options, so it goes through replace mode.
         if new == '\t' && !c.literal {
-            self.pushed.push_front(Key::Esc);
-            self.pushed.push_front(Key::Tab);
+            self.push_keys(&[Key::Tab, Key::Esc], 1);
             return self.start_insert(Command {
                 key: Key::Char('R'),
                 arg: None,
@@ -658,13 +667,8 @@ impl Editor {
         self.save_cursor_line();
         if matches!(new, '\r' | '\n') && !c.literal {
             let at = self.cursor;
-            let mut bytes = 0;
-            for _ in 0..n {
-                bytes += len_at(self.line(at.line), at.col + bytes);
-            }
-            self.splice(at, bytes, "");
-            self.pushed.push_front(Key::Esc);
-            self.pushed.push_front(Key::Enter);
+            self.splice(at, end - at.col, "");
+            self.push_keys(&[Key::Enter, Key::Esc], 1);
             return self.start_insert(c);
         }
         self.remember(c);
@@ -716,7 +720,7 @@ impl Editor {
                 if self.marks.insert.line != 0 {
                     self.cursor = self.marks.insert;
                     self.cursor.line = self.cursor.line.min(self.last());
-                    self.cursor.col = self.cursor.col.min(self.line(self.cursor.line).len());
+                    self.cursor.col = head(self.line(self.cursor.line), self.cursor.col);
                 }
                 return self.enter_insert(Command {
                     prefix: None,

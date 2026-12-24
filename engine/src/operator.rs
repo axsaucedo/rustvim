@@ -412,6 +412,10 @@ impl Editor {
     }
 
     fn shift(&mut self, span: Span, left: bool, amount: usize) {
+        // Each step of a shift is one tab.
+        if !left && !self.charge(amount.saturating_mul(span.lines())) {
+            return self.stop();
+        }
         self.save(span.start.line - 1, span.end.line + 1);
         for line in span.start.line..=span.end.line {
             if self.line(line).is_empty() {
