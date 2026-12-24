@@ -6,12 +6,12 @@ Every phase goes the same way. The holdout writer turns the intents into session
 
 | Phase | Intents | What works at the end | Gate |
 |---|---|---|---|
-| 1. Harness | none | `make parity` types fresh cases into Neovim and into an engine that can only hold text. `make test` replays recorded answers. | Neovim against itself gives 100%. The empty engine fails nearly everything. A planted fault in the comparison is caught. |
-| 2. Editing text | 1, 2, 3, 5, 7, 8, 9 | Moving, operators, insert, registers, undo and `.` | Each family 95% on fresh cases that changed something. |
-| 3. Selecting | 4, 6 | Text objects, and visual mode by character, line and block | The same, and phase 2 has not dropped. |
-| 4. Finding and repeating | 10, 11, 12, 13 | Search, substitute, macros and marks | The same, for all families. |
-| 5. The terminal program | 14, 15 | Open, edit and save a file, in the phactory look. A tiny outside program uses the library. | A real pty session leaves the same bytes on disk as Neovim. The exact colours are there, and piped output has none. |
-| 6. Closing the gap | all | Nothing new | 99.5% on fresh cases with all families mixed, none under 98%, at most 20 exceptions, all holdouts pass. Vim is asked as a second opinion on what is left. |
+| 1. Harness | none | `make parity` types fresh cases into Neovim and into an engine that can only hold text. `make test` replays recorded answers. | Neovim against itself gives 100%, also in shuffled order. The empty engine fails nearly everything. A planted fault in the comparison is caught. |
+| 2. Editing text | 1, 2, 3, 5, 7, 8, 9 | Moving, operators, insert, registers, undo and `.` | Each family 95% on fresh cases, and no row of the command index under 80% or never tried. |
+| 3. Selecting | 4, 6 | Text objects, and visual mode by character, line and block | The same, mixes too: visual then `.`, blocks over tabs and wide characters. Phase 2 has not dropped. |
+| 4. Finding and repeating | 10, 11, 12, 13 | Search, substitute, macros and marks | The same, for all families, mixes too: `cgn` then `.`, macros with undo. |
+| 5. The terminal program | 14, 15 | Open, edit and save a file, in the phactory look. A tiny outside program uses the library. | A real pty session leaves the same bytes on disk as Neovim, also for a file without a final newline, an empty one, CRLF, tabs and UTF-8. Invalid UTF-8 is refused and left untouched. The outside program is written by the holdout writer from the public docs alone. The exact colours are there, and piped output has none. |
+| 6. Closing the gap | all | Nothing new | 99.5% on fresh cases with all families mixed, none under 98%, no row under 90%, at most 20 exceptions, all holdouts pass. Vim is asked as a second opinion on what is left. |
 
 Phases 5 and 6 can overlap, since one draws and the other corrects.
 
