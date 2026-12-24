@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build run test parity record prove holdout lint count
+.PHONY: help setup build debug run test stress parity record prove holdout lint count
 COUNT ?= 800
+SECONDS ?= 60
 CHECK := python3 $(CURDIR)/check/check.py
 CARGO := cargo --config build.jobs=2
 
@@ -16,7 +17,13 @@ build: ## build the engine and its replay program
 run: ## the terminal program, which comes with phase 5
 	@echo "The terminal program comes with phase 5. Until then there is only the engine: make test, make parity."
 
-test: build ## replay the recorded answers, without Neovim
+debug:
+	@$(CARGO) build --quiet
+
+stress: debug ## random keys and huge counts on odd texts: SECONDS=60 SEED=...
+	@SEED=$(SEED) python3 $(CURDIR)/check/stress.py $(SECONDS)
+
+test: build debug ## replay the recorded answers, without Neovim, and a short stress
 	@$(CHECK) test
 
 parity: build ## fresh cases against live Neovim: COUNT=800 FAMILY=motion,insert ROW=dd SEED=... PHASE=2 SHRINK=40
