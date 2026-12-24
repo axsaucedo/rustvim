@@ -1,0 +1,6 @@
+[package]
+name = "engine"
+version = "0.1.0"
+edition = "2024"
+description = "The editing engine of a Vim-like editor. Text, cursor and mode go in and come out."
+publish = false
