@@ -205,7 +205,9 @@ class Nvim:
         if self.call("nvim_input", k) != len(k.encode()): raise RuntimeError("nvim did not take all of " + k)
         while not self.keys:
             if time.time() > end: raise Timeout
-            self.pump(0.02)
+            self.pump(0.05)
+            # The mapping of a visual @ reads its register by itself, and on_key hears of both keys only after the second.
+            if k == "@" and not self.keys and self.call("nvim_get_mode")["mode"] == "V": return
         for _ in range(4): self.call("nvim_input", "")
 
     def state(self):
