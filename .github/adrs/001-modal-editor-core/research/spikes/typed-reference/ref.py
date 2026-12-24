@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(HERE + "/../../../../../..")
 TMP = ROOT + "/tmp/typed-reference"
 FLAGS = ["-u", "NONE", "-i", "NONE", "-n"]
-LIMIT = 5  # seconds before a case counts as a runaway
+LIMIT = 10  # seconds before a case counts as a runaway
 
 
 def env(d):
@@ -90,7 +90,7 @@ class Rpc:
                 except (IndexError, struct.error): break
                 self.buf = self.buf[i:]
                 if m[0] == 1: self.replies[m[1]] = m
-                else: self.notes.append(m[1])
+                else: self.notes.append([m[1], *m[2][:1]] if m[1] != "safe" else ["safe", m[2]])
 
     def get(self, i, limit=LIMIT):
         end = time.time() + limit
@@ -152,16 +152,18 @@ return out
 QUIET = "set noshowmode cmdheight=3 messagesopt=wait:0,history:500 | "
 # Where the jump mark starts on an indented first line depends on whether a terminal is attached, so every route sets it.
 START = "call cursor(1, 1) | call setpos(\"''\", [0, 1, 1, 0])"
-# Tells the driver about each key that is taken. The built-in mappings of two and more keys (gc, gra, ]d and so on) go away: they are
+# Tells the driver about each key that is taken and each time nvim is about to wait. The built-in mappings of two and more keys (gc, gra, ]d and so on) go away: they are
 # not in version 1, and with them a g or ] is not taken until the next key or a second has passed.
 WATCH = r"""
 local ch = ...
+taken = 0
 for _, m in ipairs(vim.fn.maplist()) do
   if vim.fn.strchars(m.lhs) > 1 and not m.lhs:match('^<[^<>]+>$') then
     pcall(vim.keymap.del, m.mode == ' ' and {'n', 'x', 'o'} or vim.split(m.mode, ''), m.lhs)
   end
 end
-vim.on_key(function(_, typed) if typed ~= '' then vim.rpcnotify(ch, 'key') end end)
+vim.on_key(function(_, typed) if typed ~= '' then taken = taken + 1 vim.rpcnotify(ch, 'key', taken) end end)
+vim.api.nvim_create_autocmd('SafeState', {callback = function() vim.rpcnotify(ch, 'safe', taken, vim.api.nvim_get_mode().mode) end})
 """
 
 
@@ -233,18 +235,37 @@ def burst_case(text, keys, extra=False):
     return fresh(text, extra, lambda rpc: settle(rpc, keys))
 
 
-def watch(rpc): rpc.lua(WATCH, rpc.call("nvim_get_chan_info", 0)["id"])
+def watch(rpc):
+    rpc.lua(WATCH, rpc.call("nvim_get_chan_info", 0)["id"]); zero(rpc)
 
 
-def taken(rpc, limit=LIMIT, idle=lambda: None):
-    """Wait until nvim has taken a key and is back at waiting. No request that nvim must queue is used, since a queued one counts as an
-    event between two keys and changes some answers. nvim_input is answered at once, and an empty one changes nothing."""
-    end = time.time() + limit
-    while "key" not in rpc.notes:
-        if time.time() > end: raise Timeout
-        idle(); rpc.pump(0.02)
-    rpc.notes.remove("key")
-    rpc.call("nvim_input", "", limit=limit)
+def zero(rpc):
+    """Start counting keys anew."""
+    rpc.lua("taken = 0"); rpc.keys = rpc.took = 0; rpc.safe = (0, "n"); rpc.notes.clear()
+
+
+def idle(rpc, tok, tty=None, limit=LIMIT):
+    """Wait until nvim has dealt with the key tok and waits for the next one, and disturb it as little as possible.
+
+    SafeState comes just before nvim waits, and not while a macro plays. It carries the number of keys taken, so an old one cannot be
+    mistaken. It does not come in the middle of a command. nvim_get_mode then gives an exact answer, but if nvim is not blocked it counts
+    as an event between two keys, and in Insert mode after a cursor key that changes the text. So in Insert mode there is no hurry to ask."""
+    typing = rpc.safe[1][0] in "iR" and rpc.safe[0] == rpc.keys and tok not in ("<C-o>", "<C-r>", "<C-v>", "<C-k>", "<C-g>")
+    rpc.keys += 1
+    start = time.time(); ask = start + (2.5 if typing else 0.01)
+    while time.time() < start + limit:
+        safe = [n[1] for n in rpc.notes if n[0] == "safe"]
+        if safe: rpc.safe = safe[-1]
+        taken = max([n[1] for n in rpc.notes if n[0] == "key"], default=0)
+        if taken: rpc.took = taken
+        rpc.notes = [n for n in rpc.notes if n[0] == "focus"]
+        if rpc.safe[0] == rpc.keys: return False
+        # A key on its way through a terminal can be overtaken. It has 1.5 seconds, since a mapping can hold it back without a sign.
+        held = tty and rpc.took < rpc.keys and time.time() < start + 1.5
+        if time.time() >= ask and not held: return ask_mode(rpc, tty or (lambda: None), limit)
+        if tty: tty()
+        rpc.pump(0.02 if tty else max(0.001, ask - time.time()))
+    raise Timeout
 
 
 def type_keys(rpc, keys):
@@ -253,7 +274,7 @@ def type_keys(rpc, keys):
         # Control keys go in as control bytes. "<C-w>" would work too, but a recording keeps it in another spelling.
         k = raw(t) if t.startswith("<C-") else t
         if rpc.call("nvim_input", k) != len(k.encode()): raise RuntimeError("nvim did not take all of " + k)
-        taken(rpc)
+        idle(rpc, t)
     return rpc.call("nvim_get_mode")["blocking"]
 
 
@@ -309,12 +330,12 @@ def pty_case(text, keys, extra=False, esc_gap=ESC_GAP, key_gap=0.003, paced=True
         rpc.lua("""local ch = ...
           vim.api.nvim_create_autocmd('FocusGained', {callback = function() vim.rpcnotify(ch, 'focus') end})""", rpc.call("nvim_get_chan_info", 0)["id"])
         rpc.call("nvim_command", options + START)
-        watch(rpc)
+        if paced: watch(rpc)
         os.write(master, b"\x1b[I")
         wait_focus(rpc, drain, 20)
         for t in tokens(keys):
             os.write(master, raw(t).encode()); drain()
-            if paced: taken(rpc, LIMIT, drain)
+            if paced: idle(rpc, t, drain)
             else: time.sleep(esc_gap if t == "<Esc>" else key_gap)
         os.write(master, b"\x1b[I")
         return cancel_and_walk(rpc, wait_focus(rpc, drain, 30), extra)
@@ -343,7 +364,7 @@ def wait_focus(rpc, drain, limit):
     while time.time() < end:
         drain()
         rpc.pump(0.01)
-        if "focus" in rpc.notes:
+        if any(n[0] == "focus" for n in rpc.notes):
             rpc.notes.clear(); return False
         if ask_mode(rpc, drain, limit):
             since = since or time.time()
@@ -382,12 +403,11 @@ class Shared:
         rpc = self.n.rpc
         try:
             if self.prime:
-                rpc.lua(RESET, put_text(self.n.d, ["xxx"]), True); type_keys(rpc, PRIME)
+                rpc.lua(RESET, put_text(self.n.d, ["xxx"]), True); zero(rpc); type_keys(rpc, PRIME)
             rpc.lua(RESET, put_text(self.n.d, text), self.full)
-            rpc.call("nvim_command", START)
+            rpc.call("nvim_command", START); zero(rpc)
             s = cancel_and_walk(rpc, type_keys(rpc, keys), extra)
             if s["recording"]: settle(rpc, "q")
-            rpc.notes.clear()
             return s
         except (Timeout, EOFError) as e:
             self.n.close(); self.start()

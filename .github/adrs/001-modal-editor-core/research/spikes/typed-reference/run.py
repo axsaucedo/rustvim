@@ -8,20 +8,20 @@ run.py record ROUTE SEED N [JOBS [FAMILY]]   routes:
   pty slowpty blindpty plainpty   a terminal, waiting for idle between keys; the same but slow; at a fixed pace; that with no option set
   shared shuffled bare            one process for many cases with the reset recipe; in another order; with only a new buffer
   primed primedshuffled primedfresh   the recipe and typed priming: one process, another order, a fresh process for each
-  without        the case without its focus command
+  without        as primed, the case without its focus command
 run.py compare SEED A B [show]
 run.py shrink SEED A B CASE...
 run.py patient SEED ROUTE GAP                 type the cases that differ again, GAP seconds between keys
 run.py tally SEED N                           why :normal! differs, needs the routes rpc and normal
 run.py leaks
-run.py effect SEED                            needs the routes rpc and without
+run.py effect SEED                            needs the routes primed and without
 """
 import collections, json, os, random, re, sys, time
 from concurrent.futures import ProcessPoolExecutor
 import gen, ref
 
 
-LONG = ("shared", "bare", "shuffled", "primed", "primedshuffled")  # one process for a long run of cases
+LONG = ("shared", "bare", "shuffled", "primed", "primedshuffled", "without")  # one process for a long run of cases
 
 
 def path(seed, route): return "%s/%s-%s.json" % (ref.TMP, seed, route)
@@ -52,18 +52,18 @@ def work_one(route):
     if route == "nopreview": return lambda t, k, x: ref.rpc_case(t, k, x, ref.QUIET + "set inccommand= | ")
     if route == "noincsearch": return lambda t, k, x: ref.rpc_case(t, k, x, ref.QUIET + "set inccommand= noincsearch | ")
     if route == "plainpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.2, 0.02, False, "")
-    return getattr(ref, ("rpc" if route in ("without", "again") else route) + "_case")
+    return getattr(ref, ("rpc" if route == "again" else route) + "_case")
 
 
 def work(job):
     route, seed, ids = job
     out, shared = {}, None
-    if route in LONG: shared = ref.Shared(route != "bare", route.startswith("primed"))
+    if route in LONG: shared = ref.Shared(route != "bare", route.startswith("primed") or route == "without")
     for i in ids:
         c = gen.case(seed, i); t, k = c["text"], c["keys"]
         if route == "without":
             k = without(c)
-            out[i] = ref.rpc_case(t, k, True) if k else None
+            out[i] = shared.case(t, k, True) if k else None
         elif shared: out[i] = shared.case(t, k, True)
         else: out[i] = work_one(route)(t, k, True)
     if shared: shared.close()
@@ -182,7 +182,7 @@ def patient(seed, route, gap):
 
 
 def effect(seed):
-    A, B = load(seed, "rpc"), load(seed, "without")
+    A, B = load(seed, "primed"), load(seed, "without")
     all_, did, text = collections.Counter(), collections.Counter(), collections.Counter()
     for i in A:
         c = gen.case(seed, int(i))
