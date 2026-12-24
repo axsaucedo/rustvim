@@ -1,0 +1,17 @@
+phase 2
+file /etc/protocols 9-24
+
+w
+cw100<Esc>
+j0w.
+2G0x
+f<Tab>
+dt#
+i<Tab><Esc>
+4G$bD
+a?<Esc>
+jA<Tab>end<Esc>
+j.j.
+8G0dWj.j.
+uu
+G$F<Tab>C

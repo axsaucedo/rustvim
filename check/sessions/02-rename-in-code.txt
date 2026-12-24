@@ -1,0 +1,15 @@
+phase 2
+file git:7c8a4ad:engine/src/bin/replay.rs 7-20
+
+2Gfocwoutput<Esc>
+5jfow
+2Gwwcwwriter<Esc>
+3Gfe
+cweditor_state<Esc>
+4Gf.;w.
+u
+u
+<C-r>
+6GfrcWremainder);<Esc>
+2G$F(ct)&handle<Esc>
+uu<C-r><C-r>

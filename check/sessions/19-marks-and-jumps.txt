@@ -1,0 +1,20 @@
+phase 4
+file /etc/man.conf 1-40
+
+10Gma
+Gmb
+'a
+dd
+`b
+x
+y'a
+P'a
+``
+3Gd`a
+<C-o>
+<C-o>
+<Tab>
+''
+:1,5s/#/!/<CR>
+'[
+`]x

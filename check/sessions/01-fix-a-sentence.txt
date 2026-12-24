@@ -1,0 +1,16 @@
+phase 2
+file git:5577aab:RUN.md 1-16
+
+3Gwcwname<Esc>
+f.x
+a, started<Space>on<Esc>
+wdw
+5Gwcwmaintainer<Esc>
+fpD
+AThe work goes on until it is done.<Esc>
+15GIAll <Esc>
+l~
+$x.
+u
+A!<BS>?<Esc>
+jo- One more note.<CR>and its second line<Esc>

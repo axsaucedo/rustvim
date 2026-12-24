@@ -1,0 +1,19 @@
+phase 2
+file /etc/rpc 5-20
+
+I# <Esc>
+j.
+j0.
+kkk0xx
+j2x
+j.
+dw
+4G$a last<Esc>
+8Gdf<Tab>
+"-P
+G2kddp
+"1P
+12G3J
+u
+gUUj.
+guuw~~

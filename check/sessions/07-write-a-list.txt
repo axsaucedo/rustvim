@@ -1,0 +1,15 @@
+phase 2
+file git:5577aab:FORBIDDEN.md 1-8
+
+Go- A new rule, with a tpyo in it.<Esc>
+Ftlxp
+A<CR>- `tui/` asks nobody<Esc>
+b~
+yyp
+cc- one<CR>two<BS><BS><BS>three<C-w>four<Esc>
+kJ
+3GA<CR><CR>New *text* here<C-u>Now this.<Esc>
+kdd
+u<C-r>
+5GywP
+j0f`i<C-r>"<Esc>

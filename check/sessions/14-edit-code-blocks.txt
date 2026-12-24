@@ -1,0 +1,17 @@
+phase 3
+file git:7c8a4ad:engine/src/bin/replay.rs 41-62
+
+2Gf(
+vi(d
+u
+4Gfddt!yi(
+ci(x<Esc>
+u
+5Gci"mode {} now<Esc>
+6Gf"va"~
+3GviBo<Esc>
+VjjjD
+uu
+yaBGp
+kvabd
+ggdap

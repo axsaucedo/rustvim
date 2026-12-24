@@ -1,0 +1,17 @@
+phase 2
+file /etc/man.conf 13-25
+
+3Gwcw/opt/share/man<Esc>
+jw.
+3GyyPcwOTHER<Esc>
+jjD
+u
+x3x
+.
+$rN
+0R#   <Esc>
+jj>>
+2jdT/
+$p
+a:/opt<Esc>
+uuu
