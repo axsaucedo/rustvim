@@ -59,16 +59,18 @@ class Timeout(Exception): pass
 QUIET = "set cmdheight=3 messagesopt=wait:0,history:500 noshowmode"
 # The built-in mappings of two and more keys (gc, gra, ]d) are not in version 1, and with them a g or ] is not taken before the next key.
 # The first key of a command that leaves the editor or the window does nothing, for text that runs as commands after a failed change.
-# on_key tells the driver about each typed key and forgets the error of the key before.
+# on_key counts the typed keys and forgets the error of the key before. SafeState comes just before Neovim waits, and not while a macro plays.
 WATCH = r"""
 local ch = ...
+local taken = 0
 for _, m in ipairs(vim.fn.maplist()) do
   if vim.fn.strchars(m.lhs) > 1 and not m.lhs:match('^<[^<>]+>$') then
     pcall(vim.keymap.del, m.mode == ' ' and {'n', 'x', 'o'} or vim.split(m.mode, ''), m.lhs)
   end
 end
 for _, k in ipairs({'Z', 'K', '!', '<C-z>', '<C-w>', '<C-]>', '<C-^>'}) do vim.keymap.set({'n', 'x'}, k, '<Ignore>') end
-vim.on_key(function(_, typed) if typed ~= '' then vim.v.errmsg = '' vim.rpcnotify(ch, 'key') end end)
+vim.on_key(function(_, typed) if typed ~= '' then taken = taken + 1 vim.v.errmsg = '' vim.rpcnotify(ch, 'key', taken) end end)
+vim.api.nvim_create_autocmd('SafeState', {callback = function() vim.rpcnotify(ch, 'safe', taken, vim.api.nvim_get_mode().mode) end})
 """
 READ = r"""
 local f, s = vim.fn, {regs = {}, marks = {}}
@@ -115,6 +117,10 @@ START = "call cursor(1, 1) | call setpos(\"''\", [0, 1, 1, 0])"
 NEEDS_NEW = re.compile(r"\d([vV]|<C-v>)")
 
 
+# Keys that usually wait for more in normal mode. Neovim is asked about them at once, which halves the time of a case.
+STARTS = tuple("\"123456789dcygzfFtTrmq@'`[]") + ("<lt>", ">", "\x16", "\x07", "\x12", "\x0f")
+
+
 def tokens(keys): return re.findall(r"<[^<>]+>|.", keys, re.S)
 
 
@@ -143,7 +149,8 @@ class Nvim:
         for k in ("CONFIG", "DATA", "STATE", "CACHE"): env["XDG_%s_HOME" % k] = d + "/" + k.lower()
         self.p = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", SANDBOX % d, NVIM, "--embed", "-u", "NONE", "-i", "NONE", "-n"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=d)
-        self.buf, self.n, self.replies, self.keys, self.used = b"", 0, {}, 0, False
+        self.buf, self.n, self.replies, self.taken, self.safe, self.used = b"", 0, {}, 0, 0, False
+        self.last, self.mode = "", "n"
         # Starting is not part of a case, and a busy machine once took more than 5 seconds for it.
         self.call("nvim_ui_attach", 80, 24, {"ext_linegrid": True}, limit=60)
         self.call("nvim_command", "source " + HERE + "/options.vim", limit=60)
@@ -163,7 +170,8 @@ class Nvim:
             try: m, i = unpack(self.buf, i)
             except (IndexError, struct.error): break
             if m[0] == 1: self.replies[m[1]] = m
-            elif m[1] == "key": self.keys += 1
+            elif m[1] == "key": self.taken = m[2][0]
+            elif m[1] == "safe": self.safe, self.mode = m[2]
         self.buf = self.buf[i:]
 
     def call(self, method, *args, limit=LIMIT):
@@ -197,20 +205,24 @@ class Nvim:
         self.used = True
 
     def key(self, k):
-        """Type one key and wait until Neovim has taken it and waits for the next. Nothing that Neovim must queue is asked in between,
-        since that counts as an event between two keys and changes some answers. nvim_input is answered at once, and an empty one changes
-        nothing. Neovim looks for more keys up to twice while it handles one, so one empty input is not enough."""
+        """Type one key and wait until Neovim waits for the next, and disturb it as little as possible. A key sent while a macro still plays,
+        or a question between two keys, can change undo steps, marks and the text of a block insert."""
         # A recording keeps a control key given by name in another spelling than a typed one.
         if re.fullmatch(r"<C-[a-z\[\]^_]>", k): k = chr(ord(k[3].upper()) & 31)
         if k == "<": k = "<lt>"
-        end = time.time() + LIMIT; self.keys = 0
+        need, start, last, self.last = self.taken + 1, time.time(), self.last, k
+        # In insert mode a question after a cursor key changes the text, and all but these keys end in SafeState, so there is no hurry to ask.
+        ask = start + (2 if self.safe == self.taken and self.mode[0] in "iR" and k not in tuple("\x0f\x12\x16\x11\x07") else 0.001 if k in STARTS else 0.01)
         if self.call("nvim_input", k) != len(k.encode()): raise RuntimeError("nvim did not take all of " + k)
-        while not self.keys:
-            if time.time() > end: raise Timeout
-            self.pump(0.05)
-            # The mapping of a visual @ reads its register by itself, and on_key hears of both keys only after the second.
-            if k == "@" and not self.keys and self.call("nvim_get_mode")["mode"] == "V": return
-        for _ in range(4): self.call("nvim_input", "")
+        while self.safe < need:
+            now = time.time()
+            if now > start + LIMIT: raise Timeout
+            if now < ask: self.pump(ask - now); continue
+            # In the middle of a command there is no SafeState. That is so while Neovim waits for a key, after an operator, a register or
+            # CTRL-O, and after a visual @, whose mapping reads the register by itself.
+            m = self.call("nvim_get_mode"); ask = now + 0.05
+            middle = m["mode"][:2] in ("no", "ni") or last == '"' or k == "@" and m["mode"] == "V"
+            if m["blocking"] or middle and last != "@" or now > start + 1 and self.taken >= need: return
 
     def state(self):
         m = self.call("nvim_get_mode")
@@ -245,6 +257,9 @@ def run(ed, text, keys, walk=None):
     ed.text(text)
     for k in tokens(keys): ed.key(k)
     out, counts = [ed.state()], []
+    if not walk and out[0]["mode"] != "n":  # reading the state was an event between two keys, so the walk starts from an undisturbed editor
+        ed.text(text)
+        for k in tokens(keys): ed.key(k)
     for _ in range(3): ed.key("<Esc>")
     out.append(ed.state())
     # 3A<C-r>a<Esc> with nothing in register a never leaves insert mode in Neovim, so there is nothing to walk.
@@ -292,18 +307,21 @@ def close():
 if __name__ == "__main__":
     # Speaks PROTOCOL.md with Neovim behind it, so that the checks can be checked against the reference itself. An argument plants a fault.
     fault = sys.argv[1] if len(sys.argv) > 1 else ""
-    ed, count = Nvim(), 0
+    ed, count, typed = Nvim(), 0, []
     for line in sys.stdin:
         cmd, _, arg = line.rstrip("\n").partition(" ")
-        if cmd == "text": ed.text(unesc(arg)); count = 0
+        if cmd == "text": t = unesc(arg); ed.text(t); count, typed = 0, []
         elif cmd == "key":
             count += 1
-            if not (fault == "key" and count == 3): ed.key(arg)
+            if not (fault == "key" and count == 3): ed.key(arg); typed.append(arg)
         elif cmd == "state":
             s = ed.state(); s.pop("_seq", None)
             for k in s:
                 if fault == "register" and k == 'reg "' and s[k][0] == "V": s[k] = "v" + s[k][1:]
                 if fault == "newline" and k == "text" and s[k].endswith("\\n"): s[k] = s[k][:-2]
                 if fault == "cursor" and k == "cursor": l, c = s[k].split(); s[k] = "%s %d" % (l, int(c) + 1)
+            if s["mode"] != "n":  # the read must not change what follows
+                ed.text(t)
+                for k in typed: ed.key(k)
             print("".join("%s %s\n" % kv for kv in s.items()) + "end", flush=True)
     ed.close()
