@@ -17,7 +17,8 @@
    {"keys": "n", "cursor": [1, 0]},
    {"keys": "N", "cursor": [1, 11]},
    {"keys": "g*", "cursor": [1, 15], "reg": {"/": ["v", "cat"]}},
-   {"keys": "g#", "cursor": [1, 11]}]},
+   {"keys": "g#", "cursor": [1, 15]},
+   {"keys": "0g#", "cursor": [2, 0]}]},
  {"intent": 10, "kind": "session", "name": "search back with ? and turn round with N", "source": "?",
   "text": "a1\na2\na3\na1\n",
   "steps": [
@@ -25,8 +26,8 @@
    {"keys": "?a<CR>", "cursor": [1, 0]},
    {"keys": "n", "cursor": [4, 0]},
    {"keys": "N", "cursor": [1, 0]},
-   {"keys": "/3<CR>", "cursor": [3, 0]},
-   {"keys": "n", "cursor": [3, 0]}]},
+   {"keys": "/3<CR>", "cursor": [3, 1]},
+   {"keys": "n", "cursor": [3, 1]}]},
  {"intent": 10, "kind": "session", "name": "delete up to a comment with d/", "source": "/",
   "text": "int a = 1; // note\nint b; // two\n",
   "steps": [
@@ -69,9 +70,9 @@
   "steps": [
    {"keys": "/two/e<CR>", "cursor": [1, 6]},
    {"keys": "n", "cursor": [2, 8]},
-   {"keys": "gg/two/+1<CR>", "cursor": [2, 0]},
-   {"keys": "gg/two/b+1<CR>", "cursor": [1, 5]},
-   {"keys": "gg/two/s-1<CR>", "cursor": [1, 3]}]},
+   {"keys": "gg0/two/+1<CR>", "cursor": [2, 0]},
+   {"keys": "gg0/two/b+1<CR>", "cursor": [1, 5]},
+   {"keys": "gg0/two/s-1<CR>", "cursor": [1, 3]}]},
  {"intent": 10, "kind": "session", "name": "search twice in one command", "source": "//;",
   "text": "a two\nthree\nb two\n\n",
   "steps": [
@@ -168,7 +169,7 @@
  {"intent": 10, "kind": "edge", "name": "a doubled word", "source": "/\\1",
   "text": "it is is so\n",
   "steps": [
-   {"keys": "/\\(\\w\\+\\) \\1<CR>", "cursor": [1, 1]},
+   {"keys": "/\\(\\w\\+\\) \\1<CR>", "cursor": [1, 3]},
    {"keys": "/\\<lt>\\(\\w\\+\\) \\1\\><CR>", "cursor": [1, 3]},
    {"keys": "/\\v(\\w)\\1<CR>", "cursor": [1, 3]}]},
  {"intent": 10, "kind": "edge", "name": "look ahead with and without", "source": "/\\@=",
@@ -203,7 +204,7 @@
   "steps": [
    {"keys": "/naïve<CR>", "cursor": [1, 13]},
    {"keys": "/é<CR>", "cursor": [1, 10]},
-   {"keys": "/é\\s\\zs.<CR>", "cursor": [1, 12]}]},
+   {"keys": "/é\\s\\zs.<CR>", "cursor": [1, 13]}]},
  {"intent": 10, "kind": "edge", "name": "a broken pattern is an error and changes nothing", "source": "E54",
   "text": "a(b\n",
   "steps": [
@@ -306,7 +307,7 @@
   "steps": [
    {"keys": "l:s/zz/y/<CR>", "text": "ab\ncd\n", "cursor": [1, 1], "mode": "n"},
    {"keys": ":%s/zz/y/e<CR>", "text": "ab\ncd\n", "cursor": [1, 1]},
-   {"keys": ":%s/c/y/n<CR>", "text": "ab\ncd\n", "cursor": [1, 1]}]},
+   {"keys": ":%s/c/y/n<CR>", "text": "ab\ncd\n", "cursor": [1, 0]}]},
  {"intent": 11, "kind": "edge", "name": "case flags", "source": ":s_flags",
   "text": "Foo foo FOO\n",
   "steps": [
@@ -353,7 +354,7 @@
   "text": "foo bar foo\n",
   "steps": [
    {"keys": "/bar<CR>:s//BAZ/<CR>", "text": "foo BAZ foo\n", "cursor": [1, 0]},
-   {"keys": "/foo<CR>:s//<CR>", "text": " BAZ foo\n", "cursor": [1, 0]}]},
+   {"keys": "/foo<CR>:s//<CR>", "text": " BAZ foo\n", "cursor": [1, 1]}]},
  {"intent": 11, "kind": "edge", "name": "empty matches with g", "source": ":s",
   "text": "baac\nabc\n\n",
   "steps": [
@@ -370,7 +371,7 @@
   "text": "a\nb",
   "steps": [
    {"keys": ":%s/$/;/<CR>", "text": "a;\nb;", "cursor": [2, 0]},
-   {"keys": ":%s/;\\n//<CR>", "text": "ab;", "cursor": [1, 0]}]},
+   {"keys": ":%s/;\\n//<CR>", "text": "ab", "cursor": [1, 0]}]},
  {"intent": 11, "kind": "edge", "name": "a star, a dollar and brackets in the replacement are plain", "source": ":s",
   "text": "x = 1\n",
   "steps": [
@@ -400,7 +401,7 @@
    {"keys": "q", "cursor": [2, 2], "reg": {"q": ["v", "A;\u001bj"]}, "recording": null},
    {"keys": "@q", "text": "one;\ntwo;\nthree\nfour\n", "cursor": [3, 3]},
    {"keys": "@@", "text": "one;\ntwo;\nthree;\nfour\n", "cursor": [4, 3]},
-   {"keys": "u", "text": "one;\ntwo;\nthree\nfour\n", "cursor": [3, 3]}]},
+   {"keys": "u", "text": "one;\ntwo;\nthree\nfour\n", "cursor": [3, 4]}]},
  {"intent": 12, "kind": "session", "name": "make a list with a counted macro, one undo", "source": "@",
   "text": "a\nb\nc\nd\ne\n",
   "steps": [
@@ -412,13 +413,13 @@
   "text": "red,1\ngreen,2\nblue,3\n",
   "steps": [
    {"keys": "qcIlet <Esc>f,s = <Esc>A;<Esc>j0q", "text": "let red = 1;\ngreen,2\nblue,3\n", "cursor": [2, 0]},
-   {"keys": "9@c", "text": "let red = 1;\nlet green = 2;\nlet blue = 3;\n", "cursor": [3, 0]},
+   {"keys": "9@c", "text": "let red = 1;\nlet green = 2;\nlet blue = 3;\n", "cursor": [3, 12]},
    {"keys": "u", "text": "let red = 1;\ngreen,2\nblue,3\n", "cursor": [2, 0]}]},
  {"intent": 12, "kind": "session", "name": "clean up a table with a macro of motions", "source": "@",
   "text": "a | b | c\nd | e | f\n",
   "steps": [
    {"keys": "qtf|xxf|xx0jq", "text": "a b c\nd | e | f\n", "cursor": [2, 0]},
-   {"keys": "@t", "text": "a b c\nd e f\n", "cursor": [2, 4]}]},
+   {"keys": "@t", "text": "a b c\nd e f\n", "cursor": [2, 0]}]},
  {"intent": 12, "kind": "session", "name": "a macro that searches for its next place", "source": "@",
   "text": "TODO a\nb\nTODO c\n",
   "steps": [
@@ -486,7 +487,7 @@
  {"intent": 12, "kind": "edge", "name": "plain text in a register is typed", "source": "@",
   "text": "abc def\n",
   "steps": [
-   {"keys": "yiw@0", "text": "abc def\n", "cursor": [1, 3], "mode": "i"}]},
+   {"keys": "yiw@0", "text": "abcbc def\n", "cursor": [1, 3], "mode": "i"}]},
  {"intent": 12, "kind": "edge", "name": "q stops at once after a command with a letter", "source": "q",
   "text": "a.b.c\n",
   "steps": [
@@ -607,7 +608,7 @@
  {"intent": 13, "kind": "edge", "name": "go to the next and the last mark", "source": "]'",
   "text": "a\n  b\nc\n  d\ne\n",
   "steps": [
-   {"keys": "jwmajjwmbgg", "cursor": [1, 0]},
+   {"keys": "jwmajjmbgg", "cursor": [1, 0]},
    {"keys": "]'", "cursor": [2, 2]},
    {"keys": "]'", "cursor": [4, 2]},
    {"keys": "['", "cursor": [2, 2]},
@@ -631,8 +632,8 @@
   "steps": [
    {"keys": "*cgnX<Esc>", "text": "foo bar X bar foo\n", "cursor": [1, 8]},
    {"keys": ".", "text": "foo bar X bar X\n", "cursor": [1, 14]},
-   {"keys": ".", "text": "foo bar X bar X\n", "cursor": [1, 14]},
-   {"keys": "uu", "text": "foo bar foo bar foo\n", "cursor": [1, 8]}]},
+   {"keys": ".", "text": "X bar X bar X\n", "cursor": [1, 0]},
+   {"keys": "uu", "text": "foo bar X bar foo\n", "cursor": [1, 14]}]},
  {"intent": 10, "kind": "mix", "name": "dgn and dot", "source": "gn",
   "text": "x1 x2 x3 y\n",
   "steps": [
@@ -644,8 +645,9 @@
   "steps": [
    {"keys": "d/;<CR>", "text": "; b; c; d\n", "cursor": [1, 0]},
    {"keys": ".", "text": "; c; d\n", "cursor": [1, 0]},
-   {"keys": "2.", "text": "; d\n", "cursor": [1, 0]},
-   {"keys": "u", "text": "; c; d\n", "cursor": [1, 0]}]},
+   {"keys": "2.", "text": "; c; d\n", "cursor": [1, 0]},
+   {"keys": "u", "text": "; c; d\n", "cursor": [1, 0]},
+   {"keys": "u", "text": "; b; c; d\n", "cursor": [1, 0]}]},
  {"intent": 10, "kind": "mix", "name": "change up to a match and repeat it", "source": "/",
   "text": "k1=v1;k2=v2;\n",
   "steps": [
@@ -749,8 +751,8 @@
   "text": "abcdef\n",
   "steps": [
    {"keys": "qaxxuq", "text": "bcdef\n", "cursor": [1, 0], "reg": {"a": ["v", "xxu"]}},
-   {"keys": "@a", "text": "cdef\n", "cursor": [1, 0]},
-   {"keys": "u", "text": "bcdef\n", "cursor": [1, 0]}]},
+   {"keys": "@a", "text": "bcdef\n", "cursor": [1, 0]},
+   {"keys": "u", "text": "abcdef\n", "cursor": [1, 0]}]},
  {"intent": 13, "kind": "mix", "name": "marks after undo and redo", "source": "m",
   "text": "a\nb\nc\n",
   "steps": [
@@ -769,7 +771,7 @@
   "steps": [
    {"keys": "jVj<Esc>gg", "cursor": [1, 0]},
    {"keys": ":'<lt>,'>s/^/# /<CR>", "text": "a\n# b\n# c\nd\n", "cursor": [3, 0]},
-   {"keys": "gvJ", "text": "a\n# b # c\nd\n", "cursor": [2, 3]}]},
+   {"keys": "gvJ", "text": "a\n# b c\nd\n", "cursor": [2, 3]}]},
  {"intent": 13, "kind": "mix", "name": "mark, search away, yank, come back and paste", "source": "m",
   "text": "use x;\n\nfn y() {}\nz\n",
   "steps": [

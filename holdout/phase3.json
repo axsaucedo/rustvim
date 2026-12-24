@@ -30,7 +30,7 @@
   "text": "list = [1, 2, 3]\ncopy = []\n",
   "steps": [
    {"keys": "f1yi[", "cursor": [1, 8], "reg": {"0": ["v", "1, 2, 3"]}},
-   {"keys": "jf[p", "text": "list = [1, 2, 3]\ncopy = [1, 2, 3]\n", "cursor": [2, 14]}]},
+   {"keys": "j0f[p", "text": "list = [1, 2, 3]\ncopy = [1, 2, 3]\n", "cursor": [2, 14]}]},
  {"intent": 4, "kind": "session", "name": "change the text of list items with cit and dot", "source": "it",
   "text": "<ul>\n  <li class=\"a\">one</li>\n  <li>two</li>\n</ul>\n",
   "steps": [
@@ -102,12 +102,17 @@
    {"keys": "$daw", "text": "a long line\n", "cursor": [1, 10], "reg": {"\"": ["v", " here"]}},
    {"keys": "uu", "text": "a very long line here\n", "cursor": [1, 2]}]},
  {"intent": 4, "kind": "session", "name": "grow a selection over nested tags", "source": "v_it",
+  "text": "<a><b>xy</b></a>\n",
+  "steps": [
+   {"keys": "fxvit", "visual": "v 1 6 1 7"},
+   {"keys": "it", "visual": "v 1 3 1 11"},
+   {"keys": "it", "visual": "v 1 0 1 15"},
+   {"keys": "d", "text": "\n", "cursor": [1, 0]}]},
+ {"intent": 4, "kind": "edge", "name": "vit on a text of one letter takes the tags at once", "source": "v_it",
   "text": "<a><b>x</b></a>\n",
   "steps": [
-   {"keys": "fxvit", "visual": "v 1 6 1 6"},
-   {"keys": "it", "visual": "v 1 3 1 10"},
-   {"keys": "it", "visual": "v 1 0 1 14"},
-   {"keys": "d", "text": "\n", "cursor": [1, 0]}]},
+   {"keys": "fxvit", "visual": "v 1 3 1 10"},
+   {"keys": "it", "visual": "v 1 0 1 14"}]},
  {"intent": 4, "kind": "session", "name": "the short names dib, yab and ciB", "source": "ib",
   "text": "if (ok) { go(1); }\n",
   "steps": [
@@ -117,7 +122,7 @@
  {"intent": 4, "kind": "session", "name": "cut code out of a line of Markdown", "source": "a`",
   "text": "run `ls -l` now, then `cd`\n",
   "steps": [
-   {"keys": "fsda`", "text": "run now, then `cd`\n", "cursor": [1, 4], "reg": {"\"": ["v", "‵ls -l‵ "]}},
+   {"keys": "fsda`", "text": "run now, then `cd`\n", "cursor": [1, 4], "reg": {"\"": ["v", "`ls -l` "]}},
    {"keys": "fcci`pwd<Esc>", "text": "run now, then `pwd`\n", "cursor": [1, 17]}]},
  {"intent": 4, "kind": "edge", "name": "ciw on the first, a middle and the last letter gives the same", "source": "iw",
   "text": "one two three\n",
@@ -152,11 +157,14 @@
   "steps": [
    {"keys": "jyiw", "cursor": [2, 0], "mode": "n"},
    {"keys": "ciwx<Esc>", "text": "a\nx\nb\n", "cursor": [2, 0]}]},
- {"intent": 4, "kind": "edge", "name": "di( before the bracket does nothing", "source": "i(",
-  "text": "foo (bar)\n",
+ {"intent": 4, "kind": "edge", "name": "di(, da( and di[ before the bracket find the next one on the line", "source": "i(",
+  "text": "foo (bar) [x]\n",
   "steps": [
-   {"keys": "di(", "text": "foo (bar)\n", "cursor": [1, 0], "mode": "n", "reg": {"\"": null}},
-   {"keys": "ci(", "text": "foo (bar)\n", "cursor": [1, 0], "mode": "n"}]},
+   {"keys": "di(", "text": "foo () [x]\n", "cursor": [1, 5], "mode": "n", "reg": {"\"": ["v", "bar"]}},
+   {"keys": "u0ci(", "text": "foo () [x]\n", "cursor": [1, 5], "mode": "i"},
+   {"keys": "new<Esc>0da(", "text": "foo  [x]\n", "cursor": [1, 4], "mode": "n"},
+   {"keys": "0di[", "text": "foo  []\n", "cursor": [1, 6], "mode": "n"},
+   {"keys": "$di(", "text": "foo  []\n", "cursor": [1, 6], "mode": "n"}]},
  {"intent": 4, "kind": "edge", "name": "di( with the cursor on either bracket", "source": "i(",
   "text": "f(a) g(b)\n",
   "steps": [
@@ -171,7 +179,12 @@
  {"intent": 4, "kind": "edge", "name": "a bracket inside quotes does not count", "source": "i(",
   "text": "print(\")\", x)\n",
   "steps": [
-   {"keys": "fxdi(", "text": "print()\n", "cursor": [1, 6]}]},
+   {"keys": "fxdi(", "text": "print(\")\", x)\n", "cursor": [1, 11]}]},
+ {"intent": 4, "kind": "edge", "name": "di( finds no partner among brackets in quotes, but [( does", "source": "i(",
+  "text": "p(\")\", \"(\", x)\n",
+  "steps": [
+   {"keys": "fxdi(", "text": "p(\")\", \"(\", x)\n", "cursor": [1, 12], "mode": "n"},
+   {"keys": "[(", "cursor": [1, 1]}]},
  {"intent": 4, "kind": "edge", "name": "ci( and ci{ between empty brackets insert there", "source": "i(",
   "text": "f() {}\n",
   "steps": [
@@ -184,7 +197,7 @@
  {"intent": 4, "kind": "edge", "name": "di{ with an indented closing bracket", "source": "i{",
   "text": "a {\n  b {\n    c\n  }\n}\n",
   "steps": [
-   {"keys": "jjdi{", "text": "a {\n  b {\n  }\n}\n", "cursor": [3, 0], "reg": {"\"": ["V", "    c\n"]}},
+   {"keys": "jjdi{", "text": "a {\n  b {\n  }\n}\n", "cursor": [3, 2], "reg": {"\"": ["V", "    c\n"]}},
    {"keys": "ua", "text": "a {\n  b {\n    c\n  }\n}\n", "mode": "i"},
    {"keys": "<Esc>da{", "text": "a {\n  b \n}\n", "cursor": [2, 3], "reg": {"\"": ["v", "{\n    c\n  }"]}}]},
  {"intent": 4, "kind": "edge", "name": "a count takes the outer brackets", "source": "i[",
@@ -218,7 +231,7 @@
   "text": "\"a\" + \"b\"\n",
   "steps": [
    {"keys": "f+f\"di\"", "text": "\"a\" + \"\"\n", "cursor": [1, 7], "reg": {"\"": ["v", "b"]}},
-   {"keys": "0f\";di\"", "text": "\"a\" + \"\"\n", "cursor": [1, 6]}]},
+   {"keys": "0f\";di\"", "text": "\"a\" + \"\"\n", "cursor": [1, 7]}]},
  {"intent": 4, "kind": "edge", "name": "between two strings the text between them is taken", "source": "iquote",
   "text": "\"a\" x \"b\"\n",
   "steps": [
@@ -246,10 +259,10 @@
   "steps": [
    {"keys": "dap", "text": "", "cursor": [1, 0], "reg": {"\"": ["V", "one\ntwo\n"]}},
    {"keys": "u", "text": "one\ntwo\n", "cursor": [1, 0]}]},
- {"intent": 4, "kind": "edge", "name": "a line of blanks does not end a paragraph", "source": "ap",
+ {"intent": 4, "kind": "edge", "name": "a line of blanks ends a paragraph too", "source": "ap",
   "text": "a\n \nb\n\nc\n",
   "steps": [
-   {"keys": "dap", "text": "c\n", "cursor": [1, 0], "reg": {"\"": ["V", "a\n \nb\n\n"]}}]},
+   {"keys": "dap", "text": "b\n\nc\n", "cursor": [1, 0], "reg": {"\"": ["V", "a\n \n"]}}]},
  {"intent": 4, "kind": "edge", "name": "d2ap takes two paragraphs", "source": "ap",
   "text": "a\n\nb\n\nc\n",
   "steps": [
@@ -283,7 +296,8 @@
   "text": "One.  Two. Three\n",
   "steps": [
    {"keys": "dis", "text": "  Two. Three\n", "cursor": [1, 0], "reg": {"\"": ["v", "One."]}},
-   {"keys": "dis", "text": "Two. Three\n", "cursor": [1, 0], "reg": {"\"": ["v", "  "]}}]},
+   {"keys": "dis", "text": " Three\n", "cursor": [1, 0], "reg": {"\"": ["v", "  Two."]}},
+   {"keys": "uuf.ldis", "text": "One.Two. Three\n", "cursor": [1, 4], "reg": {"\"": ["v", "  "]}}]},
  {"intent": 4, "kind": "edge", "name": "iw and aw make a selection larger", "source": "v_iw",
   "text": "one two three\n",
   "steps": [
@@ -299,12 +313,18 @@
    {"keys": "iw", "visual": "v 1 12 1 7"},
    {"keys": "iw", "visual": "v 1 12 1 4"}]},
  {"intent": 4, "kind": "edge", "name": "i( and a( in a selection go outward", "source": "v_i(",
+  "text": "(a (b (cc)))\n",
+  "steps": [
+   {"keys": "fcvi(", "visual": "v 1 7 1 8"},
+   {"keys": "i(", "visual": "v 1 4 1 9"},
+   {"keys": "a(", "visual": "v 1 3 1 10"},
+   {"keys": "<Esc>", "cursor": [1, 10], "mode": "n"}]},
+ {"intent": 4, "kind": "edge", "name": "a selection of one letter does not grow with i(", "source": "v_object-select",
   "text": "(a (b (c)))\n",
   "steps": [
    {"keys": "fcvi(", "visual": "v 1 7 1 7"},
-   {"keys": "i(", "visual": "v 1 4 1 8"},
-   {"keys": "a(", "visual": "v 1 3 1 9"},
-   {"keys": "<Esc>", "cursor": [1, 9], "mode": "n"}]},
+   {"keys": "i(", "visual": "v 1 7 1 7"},
+   {"keys": "a(", "visual": "v 1 6 1 8"}]},
  {"intent": 6, "kind": "session", "name": "comment lines with a block insert", "source": "v_b_I",
   "text": "a = 1\nb = 2\nc = 3\n",
   "steps": [
@@ -317,7 +337,7 @@
   "text": "one\nthree\nif\n",
   "steps": [
    {"keys": "<C-v>jj$A;<Esc>", "text": "one;\nthree;\nif;\n", "cursor": [1, 0]},
-   {"keys": "u", "text": "one\nthree\nif\n", "cursor": [1, 0]}]},
+   {"keys": "u", "text": "one\nthree\nif\n", "cursor": [1, 2]}]},
  {"intent": 6, "kind": "session", "name": "cut a column out of a table and paste it in front", "source": "blockwise-operators",
   "text": "name  | qty\napple | 3\npear  | 12\n",
   "steps": [
@@ -415,16 +435,20 @@
  {"intent": 6, "kind": "edge", "name": "delete a column that a short line does not have", "source": "v_b_d",
   "text": "abcdef\nab\nabcdef\n",
   "steps": [
-   {"keys": "3l<C-v>jjd", "text": "abcef\nab\nabcef\n", "cursor": [1, 3], "reg": {"\"": ["^V1", "d\n\nd"]}}]},
+   {"keys": "3l<C-v>jjd", "text": "abcef\nab\nabcef\n", "cursor": [1, 3], "reg": {"\"": ["^V1", "d\n \nd"]}}]},
  {"intent": 6, "kind": "edge", "name": "a block that starts on a tab covers the whole tab", "source": "blockwise-visual",
   "text": "a\tb\nabcdefghij\n",
   "steps": [
-   {"keys": "l<C-v>j", "visual": "^V 1 1 2 1"},
+   {"keys": "l<C-v>j", "visual": "^V 1 1 2 7"},
    {"keys": "d", "text": "ab\naij\n", "cursor": [1, 1], "reg": {"\"": ["^V7", "\t\nbcdefgh"]}}]},
- {"intent": 6, "kind": "edge", "name": "a block that ends inside a tab splits it", "source": "blockwise-visual",
+ {"intent": 6, "kind": "edge", "name": "a cursor on a tab takes the whole tab into the block", "source": "blockwise-visual",
   "text": "abcdef\n\tx\n",
   "steps": [
-   {"keys": "ll<C-v>jhd", "text": "adef\n      x\n", "cursor": [1, 1]}]},
+   {"keys": "ll<C-v>jd", "text": "\nx\n", "cursor": [1, 0]}]},
+ {"intent": 6, "kind": "edge", "name": "a block that ends inside a tab splits it", "source": "blockwise-visual",
+  "text": "abcdef\n\tx\nabcdef\n",
+  "steps": [
+   {"keys": "ll<C-v>2jd", "text": "abdef\n       x\nabdef\n", "cursor": [1, 2], "reg": {"\"": ["^V1", "c\n \nc"]}}]},
  {"intent": 6, "kind": "edge", "name": "a wide letter counts two columns in a block", "source": "blockwise-visual",
   "text": "日本語\nabcdef\n",
   "steps": [
@@ -472,9 +496,9 @@
  {"intent": 6, "kind": "edge", "name": "X, Y and D take whole lines", "source": "v_X",
   "text": "abc\ndef\nghi\njkl\n",
   "steps": [
-   {"keys": "lvY", "mode": "n", "reg": {"0": ["V", "abc\n"]}},
-   {"keys": "vX", "text": "def\nghi\njkl\n", "cursor": [1, 1], "reg": {"\"": ["V", "abc\n"]}},
-   {"keys": "vjD", "text": "jkl\n", "cursor": [1, 1], "reg": {"\"": ["V", "def\nghi\n"]}}]},
+   {"keys": "lvY", "cursor": [1, 0], "mode": "n", "reg": {"0": ["V", "abc\n"]}},
+   {"keys": "vX", "text": "def\nghi\njkl\n", "cursor": [1, 0], "reg": {"\"": ["V", "abc\n"]}},
+   {"keys": "lvjD", "text": "jkl\n", "cursor": [1, 1], "reg": {"\"": ["V", "def\nghi\n"]}}]},
  {"intent": 6, "kind": "edge", "name": "C, S and R take whole lines and keep the indent", "source": "v_C",
   "text": "  foo bar\nx\ny\n",
   "steps": [
@@ -491,7 +515,7 @@
   "text": "abcd\nabcd\n",
   "steps": [
    {"keys": "l<C-v>jD", "text": "a\na\n", "cursor": [1, 0], "reg": {"\"": ["^V3", "bcd\nbcd"]}},
-   {"keys": "ul<C-v>jCxy<Esc>", "text": "axy\naxy\n", "cursor": [1, 2]}]},
+   {"keys": "u<C-v>jCxy<Esc>", "text": "axy\naxy\n", "cursor": [1, 2]}]},
  {"intent": 6, "kind": "edge", "name": "a block with $ follows ragged line ends", "source": "v_b_$",
   "text": "abc\na\nabcd\n",
   "steps": [
@@ -527,7 +551,7 @@
  {"intent": 6, "kind": "edge", "name": "a block is copied without moving text", "source": "v_y",
   "text": "日x\nabcd\n\te\n",
   "steps": [
-   {"keys": "<C-v>jly", "cursor": [1, 0], "mode": "n", "reg": {"0": ["^V3", "日x\nabc"]}}]},
+   {"keys": "<C-v>jlly", "cursor": [1, 0], "mode": "n", "reg": {"0": ["^V3", "日x\nabc"]}}]},
  {"intent": 6, "kind": "edge", "name": "gv before any selection does nothing", "source": "v_gv",
   "text": "abc\n",
   "steps": [
@@ -622,11 +646,18 @@
    {"keys": "Vj>gv>", "text": "\t\tone two\n\t\tb\n", "cursor": [1, 0]},
    {"keys": "uu", "text": "one two\nb\n", "cursor": [1, 0]},
    {"keys": "viwdgv", "text": " two\nb\n", "mode": "v", "visual": "v 1 0 1 2"}]},
- {"intent": 6, "kind": "mix", "name": "a line over a line, then dot", "source": "v_p",
-  "text": "a\nb\nc\n",
+ {"intent": 6, "kind": "mix", "name": "p over a selection cannot be repeated, dot only deletes", "source": "v_p",
+  "text": "a\nb\nc\nd\n",
   "steps": [
-   {"keys": "yyjVp", "text": "a\na\nc\n", "cursor": [2, 0], "reg": {"\"": ["V", "b\n"]}},
-   {"keys": "j.", "text": "a\na\nb\n", "cursor": [3, 0], "reg": {"\"": ["V", "c\n"]}}]},
+   {"keys": "yyjVp", "text": "a\na\nc\nd\n", "cursor": [2, 0], "reg": {"\"": ["V", "b\n"]}},
+   {"keys": "j.", "text": "a\na\nd\n", "cursor": [3, 0], "reg": {"\"": ["V", "c\n"]}}]},
+ {"intent": 6, "kind": "mix", "name": "dot after P or \"0p over a selection only deletes", "source": "v_P",
+  "text": "one two six ten\n",
+  "steps": [
+   {"keys": "yiwwviw\"0p", "text": "one one six ten\n", "cursor": [1, 6]},
+   {"keys": "w.", "text": "one one  ten\n", "cursor": [1, 8], "reg": {"\"": ["v", "six"], "0": ["v", "one"]}},
+   {"keys": "uviw\"0P", "text": "one one one ten\n", "cursor": [1, 10], "reg": {"\"": ["v", "six"]}},
+   {"keys": "w.", "text": "one one one \n", "cursor": [1, 11]}]},
  {"intent": 4, "kind": "mix", "name": "undo dib and repeat it in another call", "source": "ib",
   "text": "f(a) f(b)\n",
   "steps": [
