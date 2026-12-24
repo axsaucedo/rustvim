@@ -22,5 +22,5 @@ with concurrent.futures.ThreadPoolExecutor(12) as pool:
     for (e, f, t, keys), d in zip(cases, pool.map(run, cases)):
         if d:
             bad[e] += 1
-            print(e, f, repr(t), repr(''.join(keys)), d, flush=True)
+            print(e, f, len(d) if len(d) > 9 else d, repr("".join(keys)), flush=True)
 print('seed', seed, 'cases per editor', len(cases) // 2, 'fast route differs from the terminal:', bad)

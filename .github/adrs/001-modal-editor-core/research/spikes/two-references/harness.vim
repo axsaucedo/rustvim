@@ -59,21 +59,28 @@ endfor
 set noshowmode shell=/usr/bin/false keywordprg=:echo
 
 if !has('nvim') && $ROUTE != ''
-  " Fed keys have no pauses, so Vim takes Esc [ or Esc ] for the start of a terminal reply, and CTRL-H for the Backspace key.
-  " Options turn most of that off, but not Esc ], so there the rest waits until Vim has read the Esc.
+  " Without a terminal Vim still takes Esc [ or Esc ] for the start of a terminal reply, and CTRL-H for the Backspace key.
   set noesckeys ttimeoutlen=0 t_RV= t_u7= t_RB= t_RF= t_RC= t_RS= t_kb= t_kD=
 endif
 
 " The keys must go in as typed input. With -s neither editor closes an undo step between commands, so one u takes back everything.
-" $ROUTE is empty when a real terminal types them.
-let s:keys = $ROUTE == '' ? '' : join(readfile('keys', 'b'), "\n")
-if $ROUTE == 'input'
-  if nvim_input(substitute(s:keys, '<', '<lt>', 'g')) < len(s:keys) | cquit! | endif
+" They must also go in one at a time. Keys that are already waiting are inserted as one string, which moves the '. mark.
+" A timer fires while the editor waits for a key, so it does not run ahead. $ROUTE is empty when a real terminal types.
+let g:keys = $ROUTE == '' ? [] : split(join(readfile('keys', 'b'), "\n"), '\zs')
+
+func! Feed(timer)
+  if empty(g:keys) | return | endif
+  call feedkeys(remove(g:keys, 0), 't')
+  call timer_start(0, 'Feed')
+endfunc
+
+if $ROUTE == 'burst'
+  call feedkeys(join(g:keys, ''), 't')
 elseif $ROUTE == 'feed'
-  let s:parts = split(s:keys, "\x1b\\zs\\ze]")
-  func! Feed(timer)
-    call feedkeys(remove(s:parts, 0), 't')
-    if !empty(s:parts) | call timer_start(1, 'Feed') | endif
-  endfunc
-  call Feed(0)
+  call timer_start(0, 'Feed')
+elseif $ROUTE == 'input'
+  " A Vim script timer does not fire while Neovim waits for the character of f, so this one runs in the event loop.
+  lua local keys, timer, i = vim.g.keys, vim.uv.new_timer(), 0
+        \ timer:start(1, 1, function() i = i + 1
+        \   if keys[i] then vim.api.nvim_input(keys[i] == '<' and '<lt>' or keys[i]) else timer:stop() end end)
 endif
