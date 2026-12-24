@@ -33,7 +33,7 @@ def phase_of(text, keys, family):
     ph = max(gen.PHASE.get(family, 2), 2)
     ed = nvim.KEPT; ed.text(text); prev, mode, waits = "", "n", False
     for k in tokens(keys):
-        if waits:
+        if waits and not prev.isdigit():  # a count waits too, but the key behind it is a command: d3iw
             if prev == "g" and k in "nN&'`*#" or prev in ("[", "]") and k in "'`": ph = 4
             if prev == "g" and k == "v": ph = max(ph, 3)
         elif mode in ("n", "no", "niI"):

@@ -63,7 +63,7 @@
 2	t and ;	aXbXcX\n	tX;x	text	aXXcX\n
 3	aw	a b c\n	wdaw	text	a c\n
 3	aw	a b c\n	$daw	text	a b\n
-2	iw	a b c\n	d3iw	text	 c\n
+3	iw	a b c\n	d3iw	text	 c\n
 3	aquote	x "a b"  y\n	da"	text	x y\n
 3	iquote	x "a b"  y\n	2di"	text	x   y\n
 3	ib	f(a (b) c) d\n	5ldib	text	f(a () c) d\n
@@ -115,10 +115,10 @@
 2	count	a b c d e f g\n	2d3w	text	g\n
 3	aw	one two three\n	wdaw	text	one three\n
 3	aw	one two\n	$daw	text	one\n
-2	i(	(a (b) c)\n	fbd2i(	text	()\n
+3	i(	(a (b) c)\n	fbd2i(	text	()\n
 3	iquote	x "ab" y\n	di"	text	x "" y\n
 3	aquote	x "ab" y\n	da"	text	x y\n
-2	iquote	x "ab" y\n	d2i"	text	x  y\n
+3	iquote	x "ab" y\n	d2i"	text	x  y\n
 3	it	<b>bold</b>\n	fldit	text	<b></b>\n
 3	ap	a\nb\n\nc\n	dap	text	c\n
 2	i	\n	3ix<Esc>	text	xxx\n
