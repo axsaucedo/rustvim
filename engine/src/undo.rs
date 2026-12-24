@@ -1,7 +1,7 @@
 //! Changing lines, the marks that move with them, and undo.
 
 use crate::text::{MAX, Pos, head};
-use crate::{Editor, fold_case};
+use crate::{EACH, Editor, fold_case};
 
 /// The last visual area: its mode, where it began, and where the cursor was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ impl Editor {
         self.lines.len()
     }
 
-    // The three ways to change a line. They touch no mark and save nothing for undo.
+    // The ways to change a line. They touch no mark and save nothing for undo.
 
     pub(crate) fn set_line(&mut self, line: usize, text: String) {
         self.lines[line - 1] = text;
@@ -78,17 +78,9 @@ impl Editor {
     }
 
     pub(crate) fn add_line(&mut self, after: usize, text: String) {
+        self.charge(text.len() + EACH);
         self.lines.insert(after, text);
         self.empty = false;
-    }
-
-    pub(crate) fn remove_line(&mut self, line: usize) {
-        if self.lines.len() > 1 {
-            self.lines.remove(line - 1);
-        } else {
-            self.lines[0].clear();
-            self.empty = true;
-        }
     }
 
     /// Puts text in place of some bytes of a line and notes the change.
@@ -100,6 +92,7 @@ impl Editor {
 
     pub(crate) fn changed(&mut self, line: usize, col: usize) {
         self.old_column = None;
+        self.text_changed = true;
         self.marks.change = Pos { line, col };
     }
 
@@ -173,11 +166,12 @@ impl Editor {
             self.save_lines(first - 1, first + count, Some(after));
         }
         let mut gone = 0;
-        while gone < count && !self.empty {
-            self.remove_line(first);
-            gone += 1;
-            if first > self.last() {
-                break;
+        if !self.empty {
+            gone = count.min(self.last() + 1 - first);
+            self.lines.drain(first - 1..first - 1 + gone);
+            if self.lines.is_empty() {
+                self.lines.push(String::new());
+                self.empty = true;
             }
         }
         self.cursor = Pos {
@@ -255,6 +249,7 @@ impl Editor {
         }
         self.settle_block();
         let lines = self.lines[top..bottom - 1].to_vec();
+        self.charge(lines.iter().map(|l| l.len() + EACH).sum());
         self.undo.grows_from = (new_bottom.is_none() && bottom <= count).then_some(count);
         let bottom = new_bottom.or((bottom <= count).then_some(bottom));
         self.undo.steps[self.undo.done - 1]

@@ -1,6 +1,6 @@
 """The commands behind make test, parity and record. See PROTOCOL.md and ADR-001."""
 import argparse, collections, json, multiprocessing, os, random, re, subprocess, sys, time
-import gen, nvim
+import gen, nvim, stress
 from compare import Engine, compare, differ, digest, show
 from nvim import HERE, ROOT, ask, esc, tokens, unesc
 
@@ -133,7 +133,9 @@ def our_rules():
              ("a state ends with a line end", wire("state").endswith("\nend\n")),
              ("an unknown line, key and escape are errors", [l[:6] for l in wire("foo", "key <Foo>", "text \\q").split("\n")] == ["error "] * 3 + [""]),
              ("every key of the protocol is known", "error" not in wire(*["key " + k for k in re.findall("<[A-Z][^>]*>", open(HERE + "/PROTOCOL.md").read()) if k != "<C-x>"], "key <lt>", "key  ", "key é"))]
-    return [(0, None if ok else "our rule: " + what) for what, ok in rules]
+    known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
+    print("stress: %d fresh cases, seed %s" % (count, seed))
+    return [(0, None if ok else "our rule: " + what) for what, ok in rules] + [(0, m) for m in known + bad + [None] * (count - len(bad))]
 
 
 def test(_):

@@ -1,3 +1,7 @@
 [workspace]
 members = ["engine"]
 resolver = "2"
+
+# The checks run this build for its overflow checks, over texts of 100,000 lines.
+[profile.dev]
+opt-level = 1

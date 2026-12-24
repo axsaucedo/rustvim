@@ -73,6 +73,15 @@ pub(crate) fn special_name(key: Key) -> &'static str {
     }
 }
 
+/// How a command that is not finished shows a key.
+pub(crate) fn name_of(key: Key) -> String {
+    match (key, char_of(key)) {
+        (Key::Char(c), _) if !c.is_ascii_control() => c.to_string(),
+        (_, Some(c)) => format!("^{}", (c as u8 ^ 64) as char),
+        _ => typed_name(key).into(),
+    }
+}
+
 /// What CTRL-V puts into the text for a key without a character.
 fn typed_name(key: Key) -> &'static str {
     match key {
@@ -265,11 +274,9 @@ impl Editor {
                     .as_ref()
                     .map(|r| r.keys.clone())
                     .unwrap_or_default();
-                for key in keys.into_iter().rev() {
-                    self.pushed.push_front(key);
-                }
+                self.push_keys(&keys, 1);
                 if opened {
-                    self.pushed.push_front(Key::NewLine);
+                    self.push_keys(&[Key::NewLine], 1);
                 }
                 return;
             }
@@ -356,9 +363,7 @@ impl Editor {
                     return;
                 };
                 self.typed.clear();
-                for key in more[used..].iter().rev() {
-                    self.pushed.push_front(*key);
-                }
+                self.push_keys(&more[used..], 1);
                 self.type_literal(value);
             }
             (Key::Ctrl('r'), [] | [Key::Ctrl('r' | 'o' | 'p')]) | (Key::Ctrl('g'), []) => return,
@@ -401,7 +406,7 @@ impl Editor {
         }
     }
 
-    fn plain_key(&mut self, key: Key) {
+    pub(crate) fn plain_key(&mut self, key: Key) {
         match key {
             Key::Esc => self.leave_insert(None),
             Key::Ctrl('c') => {
@@ -421,7 +426,7 @@ impl Editor {
             Key::Backspace | Key::Ctrl('h') => self.backspace(key, Reach::Char),
             Key::Ctrl('w' | 'u') => {
                 // Typed by hand they are an undo step of their own, by the default mappings.
-                if self.steps == crate::STEPS {
+                if self.by_hand {
                     self.close_step();
                     let cursor = self.cursor;
                     if let Some(insert) = &mut self.insert {
@@ -457,13 +462,10 @@ impl Editor {
                 let Some(typed) = self.registers.inserted.clone() else {
                     return self.error("No inserted text yet");
                 };
-                let mut typed = typed.strip_suffix(&[Key::Esc]).unwrap_or(&typed).to_vec();
                 if key == Key::Ctrl('@') {
-                    typed.push(Key::Esc);
+                    self.push_keys(&[Key::Esc], 1);
                 }
-                for key in typed.into_iter().rev() {
-                    self.pushed.push_front(key);
-                }
+                self.push_keys(&typed, 1);
             }
             Key::Left | Key::Right => self.move_char(key),
             Key::Up => self.move_line(false, false),
@@ -673,14 +675,7 @@ impl Editor {
         };
         if name == '.' {
             let typed = self.registers.inserted.clone().unwrap_or_default();
-            for key in typed
-                .strip_suffix(&[Key::Esc])
-                .unwrap_or(&typed)
-                .iter()
-                .rev()
-            {
-                self.pushed.push_front(*key);
-            }
+            self.push_keys(&typed, 1);
             return;
         }
         let inline = matches!(how, Key::Ctrl('o' | 'p'));
@@ -706,13 +701,14 @@ impl Editor {
         let Some(typed) = self.typed_register(name) else {
             return;
         };
-        for key in typed.into_iter().rev() {
-            let special = matches!(key, Key::Ctrl(_) | Key::Esc | Key::Enter);
-            self.pushed.push_front(key);
-            if special && how == Key::Ctrl('r') {
-                self.pushed.push_front(Key::Ctrl('v'));
+        let mut keys = Vec::with_capacity(typed.len());
+        for key in typed {
+            if how == Key::Ctrl('r') && matches!(key, Key::Ctrl(_) | Key::Esc | Key::Enter) {
+                keys.push(Key::Ctrl('v'));
             }
+            keys.push(key);
         }
+        self.push_keys(&keys, 1);
     }
 
     fn delete_key(&mut self) {
