@@ -59,7 +59,7 @@ def middle(i):
 def walk(i):
     """The undo walk by script against the same walk with typed keys."""
     c = gen.case(SEED, i)
-    n = ref.Embedded(c["text"]); n.rpc.call("nvim_command", ref.QUIET + ref.START)
+    n = ref.Embedded(c["text"]); n.rpc.call("nvim_command", ref.QUIET + ref.START, limit=60)
     try:
         if ref.type_keys(n.rpc, c["keys"]): ref.settle(n.rpc, "<Esc>")
         ref.settle(n.rpc, "<C-\\><C-n>"); out = []
@@ -83,7 +83,7 @@ def scroll(i):
 
 
 if __name__ == "__main__":
-    barrier()
+    if len(sys.argv) < 2: barrier()  # any argument leaves this part out
     with ProcessPoolExecutor(2) as pool:
         got = [x for x in pool.map(middle, range(600), chunksize=20) if x]
         modes, bad = collections.Counter(x[0] for x in got), collections.Counter(x[0] for x in got if x[1])

@@ -1,8 +1,8 @@
 """Record the answers of one route, compare two recordings, measure what the cases really do.
 
-run.py record ROUTE SEED N [JOBS]   routes:
+run.py record ROUTE SEED N [JOBS [FAMILY]]   routes:
   rpc again      a fresh process for each case, one key at a time
-  burst          all keys in one nvim_input
+  burst polled   all keys in one nvim_input; one key at a time with nvim_get_mode after each
   normal strict  all keys through "silent! normal!"; the same without silent!
   nopreview noincsearch   as rpc, with inccommand off; with incsearch off too
   pty slowpty blindpty plainpty   a terminal, waiting for idle between keys; the same but slow; at a fixed pace; that with no option set
@@ -32,6 +32,11 @@ def without(c):
     return "".join(k for j, (_, k) in enumerate(c["cmds"]) if j != c["at"])
 
 
+def polled(text, keys, extra):
+    """The mistake to avoid: nvim_get_mode after each key."""
+    return ref.fresh(text, extra, lambda rpc: [ref.settle(rpc, ref.raw(t) if t.startswith("<C-") else t) for t in ref.tokens(keys)][-1])
+
+
 def primedfresh(text, keys, extra):
     s = ref.Shared(True, True)
     try: return s.case(text, keys, extra)
@@ -41,6 +46,7 @@ def primedfresh(text, keys, extra):
 def work_one(route):
     if route == "slowpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.4, 0.03)
     if route == "blindpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.2, 0.02, False)
+    if route == "polled": return polled
     if route == "primedfresh": return primedfresh
     if route == "strict": return lambda t, k, x: ref.normal_case(t, k, x, "")
     if route == "nopreview": return lambda t, k, x: ref.rpc_case(t, k, x, ref.QUIET + "set inccommand= | ")
@@ -98,8 +104,7 @@ def compare(seed, a, b, show=0):
 
 def why(keys, parts):
     """Why :normal! answers differently, read off the shortest form of a case."""
-    if {"mode", "pending"} & set(parts): return "command not finished, :normal! ends it"
-    if "recording" in parts or any(re.match("regs:[a-d]$", p) for p in parts) and "q" in keys: return "q records nothing inside :normal!"
+    if any(re.match("regs:[a-d]$", p) for p in parts) and "q" in keys: return "q records nothing inside :normal!"
     if re.search(r"[vV*#&YQ]|<C-v>|<C-[wu]>", keys) and not re.search("u$|g-|undo", keys): return "built-in mapping skipped (* # & Y, insert CTRL-W CTRL-U)"
     if re.search(r"u|U|g-|g\+|<C-r>$|redo", keys): return "undo"
     return '":' if '":' in keys else "other: " + keys
@@ -107,9 +112,10 @@ def why(keys, parts):
 
 def tally(seed, n):
     A, B = load(seed, "rpc"), load(seed, "normal")
-    ids = [int(i) for i in A if "timeout" not in A[i] and "timeout" not in B[i] and {"text", "cursor", "mode"} & set(ref.diff(A[i], B[i]))]
+    ids = [int(i) for i in A if "timeout" not in A[i] and "timeout" not in B[i]
+           and A[i]["mode"] == "n" and not A[i]["pending"] and not A[i]["recording"] and {"text", "cursor"} & set(ref.diff(A[i], B[i]))]
     with ProcessPoolExecutor(2) as pool: got = list(pool.map(shrink, [seed] * n, ids[:n], ["rpc"] * n, ["normal"] * n, [True] * n))
-    print("%d of %d cases end with another text, cursor or mode; the first %d in short form:" % (len(ids), len(A), n))
+    print("%d of %d cases end in Normal mode with another text or cursor; the first %d in short form:" % (len(ids), len(A), n))
     for k, v in collections.Counter(why(*g) for g in got if g).most_common(): print("  %4d %s" % (v, k))
 
 
@@ -124,7 +130,9 @@ def shrink(seed, i, a, b, quiet=False):
     if not found: return None if quiet else print(i, "does not differ again")
     # Follow one part, the gravest, or the search slides to some other small difference.
     part_ = next((p for p in ("text", "undo", "cursor", "pending") if p in found), found[-1])
-    def bad(k, t): return part_ in diffs(k, t)
+    def bad(k, t):
+        d = diffs(k, t)
+        return part_ in d and all(p in found for p in ("mode", "pending", "recording") if p in d)
     for part in ("keys", "text"):
         size = max(1, len(keys if part == "keys" else text) // 2)
         while size:
@@ -191,7 +199,8 @@ if __name__ == "__main__":
     os.makedirs(ref.TMP, exist_ok=True)
     cmd, *a = sys.argv[1:]
     if cmd == "record":
-        out = record(a[0], a[1], range(int(a[2])), int(a[3]) if len(a) > 3 else 2)
+        ids = [i for i in range(int(a[2])) if len(a) < 5 or gen.NAMES[i % len(gen.NAMES)] == a[4]]
+        out = record(a[0], a[1], ids, int(a[3]) if len(a) > 3 else 2)
         json.dump(out, open(path(a[1], a[0]), "w"))
     elif cmd == "patient": patient(a[0], a[1], float(a[2]))
     elif cmd == "tally": tally(a[0], int(a[1]))
