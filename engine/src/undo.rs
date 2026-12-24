@@ -305,6 +305,7 @@ impl Editor {
     }
 
     pub(crate) fn undo(&mut self, count: usize) {
+        let old_column = (self.cursor, self.cursor_column());
         let count = if self.undo.open { 1 } else { count };
         self.close_step();
         for left in (0..count).rev() {
@@ -312,11 +313,12 @@ impl Editor {
                 return self.fail();
             }
             self.undo.done -= 1;
-            self.swap_step(self.undo.done, left == 0 || self.undo.done == 0);
+            self.swap_step(self.undo.done, left == 0 || self.undo.done == 0, old_column);
         }
     }
 
     pub(crate) fn redo(&mut self, count: usize) {
+        let old_column = (self.cursor, self.cursor_column());
         self.close_step();
         for left in (0..count).rev() {
             let steps = self.undo.steps.len();
@@ -324,18 +326,21 @@ impl Editor {
                 return self.fail();
             }
             self.undo.done += 1;
-            self.swap_step(self.undo.done - 1, left == 0 || self.undo.done == steps);
+            self.swap_step(
+                self.undo.done - 1,
+                left == 0 || self.undo.done == steps,
+                old_column,
+            );
         }
     }
 
     /// Puts the text of a step in place and keeps what was there, so that doing it again goes back.
-    fn swap_step(&mut self, n: usize, final_step: bool) {
+    fn swap_step(&mut self, n: usize, final_step: bool, old_column: (Pos, usize)) {
         self.set_jump();
         let blocks = std::mem::take(&mut self.undo.steps[n].blocks);
         let (saved_cursor, was_empty) = (self.undo.steps[n].cursor, self.undo.steps[n].was_empty);
         let (named, visual) = (self.marks.named, self.marks.visual);
         let empty_before = self.empty;
-        let old_column = (self.cursor, self.cursor_column());
         let mut to_last = false;
         let mut swapped = Vec::with_capacity(blocks.len());
         let mut target: Option<Pos> = None; // where the cursor goes: the topmost line that changed
@@ -352,7 +357,7 @@ impl Editor {
                 break;
             }
             let (old, new) = (bottom - top - 1, block.lines.len());
-            to_last |= bottom > self.last();
+            to_last |= bottom > self.last() && old == new && old > 0;
             if target.is_none_or(|t| top < t.line - 1) {
                 if (top..=top + new + 1).contains(&saved_cursor.line) {
                     target = Some(saved_cursor);

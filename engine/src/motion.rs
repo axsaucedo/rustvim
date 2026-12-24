@@ -360,6 +360,15 @@ impl Editor {
             (None, 'f' | 'F' | 't' | 'T' | ';' | ',') => self.find_char(c, key, n, repeating),
             _ => return None,
         };
+        if let Some(m) = moved.filter(|m| m.shape != Shape::Lines) {
+            self.last_inclusive = m.inclusive;
+        }
+        // These say it before they know whether they get anywhere.
+        match key {
+            'f' | 't' | '%' => self.last_inclusive = true,
+            'F' | 'T' => self.last_inclusive = false,
+            _ => {}
+        }
         self.last_shape = moved.map_or(
             match key {
                 'j' | 'k' | '+' | '-' | '_' => Shape::Lines,
@@ -807,7 +816,7 @@ impl Editor {
                 }
             }
             while !stop && is_blank(self.at(p)) && self.step_char(&mut p) != Step::Stop {}
-            if p == from && left > 0 {
+            if !forward && p == from && left > 0 {
                 return None;
             }
         }

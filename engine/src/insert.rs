@@ -530,7 +530,9 @@ impl Editor {
         }
         self.want_cursor = true;
         if self.insert.as_ref().is_some_and(|i| i.joins_move) {
-            self.record(key);
+            for key in [Key::Ctrl('g'), Key::Char('U'), key] {
+                self.record(key);
+            }
         } else {
             self.moved(from);
         }

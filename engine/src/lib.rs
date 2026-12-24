@@ -77,6 +77,8 @@ pub struct Editor {
     jump_at: usize,
     /// How much the last motion would have taken. go forgets to say its own.
     last_shape: motion::Shape,
+    /// Whether the last motion took the character under its end. Motions by line forget to say it.
+    last_inclusive: bool,
     marks: Marks,
     undo: Undo,
     registers: Registers,
@@ -120,6 +122,7 @@ impl Editor {
             jumps: Vec::new(),
             jump_at: 0,
             last_shape: motion::Shape::Chars,
+            last_inclusive: false,
             marks: Marks {
                 start: first,
                 end,

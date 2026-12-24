@@ -404,9 +404,15 @@ impl Editor {
             Some('v') => {
                 moved.inclusive = moved.shape != Shape::Lines && !moved.inclusive;
                 moved.shape = Shape::Chars;
+                self.last_inclusive = moved.inclusive;
             }
             Some('V') => moved.shape = Shape::Lines,
-            Some(_) => moved.shape = Shape::Block,
+            Some(_) => {
+                if moved.shape == Shape::Lines {
+                    moved.inclusive = self.last_inclusive;
+                }
+                moved.shape = Shape::Block;
+            }
             None => {}
         }
         if operator != 'y' {
