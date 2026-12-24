@@ -448,8 +448,7 @@ impl Editor {
             Key::Ctrl('e' | 'y') => {
                 if let Some(c) = self.char_beside(key == Key::Ctrl('e')) {
                     if !c.is_alphanumeric() && (c as u32) < 256 {
-                        self.begin_change();
-                        self.record(Key::Ctrl('v'));
+                        self.record_quote();
                     }
                     self.type_char(c, false);
                 }
@@ -626,14 +625,18 @@ impl Editor {
         self.put(&text);
     }
 
-    /// The key behind CTRL-V.
-    fn type_literal(&mut self, value: Result<char, Key>) {
-        // After a cursor key Neovim forgets that there was a CTRL-V.
+    /// Records a CTRL-V for the character that comes now. After a cursor key Neovim forgets it.
+    fn record_quote(&mut self) {
         let moved = self.insert.as_ref().is_some_and(|i| i.moved);
         self.begin_change();
         if !moved {
             self.record(Key::Ctrl('v'));
         }
+    }
+
+    /// The key behind CTRL-V.
+    fn type_literal(&mut self, value: Result<char, Key>) {
+        self.record_quote();
         match value {
             Ok('\n') => self.type_char('\0', true),
             Ok(c) => self.type_char(c, true),

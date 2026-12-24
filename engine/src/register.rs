@@ -262,7 +262,7 @@ impl Editor {
     fn paste_lines(&mut self, lines: &[String], count: usize, how: Paste) {
         let line = self.cursor.line;
         let after = if how.before { line - 1 } else { line };
-        if self.empty {
+        if self.lines == [""] {
             self.save(0, 2)
         } else {
             self.save(after, after + 1)
