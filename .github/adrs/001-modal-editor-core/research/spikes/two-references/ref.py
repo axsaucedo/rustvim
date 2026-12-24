@@ -78,7 +78,8 @@ def ask_pty(cmd, env, cwd, keys, out, timeout):
                 except OSError:
                     return
     try:
-        drain(0.7)
+        # Keys sent before the editor has put the terminal in raw mode are lost or changed, CTRL-V above all.
+        drain(2)
         i = 0
         while i < len(keys + TAIL):
             # A character of several bytes goes in one write. An Esc needs the pause after it, or it starts an escape sequence.

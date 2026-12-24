@@ -158,9 +158,12 @@ def both(t, keys):
     return diff(a, b), a
 
 
+NUMBERED = {'reg%d' % i for i in range(1, 10)} | {'regptr', 'reg"'}
+
+
 def known(d, keys):
     """Differences recognised from what differs alone. They are counted, not shrunk."""
-    if set(d) <= {'reg%d' % i for i in range(1, 10)} | {'regptr', 'reg"'}: return 'numbered registers after "x delete'
+    if set(d) <= NUMBERED: return 'numbered registers after "x delete'
     if set(d) <= {"mark'"}: return 'jump mark only'
     if set(d) == {'undo', 'redo'} and '".' in keys: return 'put of an empty ". register'
     if set(d) == {'undo', 'redo'} and re.search('c\r[ynalq]', keys): return 'undo steps of :s with c'
@@ -168,8 +171,9 @@ def known(d, keys):
 
 def shrink(t, keys):
     """Drop keys, then lines, then characters, for as long as the editors still disagree in one of the same ways."""
-    want = set(both(t, keys)[0])
-    if not want: return None
+    d = set(both(t, keys)[0])
+    if not d: return None
+    want = d - NUMBERED or d
     end = time.time() + 120
     bad = lambda t, k: time.time() < end and bool(want & set(both(t, k)[0]))
     keys, lines = list(''.join(keys)), t.splitlines(True)

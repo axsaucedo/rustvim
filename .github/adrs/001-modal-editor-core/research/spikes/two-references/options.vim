@@ -43,6 +43,7 @@ set nomodeline noautowrite hidden belloff=all more nosplitbelow shortmess=ltToOC
 " These two cannot be equal in name, only in effect.
 " cpo-_ gives Neovim the cw special case. cpo-z gives Vim the cw and d special cases. Neither knows the other's flag.
 " jumpoptions=clean is unknown to Vim and is about unloaded buffers only.
+" inccommand is the one value here that is not Neovim's default (nosplit): its preview moves the '. and '' marks and the wanted column.
 if has('nvim')
   set cpoptions=aABceFs_ jumpoptions=clean inccommand= varsofttabstop= vartabstop=
   finish
@@ -50,6 +51,7 @@ endif
 set cpoptions=aABceFsz jumpoptions=
 
 " Below: Neovim's default mappings that edit, given to Vim (help tag default-mappings).
+" Q is missing: Vim cannot tell which register was recorded last, so Q is never compared.
 nnoremap Y y$
 nnoremap & :&&<CR>
 nnoremap <C-L> <Cmd>nohlsearch<Bar>diffupdate<Bar>normal! <C-L><CR>
