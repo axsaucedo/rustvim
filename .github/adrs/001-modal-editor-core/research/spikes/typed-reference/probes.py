@@ -59,7 +59,7 @@ def middle(i):
 def walk(i):
     """The undo walk by script against the same walk with typed keys."""
     c = gen.case(SEED, i)
-    n = ref.Embedded(c["text"]); n.rpc.call("nvim_command", ref.QUIET + ref.START, limit=60)
+    n = ref.Embedded(c["text"]); n.rpc.call("nvim_command", ref.QUIET + ref.START, limit=60); ref.watch(n.rpc)
     try:
         if ref.type_keys(n.rpc, c["keys"]): ref.settle(n.rpc, "<Esc>")
         ref.settle(n.rpc, "<C-\\><C-n>"); out = []
