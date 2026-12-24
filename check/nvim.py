@@ -1,0 +1,300 @@
+"""Neovim as the reference, asked with the same calls as the engine: text, key, state. Standard library only."""
+import os, re, select, struct, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+NVIM = "/opt/homebrew/bin/nvim"
+LIMIT = 10  # seconds for one key before it counts as a runaway
+
+# A second fence behind the generator, which never types a hazard: no other program starts and nothing is written outside the folder.
+SANDBOX = '(version 1)(allow default)(deny process-fork)(deny file-write*)(allow file-write* (subpath "%s") (literal "/dev/null"))'
+
+
+# --- msgpack, only what the RPC needs ---
+def pack(o):
+    if o is None: return b"\xc0"
+    if o is True: return b"\xc3"
+    if o is False: return b"\xc2"
+    if isinstance(o, int): return b"\xd3" + struct.pack(">q", o)
+    if isinstance(o, str): o = o.encode("utf-8", "surrogateescape")
+    if isinstance(o, bytes): return b"\xdb" + struct.pack(">I", len(o)) + o
+    if isinstance(o, (list, tuple)): return b"\xdd" + struct.pack(">I", len(o)) + b"".join(map(pack, o))
+    return b"\xdf" + struct.pack(">I", len(o)) + b"".join(pack(k) + pack(v) for k, v in o.items())
+
+
+NUM = {0xCA: ">f", 0xCB: ">d", 0xCC: ">B", 0xCD: ">H", 0xCE: ">I", 0xCF: ">Q", 0xD0: ">b", 0xD1: ">h", 0xD2: ">i", 0xD3: ">q"}
+LEN = {0xC4: ">B", 0xC5: ">H", 0xC6: ">I", 0xD9: ">B", 0xDA: ">H", 0xDB: ">I", 0xDC: ">H", 0xDD: ">I", 0xDE: ">H", 0xDF: ">I",
+       0xC7: ">B", 0xC8: ">H", 0xC9: ">I"}
+
+
+def unpack(b, i):
+    """Return (value, next index). IndexError or struct.error means that more bytes are needed."""
+    t = b[i]; i += 1
+    if t < 0x80: return t, i
+    if t >= 0xE0: return t - 256, i
+    if t in (0xC0, 0xC2, 0xC3): return {0xC0: None, 0xC2: False, 0xC3: True}[t], i
+    if t in NUM: return struct.unpack_from(NUM[t], b, i)[0], i + struct.calcsize(NUM[t])
+    if t < 0x90: kind, n = "map", t & 15
+    elif t < 0xA0: kind, n = "arr", t & 15
+    elif t < 0xC0: kind, n = "str", t & 31
+    elif 0xD4 <= t <= 0xD8: kind, n = "ext", 1 << (t - 0xD4)
+    else:
+        n = struct.unpack_from(LEN[t], b, i)[0]; i += struct.calcsize(LEN[t])
+        kind = "ext" if t in (0xC7, 0xC8, 0xC9) else "arr" if t in (0xDC, 0xDD) else "map" if t in (0xDE, 0xDF) else "str"
+    if kind in ("str", "ext"):
+        i += kind == "ext"
+        if i + n > len(b): raise IndexError
+        return b[i:i + n].decode("utf-8", "surrogateescape"), i + n
+    out = []
+    for _ in range(n * (2 if kind == "map" else 1)):
+        v, i = unpack(b, i); out.append(v)
+    return (out if kind == "arr" else dict(zip(out[::2], out[1::2]))), i
+
+
+class Timeout(Exception): pass
+
+
+# --- what is run inside Neovim ---
+# More room for messages and no wait after them, so that no prompt eats a key.
+QUIET = "set cmdheight=3 messagesopt=wait:0,history:500 noshowmode"
+# The built-in mappings of two and more keys (gc, gra, ]d) are not in version 1, and with them a g or ] is not taken before the next key.
+# The first key of a command that leaves the editor or the window does nothing, for text that runs as commands after a failed change.
+# on_key tells the driver about each typed key and forgets the error of the key before.
+WATCH = r"""
+local ch = ...
+for _, m in ipairs(vim.fn.maplist()) do
+  if vim.fn.strchars(m.lhs) > 1 and not m.lhs:match('^<[^<>]+>$') then
+    pcall(vim.keymap.del, m.mode == ' ' and {'n', 'x', 'o'} or vim.split(m.mode, ''), m.lhs)
+  end
+end
+for _, k in ipairs({'Z', 'K', '!', '<C-z>', '<C-w>', '<C-]>', '<C-^>'}) do vim.keymap.set({'n', 'x'}, k, '<Ignore>') end
+vim.on_key(function(_, typed) if typed ~= '' then vim.v.errmsg = '' vim.rpcnotify(ch, 'key') end end)
+"""
+READ = r"""
+local f, s = vim.fn, {regs = {}, marks = {}}
+local function pos(p) local q = f.getpos(p) return q[2] .. ' ' .. q[3] - 1 end
+s.lines, s.eol, s.empty = vim.api.nvim_buf_get_lines(0, 0, -1, true), vim.bo.eol, f.wordcount().bytes == 0
+s.cursor, s.want = pos('.'), f.winsaveview().curswant
+for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./:'):gmatch('.') do
+  local i = f.getreginfo(r)
+  if i.regcontents then s.regs[r] = {i.regtype, i.regcontents} end
+end
+for m in ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ[]<>^.'"):gmatch('.') do
+  if f.getpos("'" .. m)[2] > 0 then s.marks[m] = pos("'" .. m) end
+end
+local m = f.mode()
+if m == 'v' or m == 'V' or m == '\22' then s.visual = m .. ' ' .. pos('v') .. ' ' .. pos('.') end
+s.recording, s.cmdline, s.err, s.seq = f.reg_recording(), f.getcmdtype() .. f.getcmdline(), vim.v.errmsg, f.undotree().seq_cur
+return s
+"""
+
+# --- the reset, all of it here ---
+# No command can clear the last change, insert, substitute, command line, macro and visual size. They are set to a known value instead, by
+# typing PRIME on a scratch text. All of it holds OLD, a character that no case types, so a case that reaches for something from before
+# its start shows it, and is asked again in a new Neovim.
+OLD = chr(0xE041)  # not U+E000: Neovim keeps the byte 80 in another spelling in "."
+PRIME = "qzq@z:s/%s/%s/<CR>vdi%s<Esc>" % (OLD, OLD, OLD)
+LEFT = {"reg .": "v " + OLD, "reg :": "v s/%s/%s/" % (OLD, OLD), "reg /": "v " + OLD, "reg z": "v i" + OLD + "\\x1b"}
+RESET = r"""
+local file, old = ...
+local f = vim.fn
+for r in ('0123456789-abcdefghijklmnopqrstuvwxyz"'):gmatch('.') do f.setreg(r, '', 'v') f.setreg(r, {}, 'v') end  -- an emptied register still remembers that it was linewise
+f.setreg('z', 'i' .. old .. '\27', 'v')
+f.setreg('/', old)
+vim.v.searchforward = 1
+f.setcharsearch({char = '', forward = 1, ['until'] = 1})
+f.histdel(':') f.histdel('/')
+vim.cmd('silent! only | silent! %bwipeout! | delmarks A-Z0-9')
+vim.cmd('silent edit ' .. file)
+vim.cmd('clearjumps') f.visualmode(1)
+"""
+# The jump mark on an indented first line depends on how Neovim was started.
+START = "call cursor(1, 1) | call setpos(\"''\", [0, 1, 1, 0])"
+# A count before v uses the size of the last visual area, which cannot be marked.
+NEEDS_NEW = re.compile(r"\d([vV]|<C-v>)")
+
+
+def tokens(keys): return re.findall(r"<[^<>]+>|.", keys, re.S)
+
+
+def esc(s):
+    """The protocol's way to write a text on one line."""
+    if s.isprintable() and "\\" not in s: return s
+    return "".join("\\\\" if c == "\\" else "\\n" if c == "\n" else "\\x%02x" % (ord(c) & 255) if ord(c) < 32 or ord(c) == 127 or 0xDC80 <= ord(c) <= 0xDCFF
+                   else c for c in s)
+
+
+def unesc(s):
+    return re.sub(r"\\(x..|.)", lambda m: "\n" if m[1] == "n" else "\\" if m[1] == "\\" else chr(int(m[1][1:], 16) + (0xDC00 if m[1][1:] > "7f" else 0)), s)
+
+
+class Nvim:
+    """One Neovim, kept for many cases. With fresh=True each text gets a new one."""
+    def __init__(self, fresh=False):
+        self.fresh, self.p = fresh, None
+        self.dir = os.path.realpath("%s/tmp/check/%d-%d" % (ROOT, os.getpid(), fresh))
+        os.makedirs(self.dir, exist_ok=True)
+
+    def start(self):
+        self.close()
+        d = self.dir
+        env = {"HOME": d, "TERM": "xterm-256color", "LANG": "en_US.UTF-8", "PATH": "/nonexistent", "SHELL": "/usr/bin/false", "XDG_RUNTIME_DIR": d}
+        for k in ("CONFIG", "DATA", "STATE", "CACHE"): env["XDG_%s_HOME" % k] = d + "/" + k.lower()
+        self.p = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", SANDBOX % d, NVIM, "--embed", "-u", "NONE", "-i", "NONE", "-n"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=d)
+        self.buf, self.n, self.replies, self.keys, self.used = b"", 0, {}, 0, False
+        # Starting is not part of a case, and a busy machine once took more than 5 seconds for it.
+        self.call("nvim_ui_attach", 80, 24, {"ext_linegrid": True}, limit=60)
+        self.call("nvim_command", "source " + HERE + "/options.vim", limit=60)
+        self.call("nvim_command", QUIET)
+        self.lua(WATCH, self.call("nvim_get_chan_info", 0)["id"])
+
+    def close(self):
+        if self.p: self.p.kill(); self.p.wait(); self.p.stdin.close(); self.p.stdout.close(); self.p = None
+
+    def pump(self, wait):
+        fd = self.p.stdout.fileno()
+        if not select.select([fd], [], [], max(0, wait))[0]: return
+        d = os.read(fd, 1 << 20)
+        if not d: raise EOFError("nvim is gone")
+        self.buf += d; i = 0
+        while i < len(self.buf):
+            try: m, i = unpack(self.buf, i)
+            except (IndexError, struct.error): break
+            if m[0] == 1: self.replies[m[1]] = m
+            elif m[1] == "key": self.keys += 1
+        self.buf = self.buf[i:]
+
+    def call(self, method, *args, limit=LIMIT):
+        self.n += 1; n = self.n; end = time.time() + limit
+        os.write(self.p.stdin.fileno(), pack([0, n, method, args]))
+        while n not in self.replies:
+            if time.time() > end: raise Timeout
+            self.pump(end - time.time())
+        m = self.replies.pop(n)
+        if m[2]: raise RuntimeError(m[2])
+        return m[3]
+
+    def lua(self, code, *a): return self.call("nvim_exec_lua", code, a)
+
+    # --- the three calls ---
+    def text(self, t):
+        """A new editor that holds t."""
+        if self.fresh or not self.p: self.start()
+        with open(self.dir + "/text", "wb") as f: f.write(t.encode("utf-8", "surrogateescape"))
+        with open(self.dir + "/scratch", "w") as f: f.write(OLD + "\n")
+        if not self.fresh:
+            if self.used:
+                for _ in range(3): self.key("<Esc>")
+                if self.lua("return vim.fn.reg_recording()"): self.key("q")
+            self.lua(RESET, "scratch", OLD)
+            for k in tokens(PRIME): self.key(k)
+            self.lua(RESET, "text", OLD)
+        else: self.lua("vim.cmd('silent edit text')")
+        self.call("nvim_command", START)
+        self.used = True
+
+    def key(self, k):
+        """Type one key and wait until Neovim has taken it and waits for the next. Nothing that Neovim must queue is asked in between,
+        since that counts as an event between two keys and changes some answers. nvim_input is answered at once, and an empty one changes
+        nothing. Neovim looks for more keys up to twice while it handles one, so one empty input is not enough."""
+        # A recording keeps a control key given by name in another spelling than a typed one.
+        if re.fullmatch(r"<C-[a-z\[\]^_]>", k): k = chr(ord(k[3].upper()) & 31)
+        if k == "<": k = "<lt>"
+        end = time.time() + LIMIT; self.keys = 0
+        if self.call("nvim_input", k) != len(k.encode()): raise RuntimeError("nvim did not take all of " + k)
+        while not self.keys:
+            if time.time() > end: raise Timeout
+            self.pump(0.02)
+        for _ in range(4): self.call("nvim_input", "")
+
+    def state(self):
+        m = self.call("nvim_get_mode")
+        s = {"mode": m["mode"].replace("\x16", "^V"), "pending": "1" if m["blocking"] else "0"}
+        if m["blocking"]: return s
+        r = self.lua(READ)
+        nul = lambda l: l.replace("\n", "\0")
+        s["text"] = "" if r["empty"] else esc("\n".join(map(nul, r["lines"])) + ("\n" if r["eol"] else ""))
+        s["cursor"], s["want"], s["_seq"] = r["cursor"], str(r["want"]), r["seq"]
+        for k, (kind, lines) in dict(r["regs"]).items():
+            t = "\n".join(map(nul, lines)) + ("\n" if kind == "V" and lines else "")
+            if t: s["reg " + k] = kind.replace("\x16", "^V") + " " + esc(t)
+        for k, v in dict(r["marks"]).items(): s["mark " + k] = v
+        if "visual" in r: s["visual"] = r["visual"].replace("\x16", "^V")
+        if r["recording"]: s["recording"] = r["recording"]
+        if r["cmdline"]: s["cmdline"] = esc(r["cmdline"])
+        if r["err"]: s["message"] = esc(r["err"])
+        if not self.fresh:
+            for k, v in LEFT.items():
+                if s.get(k) == v: del s[k]
+        return s
+
+
+CAP = 60  # steps of undo that are walked
+
+
+def run(ed, text, keys, walk=None):
+    """The states after the keys, after three Escapes, after each u and after each CTRL-R. For the reference walk is None and the walk ends
+    with the first step that does nothing. Others get the same number of keys."""
+    ed.text(text)
+    for k in tokens(keys): ed.key(k)
+    out, counts = [ed.state()], []
+    for _ in range(3): ed.key("<Esc>")
+    out.append(ed.state())
+    for i, k in enumerate(("u", "<C-r>")):
+        n = 0
+        while n < (walk[i] if walk else CAP):
+            ed.key(k); out.append(ed.state()); n += 1
+            if not walk and out[-1]["_seq"] == out[-2]["_seq"]: break
+        counts.append(n)
+    for s in out: s.pop("_seq", None)
+    return out, counts
+
+
+KEPT = NEW = None
+
+
+def ask(text, keys):
+    """Neovim's answer: {"states", "walk"}, or {"runaway": True}. It is the answer of a new Neovim, given by a kept one where that is the same."""
+    global KEPT, NEW
+    KEPT, NEW = KEPT or Nvim(), NEW or Nvim(fresh=True)
+    for ed in (KEPT, NEW):
+        if ed is KEPT and NEEDS_NEW.search(keys): continue
+        try: states, walk = run(ed, text, keys)
+        except Timeout:
+            try: ed.call("nvim_input", "<C-c>", limit=1)
+            except (Timeout, EOFError, OSError): pass
+            ed.close()
+            return {"runaway": True}
+        except (EOFError, OSError, RuntimeError) as e:
+            ed.close()
+            if ed is NEW: raise RuntimeError("Neovim gave up on %r %r: %s" % (text, keys, e))
+            continue
+        if ed is NEW: ed.close()
+        elif any(OLD in v for s in states for v in s.values()): continue
+        return {"states": states, "walk": walk}
+
+
+def close():
+    for ed in (KEPT, NEW):
+        if ed: ed.close()
+
+
+if __name__ == "__main__":
+    # Speaks PROTOCOL.md with Neovim behind it, so that the checks can be checked against the reference itself. An argument plants a fault.
+    fault = sys.argv[1] if len(sys.argv) > 1 else ""
+    ed, count = Nvim(), 0
+    for line in sys.stdin:
+        cmd, _, arg = line.rstrip("\n").partition(" ")
+        if cmd == "text": ed.text(unesc(arg)); count = 0
+        elif cmd == "key":
+            count += 1
+            if not (fault == "key" and count == 3): ed.key(arg)
+        elif cmd == "state":
+            s = ed.state(); s.pop("_seq", None)
+            for k in s:
+                if fault == "register" and k == 'reg "' and s[k][0] == "V": s[k] = "v" + s[k][1:]
+                if fault == "newline" and k == "text" and s[k].endswith("\\n"): s[k] = s[k][:-2]
+                if fault == "cursor" and k == "cursor": l, c = s[k].split(); s[k] = "%s %d" % (l, int(c) + 1)
+            print("".join("%s %s\n" % kv for kv in s.items()) + "end", flush=True)
+    ed.close()
