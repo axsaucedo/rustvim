@@ -296,6 +296,7 @@ def main():
     args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     args.add_argument('files', nargs='+')
     args.add_argument('--engine', default=ROOT + '/target/release/replay', help='path of the replay program')
+    args.add_argument('--brief', action='store_true', help='only the counts, so that a builder does not learn the checks')
     args.add_argument('--reference', action='store_true', help='ask Neovim instead of the engine')
     args = args.parse_args()
     if not args.reference and not os.access(args.engine, os.X_OK):
@@ -309,7 +310,7 @@ def main():
             for check in checks:
                 wrong = run(check, program)
                 count[check['intent']][bool(wrong)] += 1
-                if wrong:
+                if wrong and not args.brief:
                     print('FAIL %d %s [%s] %s' % (check['intent'], check['name'], check['source'], wrong), flush=True)
     finally:
         program.stop()

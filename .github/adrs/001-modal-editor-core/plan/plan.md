@@ -1,4 +1,6 @@
-# Proposed plan
+# Plan
+
+Status: approved 2026-12-24 by the orchestrator after a separate review. Phase 1 is done.
 
 Six phases. Each ends in something that works. At most two workers run at once: one builder, and one holdout writer who is a phase ahead.
 
