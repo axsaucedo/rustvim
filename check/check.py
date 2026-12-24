@@ -93,12 +93,14 @@ def record(_):
         with open(RECORDED + name + ".jsonl", "w") as f: f.write("\n".join(lines) + "\n")
         print("recorded/%s.jsonl: %d answers of Neovim" % (name, len(lines)))
     # The phase of each case from the help needs Neovim once as well, so it is a column of the file.
-    out = []
-    for l in open(HERE + "/help.tsv"):
-        if not l.startswith("#"):
-            f = l.rstrip("\n").split("\t"); f[0] = str(phase_of(unesc(f[2]), f[3], "")); l = "\t".join(f) + "\n"
-        out.append(l)
-    open(HERE + "/help.tsv", "w").write("".join(out))
+    lines = open(HERE + "/help.tsv").read().splitlines()
+    for i, l in enumerate(lines):
+        if l.startswith("#"): continue
+        f = l.split("\t"); f[0] = str(phase_of(unesc(f[2]), f[3], "")); lines[i] = "\t".join(f)
+        miss = unlike_help(ask(unesc(f[2]), f[3])["states"][0], f[4:])
+        if miss: sys.exit("Neovim breaks its help: %s: %s" % (l, miss))
+    open(HERE + "/help.tsv", "w").write("\n".join(lines) + "\n")
+    print("check/help.tsv: Neovim gives all %d answers of its help" % sum(not l.startswith("#") for l in lines))
 
 
 def recorded(name):
@@ -108,15 +110,17 @@ def recorded(name):
 
 
 # --- make test ---
+def unlike_help(state, want):
+    return "; ".join("%s is %s, the help says %s" % (k, state.get(k, "nothing"), v) for k, v in zip(want[::2], want[1::2]) if state.get(k, "nothing") != v)
+
+
 def from_help():
     """Cases whose answer was worked out from Neovim's help, and Neovim gives the same."""
     for l in open(HERE + "/help.tsv"):
         if l.startswith("#"): continue
         phase, tag, text, keys, *want = l.rstrip("\n").split("\t")
-        want = dict(zip(want[::2], want[1::2]))
-        got = ENG.ask(unesc(text), keys, [0, 0])[0]
-        miss = ["%s is %s, the help says %s" % (k, got.get(k, "nothing"), v) for k, v in want.items() if got.get(k, "nothing") != v]
-        yield int(phase), "help tag %s: text %s keys %s: %s" % (tag, text, keys, "; ".join(miss)) if miss else None
+        miss = unlike_help(ENG.ask(unesc(text), keys, [0, 0])[0], want)
+        yield int(phase), "help tag %s: text %s keys %s: %s" % (tag, text, keys, miss) if miss else None
 
 
 def our_rules():
