@@ -93,7 +93,8 @@ return s
 # typing PRIME on a scratch text. All of it holds OLD, a character that no case types, so a case that reaches for something from before
 # its start shows it, and is asked again in a new Neovim.
 OLD = chr(0xE041)  # not U+E000: Neovim keeps the byte 80 in another spelling in "."
-PRIME = "qzq@z:s/%s/%s/<CR>vdi%s<Esc>" % (OLD, OLD, OLD)
+# The first yl is for zy: Neovim keeps leaving out trailing blanks from deleted blocks until the next y.
+PRIME = "ylqzq@z:s/%s/%s/<CR>vdi%s<Esc>" % (OLD, OLD, OLD)
 LEFT = {"reg .": "v " + OLD, "reg :": "v s/%s/%s/" % (OLD, OLD), "reg /": "v " + OLD, "reg z": "v i" + OLD + "\\x1b"}
 RESET = r"""
 local file, old = ...
@@ -186,6 +187,7 @@ class Nvim:
         if not self.fresh:
             if self.used:
                 for _ in range(3): self.key("<Esc>")
+                if self.call("nvim_get_mode")["mode"] != "n": self.start()
                 if self.lua("return vim.fn.reg_recording()"): self.key("q")
             self.lua(RESET, "scratch", OLD)
             for k in tokens(PRIME): self.key(k)
@@ -212,6 +214,8 @@ class Nvim:
 
     def state(self):
         m = self.call("nvim_get_mode")
+        # Once in some thousand cases Neovim said this while it was still busy with the key.
+        if m["blocking"]: self.pump(0.02); m = self.call("nvim_get_mode")
         s = {"mode": m["mode"].replace("\x16", "^V"), "pending": "1" if m["blocking"] else "0"}
         if m["blocking"]: return s
         r = self.lua(READ)
@@ -243,10 +247,13 @@ def run(ed, text, keys, walk=None):
     out, counts = [ed.state()], []
     for _ in range(3): ed.key("<Esc>")
     out.append(ed.state())
+    # 3A<C-r>a<Esc> with nothing in register a never leaves insert mode in Neovim, so there is nothing to walk.
+    if not walk and out[-1]["mode"] != "n": walk = [0, 0]
     for i, k in enumerate(("u", "<C-r>")):
         n = 0
         while n < (walk[i] if walk else CAP):
             ed.key(k); out.append(ed.state()); n += 1
+            if not walk and "_seq" not in out[-1]: raise RuntimeError("it waits for a key after " + k)
             if not walk and out[-1]["_seq"] == out[-2]["_seq"]: break
         counts.append(n)
     for s in out: s.pop("_seq", None)

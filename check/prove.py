@@ -4,9 +4,15 @@ import check, gen, nvim
 from compare import Engine, compare, show
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 2000
-SEED = "%08x" % random.SystemRandom().getrandbits(32)
+SEED = sys.argv[2] if len(sys.argv) > 2 else "%08x" % random.SystemRandom().getrandbits(32)
 ROWS = gen.rows()
 BEHIND = [sys.executable, nvim.HERE + "/nvim.py"]
+
+
+def seeded(seed):
+    """A worker process starts from the file again and would draw its own seed."""
+    global SEED
+    SEED = seed
 
 
 def make(i):
@@ -42,7 +48,7 @@ def report(what, total, wrong, ok):
 if __name__ == "__main__":
     print("seed %s, %d cases over all %d rows" % (SEED, N, len(ROWS)), flush=True)
     start, good = time.time(), []
-    with multiprocessing.Pool(check.JOBS) as pool:
+    with multiprocessing.Pool(check.JOBS, seeded, [SEED]) as pool:
         mixed = random.sample(range(N), N)
         one, two = pool.map(answers, [range(N), mixed], 1)
         endless = sum("runaway" in a for a in one.values())

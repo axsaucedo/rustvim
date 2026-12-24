@@ -25,8 +25,8 @@ parity: build ## fresh cases against live Neovim: COUNT=800 FAMILY=motion,insert
 record: ## ask Neovim again for the recorded answers
 	@$(CHECK) record
 
-prove: ## check the checker: Neovim against itself, and planted faults: COUNT=2000
-	@python3 $(CURDIR)/check/prove.py $(if $(filter file,$(origin COUNT)),2000,$(COUNT))
+prove: ## check the checker: Neovim against itself, and planted faults: COUNT=2000 SEED=...
+	@python3 $(CURDIR)/check/prove.py $(if $(filter file,$(origin COUNT)),2000,$(COUNT)) $(SEED)
 
 holdout: build ## the checks written by a separate worker
 	@python3 $(CURDIR)/holdout/run.py $(wildcard $(CURDIR)/holdout/*.json)
