@@ -9,8 +9,9 @@ The owner wants every screen to follow the purple neon look of phactory. This pa
 | Purple, the leading colour | `168;112;255` |
 | Blue | `0;176;255` |
 | Hot pink | `255;94;135` |
-| Ground of what is selected | `50;34;77` |
-| Blocked, done, error | amber `251;183;41`, green `41;201;121`, red. Never used for decoration |
+| Ground of what is selected | `50;34;77`, and `55;13;77` in a ph pane with only neon or bright letters on it |
+| Very dark purple, the ground of the status line | `30;20;48`. In a ph pane `55;13;77` |
+| Blocked, done, error | amber `251;183;41`, green `41;201;121`, red `255;92;92`. Never used for decoration |
 | Bright, name and dim text | `230;230;230`, `176;176;186`, `150;150;150` |
 
 - **In a ph pane** (`PH_PANE` is set, only tested, never shown) the program draws what should glow in the two neon colours and nothing else near their hue. ph's shader turns the colours and adds the light. On a neon ground only plain neon or bright letters stand, since other grounds give a fringe.
