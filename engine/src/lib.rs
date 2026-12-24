@@ -73,7 +73,11 @@ impl Editor {
 
     /// The screen column from 0 that j and k aim for. On a tab it is the last column the tab covers.
     pub fn wanted_column(&self) -> usize {
-        if self.lines[0].starts_with('\t') { 7 } else { 0 }
+        if self.lines[0].starts_with('\t') {
+            7
+        } else {
+            0
+        }
     }
 
     /// The marks that are set, each with its line and byte offset. In a new editor they are where Neovim puts them when it opens a file.
