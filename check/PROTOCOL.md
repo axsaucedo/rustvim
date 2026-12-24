@@ -6,7 +6,7 @@ The engine's replay program (`engine/src/bin/replay.rs`, built to `target/releas
 
 | Line | Meaning |
 |---|---|
-| `text T` | A new editor that holds T, with nothing left from the case before. T ends in `\n` if the text has a final newline. |
+| `text T` | A new editor that holds T, with nothing left from the case before. T ends in `\n` if the text has a final newline. An empty T is a file of no bytes, and `\n` is one empty line. |
 | `key K` | Type one key. |
 | `state` | Print the state, then a line `end`. |
 
@@ -14,7 +14,7 @@ An unknown line is answered with `error REASON`. Output is flushed after every `
 
 T and every value in the state are UTF-8 with `\\` for a backslash, `\n` for a line end, and `\xHH` for any other byte under 32, for 127, and for a byte that is not UTF-8.
 
-K is one character, or a name in Neovim's notation: `<Esc>` `<CR>` `<BS>` `<Del>` `<Tab>` `<Space>` `<lt>` `<Up>` `<Down>` `<Left>` `<Right>` `<Home>` `<End>` `<Insert>` `<S-Left>` `<S-Right>` `<C-Left>` `<C-Right>` `<C-Home>` `<C-End>` and `<C-x>` for a control key, with a small letter.
+K is one character, or a name in Neovim's notation: `<Esc>` `<CR>` `<BS>` `<Del>` `<Tab>` `<Space>` `<lt>` `<Up>` `<Down>` `<Left>` `<Right>` `<Home>` `<End>` `<Insert>` `<S-Left>` `<S-Right>` `<C-Left>` `<C-Right>` `<C-Home>` `<C-End>` `<NL>`, and `<C-x>` for a control key, with a small letter, or `<C-@>` `<C-[>` `<C-]>` `<C-^>` `<C-_>`. A blank may be typed as itself or as `<Space>`. K is not escaped, so `key \` is one backslash.
 
 ## State
 
@@ -22,16 +22,16 @@ One `name value` a line, in any order.
 
 | Name | Value |
 |---|---|
-| `text` | the whole text |
+| `text` | the whole text, as `:w` would save it with `nofixendofline`. After `dd` on the only line it is empty, after `D` it is `\n` |
 | `mode` | as `nvim_get_mode` gives it: `n` `no` `v` `V` `^V` `i` `R` `c` `niI` and so on, with `^V` for CTRL-V |
-| `pending` | `1` when a command waits for more keys and Neovim would report blocking, else `0` |
+| `pending` | `1` when a command waits for more keys and Neovim would report blocking, else `0`. It is 1 after `3`, `"`, `f`, `r`, `g` and `d2`, and 0 after `d` and `"a`. While it is 1 only `mode` and `pending` are compared, since Neovim answers nothing else |
 | `cursor` | line from 1, byte column from 0 |
-| `want` | the wanted column as `getcurswant()` gives it, 2147483647 after `$` |
-| `reg X` | type, a blank, and the text, for each register that is set. Type is `v`, `V` or `^V` with the width of the block |
-| `mark X` | line from 1, byte column from 0, for each mark that is set |
+| `want` | the wanted column from 0, as `winsaveview().curswant` gives it, 2147483647 after `$` |
+| `reg X` | type, a blank, and the text, for each register whose text is not empty. An empty one counts as not set. A linewise text ends in `\n`, as `getreg()` gives it. Type is `v`, `V` or `^V` with the width of the block |
+| `mark X` | line from 1, byte column from 0, for each mark that is set, as `getpos()` gives it less one. The mark `]` after a linewise yank has column 2147483646 |
 | `visual` | mode, then line and column of the start and of the cursor, while visual mode is on |
 | `recording` | the register, while a macro records |
 | `cmdline` | `:`, `/` or `?` with what is typed after it, while a line is typed |
-| `message` | the last error, if the last command failed |
+| `message` | any text, if the last command failed with an error message. Its words are not compared |
 
 Undo is checked by typing `u` and CTRL-R and asking for the state each time.
