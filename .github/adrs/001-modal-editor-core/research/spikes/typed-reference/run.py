@@ -1,0 +1,118 @@
+"""Record the answers of one route, compare two recordings, measure what the cases really do.
+
+run.py record ROUTE SEED N [JOBS]   routes: rpc burst pty slowpty blindpty normal shared shuffled bare without
+run.py compare SEED A B [show]
+run.py shrink SEED A B CASE...
+run.py effect SEED                            needs the routes rpc and without
+"""
+import collections, json, os, random, sys, time
+from concurrent.futures import ProcessPoolExecutor
+import gen, ref
+
+
+def path(seed, route): return "%s/%s-%s.json" % (ref.TMP, seed, route)
+
+
+def without(c):
+    """The same case without its focus command."""
+    return "".join(k for j, (_, k) in enumerate(c["cmds"]) if j != c["at"])
+
+
+def work_one(route):
+    if route == "slowpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.4, 0.03)
+    if route == "blindpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.2, 0.02, False)
+    return getattr(ref, ("rpc" if route == "without" else route) + "_case")
+
+
+def work(job):
+    route, seed, ids = job
+    out, shared = {}, None
+    if route in ("shared", "bare", "shuffled"): shared = ref.Shared(route != "bare")
+    for i in ids:
+        c = gen.case(seed, i); t, k = c["text"], c["keys"]
+        if route == "without":
+            k = without(c)
+            out[i] = ref.rpc_case(t, k, True) if k else None
+        elif shared: out[i] = shared.case(t, k, True)
+        else: out[i] = work_one(route)(t, k, True)
+    if shared: shared.close()
+    return out
+
+
+def record(route, seed, ids, jobs=10):
+    ids = list(ids)
+    if route == "shuffled": random.Random(1).shuffle(ids)
+    # A shared process gets a long unbroken run of cases, since leaks are what it is there to show.
+    size = -(-len(ids) // jobs) if route in ("shared", "bare", "shuffled") else 20
+    out, start = {}, time.time()
+    with ProcessPoolExecutor(jobs) as pool:
+        for part in pool.map(work, [(route, seed, ids[a:a + size]) for a in range(0, len(ids), size)]): out.update(part)
+    took = time.time() - start
+    print("%-8s %d cases in %.0f s, %.0f a second with %d jobs; pending %d, timeout %d, gone %d" % (
+        route, len(ids), took, len(ids) / took, jobs, *(sum(bool(v and v.get(k)) for v in out.values()) for k in ("pending", "timeout", "gone"))))
+    return {str(k): v for k, v in out.items()}
+
+
+def load(seed, route): return json.load(open(path(seed, route)))
+
+
+def compare(seed, a, b, show=0):
+    A, B = load(seed, a), load(seed, b)
+    ids = [i for i in A if i in B]
+    # JSON turns an empty map into a list, so the comparison goes through ref.diff.
+    bad = {i: d for i in ids if (d := ref.diff(A[i], B[i]))}
+    core = {i: [x for x in d if not x.startswith("extra:")] for i, d in bad.items()}
+    core = {i: d for i, d in core.items() if d}
+    print("%s against %s: %d cases, %d differ in the compared state, %d only in the extra state" % (a, b, len(ids), len(core), len(bad) - len(core)))
+    print("  parts:", collections.Counter(x for d in bad.values() for x in d).most_common(20))
+    fam = collections.Counter(gen.case(seed, int(i))["focus"] for i in core)
+    print("  focus family:", dict(fam))
+    for i in list(core)[:show]: print("  ", i, core[i], repr(gen.case(seed, int(i))["keys"]))
+    return core
+
+
+def shrink(seed, i, a, b):
+    """Drop keys, then lines, while the two routes still differ in the compared state."""
+    f = {r: work_one(r) for r in (a, b)}
+    c = gen.case(seed, i); keys, text = ref.tokens(c["keys"]), c["text"]
+    def bad(k, t):
+        d = ref.diff(f[a](t, "".join(k), True), f[b](t, "".join(k), True)) if k and t else []
+        return [x for x in d if not x.startswith("extra:")]
+    if not bad(keys, text): return print(i, "does not differ again")
+    for part in ("keys", "text"):
+        size = max(1, len(keys if part == "keys" else text) // 2)
+        while size:
+            j = 0
+            while j < len(keys if part == "keys" else text):
+                k = keys[:j] + keys[j + size:] if part == "keys" else keys
+                t = text[:j] + text[j + size:] if part == "text" else text
+                if bad(k, t): keys, text = k, t
+                else: j += size
+            size //= 2
+    print(i, repr("".join(keys)), text, bad(keys, text))
+
+
+def effect(seed):
+    A, B = load(seed, "rpc"), load(seed, "without")
+    all_, did, text = collections.Counter(), collections.Counter(), collections.Counter()
+    for i in A:
+        c = gen.case(seed, int(i))
+        if c["keys"] != "".join(k for _, k in c["cmds"]) or "timeout" in A[i]: continue
+        all_[c["focus"]] += 1
+        b = B[i] or {}
+        did[c["focus"]] += bool([d for d in ref.diff(A[i], b) if not d.startswith("extra:")])
+        text[c["focus"]] += A[i].get("text") != b.get("text", c["text"])
+    print("family: cases not cut short, cases where the command changes the compared state, cases where it changes the final text")
+    for f in gen.NAMES: print("  %-11s %5d %5d %5d" % (f, all_[f], did[f], text[f]))
+
+
+if __name__ == "__main__":
+    os.makedirs(ref.TMP, exist_ok=True)
+    cmd, *a = sys.argv[1:]
+    if cmd == "record":
+        out = record(a[0], a[1], range(int(a[2])), int(a[3]) if len(a) > 3 else 10)
+        json.dump(out, open(path(a[1], a[0]), "w"))
+    elif cmd == "shrink":
+        for i in a[3:]: shrink(a[0], int(i), a[1], a[2])
+    elif cmd == "compare": compare(a[0], a[1], a[2], int(a[3]) if len(a) > 3 else 0)
+    else: effect(a[0])
