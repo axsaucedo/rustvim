@@ -1,0 +1,742 @@
+//! Commands of normal mode: reading them from keys, running them, and running the last one again.
+
+use crate::motion::Shape;
+use crate::operator::Span;
+use crate::register::{Paste, is_register};
+use crate::text::{MAX, Pos, at_column, before, char_at, is_blank, len_at};
+use crate::undo::Area;
+use crate::{Editor, Key};
+
+/// A whole command. dw, "a3dd, gg and fx all fit in here.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Command {
+    pub register: Option<char>,
+    /// 0 if none was given. 2d3w has 6.
+    pub count: usize,
+    /// d c y < >, and ~ u U for the three that change case
+    pub operator: Option<char>,
+    /// v, V or CTRL-V between an operator and its motion
+    pub force: Option<char>,
+    /// g z [ or ]
+    pub prefix: Option<char>,
+    pub key: Key,
+    /// The character behind f, t, r and the like
+    pub arg: Option<char>,
+    /// The character was typed with CTRL-V.
+    pub literal: bool,
+}
+
+impl Command {
+    pub fn of(key: Key) -> Command {
+        Command {
+            register: None,
+            count: 0,
+            operator: None,
+            force: None,
+            prefix: None,
+            key,
+            arg: None,
+            literal: false,
+        }
+    }
+}
+
+/// Takes the place of a motion in dd, yy and the like, and in an operator on a selection.
+const WHOLE_LINES: Key = Key::Insert;
+
+/// What . does again: a command and the keys that were typed into the text after it.
+#[derive(Clone, Debug)]
+pub(crate) struct Repeat {
+    pub command: Command,
+    pub keys: Vec<Key>,
+}
+
+/// The last f, F, t or T.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Find {
+    pub to: char,
+    pub forward: bool,
+    /// t and T stop one character before.
+    pub short: bool,
+}
+
+/// What an unfinished command looks like from outside.
+pub(crate) struct Waiting {
+    /// The operator, or what forces its motion to be by character, line or block.
+    pub operator: Option<char>,
+    /// Whether it is in the middle of a key sequence.
+    pub blocks: bool,
+}
+
+enum Parsed {
+    Waiting(Waiting),
+    Wrong,
+    Command(Command),
+}
+
+/// The character a key stands for in a text.
+pub(crate) fn char_of(key: Key) -> Option<char> {
+    Some(match key {
+        Key::Char(c) => c,
+        Key::Ctrl(c) => (c as u8 & 31) as char,
+        Key::Esc => '\x1b',
+        Key::Enter => '\r',
+        Key::Tab => '\t',
+        Key::NewLine => '\n',
+        _ => return None,
+    })
+}
+
+/// Reads the character that CTRL-V stands for from the keys behind it: up to three digits, x with two, o with three, u with four or U with
+/// eight, or any other key as it is. The number is how many keys it took. None if more have to come.
+pub(crate) fn literal(keys: &[Key]) -> Option<(Result<char, Key>, usize)> {
+    let first = *keys.first()?;
+    let (base, most, skip) = match first {
+        Key::Char('x' | 'X') => (16, 2, 1),
+        Key::Char('o' | 'O') => (8, 3, 1),
+        Key::Char('u') => (16, 4, 1),
+        Key::Char('U') => (16, 8, 1),
+        _ => (10, 3, 0),
+    };
+    let digit = |k: &Key| {
+        if let Key::Char(c) = k {
+            c.to_digit(base)
+        } else {
+            None
+        }
+    };
+    let digits: Vec<u32> = keys[skip..].iter().map_while(digit).take(most).collect();
+    let used = skip + digits.len();
+    if digits.len() < most && used == keys.len() {
+        return None;
+    }
+    if digits.is_empty() {
+        return Some((char_of(keys[skip]).ok_or(keys[skip]), skip + 1));
+    }
+    let value = digits
+        .iter()
+        .fold(0u32, |all, d| all.saturating_mul(base) + d);
+    let value = if matches!(first, Key::Char('u' | 'U')) {
+        value
+    } else {
+        value.min(255)
+    };
+    // The text keeps a NUL, which other editors store as a line end.
+    Some((Ok(char::from_u32(value).unwrap_or('\u{fffd}')), used))
+}
+
+fn parse(keys: &[Key], selecting: bool) -> Parsed {
+    let mut c = Command::of(Key::Esc);
+    let mut at = 0;
+    loop {
+        let wait = |c: &Command, blocks| {
+            Parsed::Waiting(Waiting {
+                operator: c.force.or(c.operator),
+                blocks,
+            })
+        };
+        let mut count = 0usize;
+        let mut started = false;
+        let key = loop {
+            let Some(key) = keys.get(at) else {
+                return wait(&c, started);
+            };
+            at += 1;
+            count = match key {
+                Key::Char(d @ '0'..='9') if *d != '0' || count > 0 => {
+                    (count * 10 + *d as usize - '0' as usize).min(99_999_999)
+                }
+                Key::Delete if count > 0 => count / 10,
+                _ => break *key,
+            };
+            started = true;
+        };
+        if count > 0 {
+            c.count = (c.count.max(1) * count).min(99_999_999);
+        }
+        let Key::Char(k) = key else {
+            if key == Key::Ctrl('v') && c.operator.is_some() {
+                c.force = Some('\x16');
+                continue;
+            }
+            let short = if key == Key::Delete { Some('x') } else { None };
+            c.key = key;
+            return match short {
+                Some(k) if !selecting => shorthand(c, k),
+                Some(_) => Parsed::Command(Command {
+                    operator: Some('d'),
+                    key: WHOLE_LINES,
+                    ..c
+                }),
+                None => Parsed::Command(c),
+            };
+        };
+        c.key = key;
+        if k == '"' {
+            let Some(name) = keys.get(at) else {
+                return wait(&c, true);
+            };
+            at += 1;
+            match name {
+                Key::Char(name) if c.operator.is_none() && is_register(*name) => {
+                    c.register = Some(*name)
+                }
+                _ => return Parsed::Wrong,
+            }
+            continue;
+        }
+        let k = if "gz[]".contains(k) {
+            let Some(next) = keys.get(at) else {
+                return wait(&c, true);
+            };
+            at += 1;
+            let Key::Char(next) = *next else {
+                return Parsed::Wrong;
+            };
+            (c.prefix, c.key) = (Some(k), Key::Char(next));
+            next
+        } else {
+            k
+        };
+        let operator = match (c.prefix, k) {
+            (None, 'd' | 'c' | 'y' | '<' | '>') => Some(k),
+            (None, 'x') if selecting => Some('d'),
+            (None, 's') if selecting => Some('c'),
+            (None, '~' | 'u' | 'U') if selecting || c.operator == Some(k) => Some(k),
+            (Some('g'), '~' | 'u' | 'U') => Some(k),
+            (Some('z'), 'y') => Some('z'),
+            _ => None,
+        };
+        if let Some(operator) = operator {
+            let same = |o: char| if o == 'z' { 'y' } else { o };
+            if selecting || c.operator.map(same) == Some(same(operator)) {
+                (c.operator, c.prefix, c.key) = (Some(operator), None, WHOLE_LINES);
+                return Parsed::Command(c);
+            } else if c.operator.is_some() {
+                return Parsed::Wrong;
+            }
+            (c.operator, c.prefix) = (Some(operator), None);
+            continue;
+        }
+        if c.operator.is_some() && c.prefix.is_none() && matches!(k, 'v' | 'V') {
+            c.force = Some(k);
+            continue;
+        }
+        if c.prefix.is_none() && matches!(k, 'f' | 'F' | 't' | 'T' | 'r') {
+            let Some(arg) = keys.get(at) else {
+                return wait(&c, true);
+            };
+            if k == 'r' && matches!(arg, Key::Ctrl('v' | 'q')) {
+                let Some((value, _)) = literal(&keys[at + 1..]) else {
+                    return wait(&c, true);
+                };
+                c.literal = true;
+                c.arg = value.ok();
+            } else {
+                c.arg = char_of(*arg).filter(|_| *arg != Key::Esc);
+            }
+            return if c.arg.is_some() {
+                Parsed::Command(c)
+            } else {
+                Parsed::Wrong
+            };
+        }
+        return if c.prefix.is_none() && !selecting {
+            shorthand(c, k)
+        } else {
+            Parsed::Command(c)
+        };
+    }
+}
+
+/// The keys that stand for an operator with a motion.
+fn shorthand(mut c: Command, k: char) -> Parsed {
+    let (operator, key) = match k {
+        'x' => ('d', Key::Char('l')),
+        'X' => ('d', Key::Char('h')),
+        'D' => ('d', Key::Char('$')),
+        'C' => ('c', Key::Char('$')),
+        's' => ('c', Key::Char('l')),
+        'S' => ('c', WHOLE_LINES),
+        'Y' => ('y', Key::Char('$')),
+        _ => return Parsed::Command(c),
+    };
+    if c.operator.is_some() {
+        return Parsed::Wrong;
+    }
+    (c.operator, c.key) = (Some(operator), key);
+    Parsed::Command(c)
+}
+
+impl Editor {
+    /// The command that is not finished, if there is one.
+    pub(crate) fn unfinished(&self) -> Option<Waiting> {
+        match parse(&self.typed, self.visual.is_some()) {
+            Parsed::Waiting(w) if !self.typed.is_empty() => Some(w),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn command_key(&mut self) {
+        let command = match parse(&self.typed, self.visual.is_some()) {
+            Parsed::Waiting(_) => return,
+            Parsed::Wrong => None,
+            Parsed::Command(c) => Some(c),
+        };
+        self.typed.clear();
+        self.settle_wanted_column();
+        match command {
+            Some(c) => self.run(c, false),
+            None => self.fail(),
+        }
+        // One command after CTRL-O is over once the keys it put in are done.
+        self.returns = self.back.is_some();
+    }
+
+    /// Runs a command. While repeating it does not change what ; does.
+    fn run(&mut self, c: Command, repeating: bool) {
+        if let Some((mode, start)) = self.visual {
+            return self.run_visual(c, mode, start);
+        }
+        if c.operator.is_some() {
+            return self.operate(c, repeating);
+        }
+        let n = c.count.max(1);
+        match (c.prefix, c.key) {
+            (None, Key::Esc | Key::Ctrl('c')) => {}
+            (None, Key::Char('i' | 'I' | 'a' | 'A' | 'R') | Key::Insert)
+            | (Some('g'), Key::Char('i' | 'I')) => self.start_insert(c),
+            (None, Key::Char('o' | 'O')) => self.open_line_command(c),
+            (None, Key::Char('r')) => self.replace(c),
+            (None, Key::Char('~')) => self.toggle_case(c),
+            (None | Some('g'), Key::Char('J')) => self.join_command(c),
+            (None | Some('g' | 'z'), Key::Char('p' | 'P'))
+            | (Some('[' | ']'), Key::Char('p' | 'P')) => {
+                self.remember(c);
+                self.paste(c.register, n, paste_of(c));
+            }
+            (None, Key::Char('u')) => {
+                self.want_cursor = true;
+                self.undo(n);
+            }
+            (None, Key::Ctrl('r')) => {
+                self.want_cursor = true;
+                self.redo(n);
+            }
+            (None, Key::Char('U')) => {
+                self.undo_line();
+                self.want_cursor = true;
+            }
+            (None, Key::Char('.')) => self.repeat_last(c.count),
+            (None, Key::Char(mode @ ('v' | 'V'))) => self.visual = Some((mode, self.cursor)),
+            (None, Key::Ctrl('v')) => self.visual = Some(('\x16', self.cursor)),
+            _ => {
+                if self.motion(&c, repeating).is_none() {
+                    self.fail();
+                }
+            }
+        }
+    }
+
+    pub(crate) fn remember(&mut self, command: Command) {
+        self.repeat = Some(Repeat {
+            command,
+            keys: Vec::new(),
+        });
+    }
+
+    fn repeat_last(&mut self, count: usize) {
+        let Some(mut last) = self.repeat.clone() else {
+            return self.fail();
+        };
+        if count > 0 {
+            last.command.count = count;
+        }
+        // "1p..." goes through the numbered registers.
+        if let Some(c @ '1'..='8') = last.command.register {
+            last.command.register = Some((c as u8 + 1) as char);
+        }
+        // r pushes the keys it needs itself.
+        if last.command.key != Key::Char('r') {
+            for key in last.keys.iter().rev() {
+                self.pushed.push_front(*key);
+            }
+        }
+        self.run(last.command, true);
+    }
+
+    // --- operators ---
+
+    fn operate(&mut self, c: Command, repeating: bool) {
+        let Some(mut operator) = c.operator else {
+            return;
+        };
+        let trims = operator == 'z';
+        if trims {
+            operator = 'y';
+        }
+        let old_want = self.want;
+        let from = self.cursor;
+        let moved = if c.key == WHOLE_LINES {
+            self.lines_down(&c)
+        } else {
+            self.motion(&c, repeating)
+        };
+        let Some(mut moved) = moved else {
+            return self.fail();
+        };
+        match c.force {
+            Some('v') => {
+                moved.inclusive = moved.shape != Shape::Lines && !moved.inclusive;
+                moved.shape = Shape::Chars;
+            }
+            Some('V') => moved.shape = Shape::Lines,
+            Some(_) => moved.shape = Shape::Block,
+            None => {}
+        }
+        if operator != 'y' {
+            self.remember(c);
+        }
+        let (start, end) = (from.min(self.cursor), from.max(self.cursor));
+        if c.force == Some('\x16') {
+            self.marks.visual = Some(Area {
+                mode: '\x16',
+                start: from,
+                end: self.cursor,
+            });
+        }
+        self.cursor = start;
+        let mut span = Span {
+            start,
+            end,
+            shape: moved.shape,
+            inclusive: moved.inclusive,
+            big: moved.big,
+            ..Span::default()
+        };
+        span.forced = c.force.is_some();
+        span.trims = trims;
+        let last = self.line(end.line);
+        span.empty = span.shape != Shape::Lines
+            && start == end
+            && (!span.inclusive || (operator == 'y' && end.col >= last.len()));
+        if span.shape == Shape::Block {
+            self.square(&mut span);
+        } else {
+            // The mark at the end stands on the last byte of the last character.
+            if span.inclusive && len_at(last, end.col) > 1 {
+                span.end.col += len_at(last, end.col) - 1;
+            }
+            // d} from inside a line leaves the line end, and from its start it takes whole lines.
+            if span.shape == Shape::Chars
+                && !span.inclusive
+                && !moved.fixed_end
+                && end.col == 0
+                && end.line > start.line
+            {
+                span.adjusted = true;
+                span.end.line -= 1;
+                if self.in_indent() {
+                    span.shape = Shape::Lines;
+                } else {
+                    span.end.col = self.line(span.end.line).len();
+                    if span.end.col > 0 {
+                        span.end.col -= 1;
+                        span.inclusive = true;
+                    }
+                }
+            }
+        }
+        self.apply(operator, c.register, span, 1);
+        if span.shape == Shape::Lines && !span.adjusted && matches!(operator, 'd' | '<' | '>') {
+            self.go_to_column(old_want);
+        }
+        self.want_cursor = true;
+    }
+
+    /// Whether only blanks are in front of the cursor.
+    pub(crate) fn in_indent(&self) -> bool {
+        self.line(self.cursor.line)[..self.cursor.col]
+            .chars()
+            .all(is_blank)
+    }
+
+    /// The corners and the screen columns of a block between two places.
+    fn square(&mut self, span: &mut Span) {
+        let (first, last) = (self.block_edges(span.start), self.block_edges(span.end));
+        span.left = first.0.min(last.0);
+        span.right = first.1.max(last.1);
+        span.to_line_end = self.want == MAX;
+        if span.to_line_end {
+            let ends = (span.start.line..=span.end.line)
+                .map(|l| crate::text::columns(self.line(l), MAX).1);
+            span.right = ends.max().unwrap_or(0);
+        }
+        span.end.col = at_column(self.line(span.end.line), span.right, true);
+        span.start.col = at_column(self.line(span.start.line), span.left, true);
+        self.cursor = span.start;
+    }
+
+    /// The first and the last screen column of the character at a place.
+    fn block_edges(&self, p: Pos) -> (usize, usize) {
+        let (first, after) = crate::text::columns(self.line(p.line), p.col);
+        (first, if after > first { after - 1 } else { first })
+    }
+
+    // --- visual mode, so far only what copying a selection needs ---
+
+    fn run_visual(&mut self, c: Command, mode: char, start: Pos) {
+        if let Some(operator) = c.operator {
+            let mut span = Span {
+                start: start.min(self.cursor),
+                end: start.max(self.cursor),
+                inclusive: true,
+                visual: true,
+                ..Span::default()
+            };
+            self.leave_visual();
+            self.cursor = span.start;
+            match mode {
+                'v' => {
+                    let line = self.line(span.end.line);
+                    if span.end.col >= line.len() {
+                        span.inclusive = false;
+                        if span.end.line < self.last() {
+                            span.end = Pos {
+                                line: span.end.line + 1,
+                                col: 0,
+                            };
+                        }
+                    } else {
+                        span.end.col += len_at(line, span.end.col) - 1;
+                    }
+                    span.empty = span.start == span.end && !span.inclusive;
+                }
+                'V' => {
+                    span.shape = Shape::Lines;
+                    span.start.col = 0;
+                    span.end.col = self.line(span.end.line).len();
+                }
+                _ => {
+                    span.shape = Shape::Block;
+                    self.square(&mut span);
+                }
+            }
+            span.trims = operator == 'z';
+            self.apply(
+                if operator == 'z' { 'y' } else { operator },
+                c.register,
+                span,
+                c.count.max(1),
+            );
+            self.want_cursor = true;
+            return;
+        }
+        match (c.prefix, c.key) {
+            (None, Key::Esc | Key::Ctrl('c')) => {
+                self.leave_visual();
+                self.check_cursor();
+            }
+            (None, Key::Char('o')) => {
+                self.visual = Some((mode, self.cursor));
+                self.cursor = start;
+                self.want_cursor = true;
+            }
+            (None, Key::Char('v' | 'V') | Key::Ctrl('v')) => {
+                let new = char_of(c.key).unwrap_or('v');
+                if new == mode {
+                    self.leave_visual();
+                    self.check_cursor();
+                } else {
+                    self.visual = Some((new, start));
+                }
+            }
+            _ => {
+                if self.motion(&c, false).is_none() {
+                    self.fail();
+                }
+            }
+        }
+    }
+
+    fn leave_visual(&mut self) {
+        if let Some((mode, start)) = self.visual.take() {
+            self.marks.visual = Some(Area {
+                mode,
+                start,
+                end: self.cursor,
+            });
+        }
+    }
+
+    // --- commands that need no motion ---
+
+    fn toggle_case(&mut self, c: Command) {
+        let start = self.cursor;
+        if self.line(start.line).is_empty() {
+            return self.fail();
+        }
+        self.remember(c);
+        self.save_cursor_line();
+        let mut changed = false;
+        for _ in 0..c.count.max(1) {
+            let line = self.line(start.line);
+            let col = self.cursor.col;
+            let first = char_at(line, col).len_utf8();
+            let rest = len_at(line, col) - first;
+            let before = line.len();
+            changed |= self.change_case(start.line, col, col + first, '~');
+            let grown = self.line(start.line).len() + first - before;
+            self.cursor.col += grown + rest;
+            if self.at_line_end() {
+                break;
+            }
+        }
+        self.check_cursor();
+        self.want_cursor = true;
+        if changed {
+            self.changed(start.line, start.col);
+            self.marks.start = start;
+            self.marks.end = Pos {
+                col: self.cursor.col.saturating_sub(1),
+                ..self.cursor
+            };
+        }
+    }
+
+    fn replace(&mut self, c: Command) {
+        let Some(new) = c.arg else { return self.fail() };
+        let n = c.count.max(1);
+        let line = self.line(self.cursor.line);
+        if line[self.cursor.col..].chars().count() < n {
+            return self.fail();
+        }
+        // A tab may depend on the options, so it goes through replace mode.
+        if new == '\t' && !c.literal {
+            self.pushed.push_front(Key::Esc);
+            self.pushed.push_front(Key::Tab);
+            return self.start_insert(Command {
+                key: Key::Char('R'),
+                arg: None,
+                ..c
+            });
+        }
+        self.save_cursor_line();
+        if matches!(new, '\r' | '\n') && !c.literal {
+            let at = self.cursor;
+            let mut bytes = 0;
+            for _ in 0..n {
+                bytes += len_at(self.line(at.line), at.col + bytes);
+            }
+            self.splice(at, bytes, "");
+            self.pushed.push_front(Key::Esc);
+            self.pushed.push_front(Key::Enter);
+            return self.start_insert(c);
+        }
+        self.remember(c);
+        self.marks.start = self.cursor;
+        let new_text = new.to_string();
+        for _ in 0..n {
+            // CTRL-E and CTRL-Y take the character below and above.
+            let text = match new {
+                '\x05' | '\x19' if !c.literal => match self.char_beside(new == '\x05') {
+                    Some(c) => c.to_string(),
+                    None => {
+                        self.cursor.col += 1;
+                        continue;
+                    }
+                },
+                _ => new_text.clone(),
+            };
+            let bytes = len_at(self.line(self.cursor.line), self.cursor.col);
+            self.splice(self.cursor, bytes, &text);
+            self.cursor.col += text.len();
+        }
+        self.cursor.col = before(self.line(self.cursor.line), self.cursor.col);
+        self.marks.end = self.cursor;
+        self.want_cursor = true;
+        self.registers.set_inserted(&[Key::Char(new)]);
+    }
+
+    fn join_command(&mut self, c: Command) {
+        let mut n = c.count.max(2);
+        let there = self.last() - self.cursor.line + 1;
+        if n > there {
+            if n == 2 {
+                return self.fail();
+            }
+            n = there;
+        }
+        self.remember(Command { count: n, ..c });
+        self.join(n, c.prefix.is_none(), true, true);
+    }
+
+    // --- starting to type ---
+
+    fn start_insert(&mut self, c: Command) {
+        match (c.prefix, c.key) {
+            (Some('g'), Key::Char('I')) => {
+                self.cursor.col = 0;
+            }
+            (Some(_), _) => {
+                if self.marks.insert.line != 0 {
+                    self.cursor = self.marks.insert;
+                    self.cursor.line = self.cursor.line.min(self.last());
+                    self.cursor.col = self.cursor.col.min(self.line(self.cursor.line).len());
+                }
+                return self.enter_insert(Command {
+                    prefix: None,
+                    key: Key::Char('i'),
+                    ..c
+                });
+            }
+            (_, Key::Char('A')) => {
+                self.cursor.col = self.line(self.cursor.line).len();
+            }
+            (_, Key::Char('I')) => {
+                self.go_to_text(true);
+                self.want_cursor = false;
+            }
+            (_, Key::Char('a')) => {
+                self.cursor.col += len_at(self.line(self.cursor.line), self.cursor.col);
+            }
+            (_, Key::Insert) => {
+                return self.enter_insert(Command {
+                    key: Key::Char('i'),
+                    ..c
+                });
+            }
+            _ => {}
+        }
+        self.enter_insert(c);
+    }
+
+    fn open_line_command(&mut self, c: Command) {
+        let below = c.key == Key::Char('o');
+        let line = self.cursor.line;
+        self.save(line - usize::from(!below), line + usize::from(below));
+        self.open_line(below, None);
+        self.enter_insert(c);
+    }
+
+    /// Goes back to typing after the one command that CTRL-O allows.
+    pub(crate) fn resume_insert(&mut self) {
+        if let Some(back) = self.back.take() {
+            self.continue_insert(back);
+        }
+    }
+}
+
+fn paste_of(c: Command) -> Paste {
+    let upper = c.key == Key::Char('P');
+    Paste {
+        before: if matches!(c.prefix, Some('[' | ']')) {
+            c.prefix == Some('[') || upper
+        } else {
+            upper
+        },
+        cursor_after: c.prefix == Some('g'),
+        fix_indent: matches!(c.prefix, Some('[' | ']')),
+        no_padding: c.prefix == Some('z'),
+    }
+}

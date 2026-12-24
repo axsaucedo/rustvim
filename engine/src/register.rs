@@ -1,0 +1,410 @@
+//! Registers, and pasting from them.
+
+use crate::command::char_of;
+use crate::insert::special_name;
+use crate::text::{Pos, before, char_at, columns, len_at, width};
+use crate::{Editor, Key};
+use std::collections::BTreeMap;
+
+/// How the text of a register is put back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RegisterKind {
+    #[default]
+    Chars,
+    Lines,
+    /// A block with its width in screen columns
+    Block(usize),
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Register {
+    pub kind: RegisterKind,
+    pub lines: Vec<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct Registers {
+    named: BTreeMap<char, Register>,
+    /// The register that "" means: the last one that was written.
+    last: Option<char>,
+    /// The keys typed in the last insert, for ". and CTRL-A.
+    pub inserted: Option<Vec<Key>>,
+}
+
+/// A register that can be named behind a double quote.
+pub(crate) fn is_register(name: char) -> bool {
+    name.is_ascii_alphanumeric() || "\"-_.:/".contains(name)
+}
+
+impl Registers {
+    /// The register that a delete or a yank writes to.
+    fn write(&mut self, name: char, text: Register) {
+        let small = name.to_ascii_lowercase();
+        self.last = Some(small);
+        let old = self
+            .named
+            .get_mut(&small)
+            .filter(|_| name.is_ascii_uppercase());
+        let Some(old) = old else {
+            self.named.insert(small, text);
+            return;
+        };
+        let mut lines = text.lines.into_iter();
+        if text.kind == RegisterKind::Lines {
+            old.kind = RegisterKind::Lines;
+        }
+        if old.kind == RegisterKind::Chars
+            && let Some(last) = old.lines.last_mut()
+        {
+            last.push_str(&lines.next().unwrap_or_default());
+        }
+        old.lines.extend(lines);
+    }
+
+    pub fn yank(&mut self, name: Option<char>, text: Register) {
+        self.write(
+            name.filter(|n| n.is_ascii_alphanumeric() || *n == '-')
+                .unwrap_or('0'),
+            text,
+        );
+    }
+
+    /// big text goes to "1 and moves the others on, small text without a register to "-.
+    pub fn delete(&mut self, name: Option<char>, text: Register, big: bool) {
+        let small = text.lines.len() == 1 && text.kind != RegisterKind::Lines;
+        if name.is_some() {
+            self.yank(name, text.clone());
+        }
+        if big {
+            for n in ('1'..='8').rev() {
+                if let Some(r) = self.named.remove(&n) {
+                    self.named.insert((n as u8 + 1) as char, r);
+                } else {
+                    self.named.remove(&((n as u8 + 1) as char));
+                }
+            }
+            self.named.insert('1', text.clone());
+            if !name.is_some_and(|n| n.is_ascii_uppercase()) {
+                self.last = Some('1');
+            }
+        }
+        if name.is_none() && small {
+            self.write('-', text);
+        }
+    }
+
+    pub fn get(&self, name: Option<char>) -> Option<&Register> {
+        let name = name.filter(|n| *n != '"').or(self.last).unwrap_or('0');
+        self.named.get(&name.to_ascii_lowercase())
+    }
+
+    pub fn set_inserted(&mut self, keys: &[Key]) {
+        self.inserted = Some(keys.to_vec());
+    }
+
+    pub fn all(&self) -> Vec<(char, RegisterKind, Vec<String>)> {
+        let one = |name: char, r: &Register| (name, r.kind, r.lines.clone());
+        let mut all: Vec<_> = self.named.iter().map(|(name, r)| one(*name, r)).collect();
+        all.extend(self.get(None).map(|r| one('"', r)));
+        if let Some(keys) = &self.inserted {
+            let keys = keys.strip_suffix(&[Key::Esc]).unwrap_or(keys);
+            let text = keys.iter().map(|k| match (k, char_of(*k)) {
+                (Key::NewLine, _) => "\0".to_string(),
+                (_, Some(c)) => c.to_string(),
+                _ => special_name(*k).to_string(),
+            });
+            all.push(('.', RegisterKind::Chars, vec![text.collect()]));
+        }
+        all
+    }
+}
+
+/// How a register is put into the text.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Paste {
+    pub before: bool,
+    /// The cursor goes behind the new text.
+    pub cursor_after: bool,
+    /// The lines get the indent of the cursor line.
+    pub fix_indent: bool,
+    /// The lines of a block are not filled up with blanks.
+    pub no_padding: bool,
+}
+
+impl Editor {
+    pub(crate) fn paste(&mut self, name: Option<char>, count: usize, how: Paste) {
+        (self.marks.start, self.marks.end) = (self.cursor, self.cursor);
+        if name == Some('.') {
+            return self.paste_inserted(count, how);
+        }
+        self.save(self.cursor.line, self.cursor.line + 1);
+        // The black hole gives a text without characters, which is not the same as nothing.
+        let nothing = Register {
+            kind: RegisterKind::Chars,
+            lines: vec![String::new()],
+        };
+        let register = if name == Some('_') {
+            Some(nothing)
+        } else {
+            self.registers.get(name).cloned()
+        };
+        let Some(register) = register.filter(|r| !r.lines.is_empty()) else {
+            return self.error(&format!("Nothing in register {}", name.unwrap_or('"')));
+        };
+        match register.kind {
+            RegisterKind::Block(wide) => self.paste_block(&register.lines, wide, count, how),
+            RegisterKind::Lines => self.paste_lines(&register.lines, count, how),
+            RegisterKind::Chars => self.paste_chars(&register.lines, count, how),
+        }
+        self.want_cursor = true;
+        self.check_cursor();
+    }
+
+    /// The last insert is typed again.
+    fn paste_inserted(&mut self, count: usize, how: Paste) {
+        let Some(keys) = self.registers.inserted.clone() else {
+            return self.error("No inserted text yet");
+        };
+        let keys = keys.strip_suffix(&[Key::Esc]).unwrap_or(&keys);
+        let mut typed = vec![Key::Char(if how.before { 'i' } else { 'a' })];
+        for _ in 0..count {
+            typed.extend(keys);
+        }
+        typed.push(Key::Esc);
+        if how.cursor_after {
+            typed.push(Key::Char('l'));
+        }
+        for key in typed.into_iter().rev() {
+            self.pushed.push_front(key);
+        }
+    }
+
+    fn paste_chars(&mut self, lines: &[String], count: usize, how: Paste) {
+        self.save_cursor_line();
+        let line = self.cursor.line;
+        let step = if how.before {
+            0
+        } else {
+            len_at(self.line(line), self.cursor.col)
+        };
+        let col = self.cursor.col + step;
+        if !lines[0].is_empty() {
+            self.cursor.col = col;
+            self.marks.end.col += step;
+        }
+        self.marks.start = self.cursor;
+        let first = self.cursor;
+        if let [text] = lines {
+            let all = text.repeat(count);
+            self.splice(Pos { line, col }, 0, &all);
+            if all.is_empty() {
+                self.marks.end = self.cursor;
+                return;
+            }
+            let end = col + all.len();
+            let last = before(self.line(line), end);
+            self.marks.end = Pos { line, col: last };
+            self.cursor.col = if how.cursor_after || self.past_end() {
+                end
+            } else {
+                last
+            };
+            return;
+        }
+        let added = lines.len() - 1;
+        let last = &lines[added];
+        for _ in 0..count {
+            let old = self.line(line).to_string();
+            let (head, tail) = old.split_at(col);
+            let mut new: Vec<String> = lines[1..].to_vec();
+            new[added - 1].push_str(tail);
+            self.set_line(line, head.to_string() + &lines[0]);
+            self.lines.splice(line..line, new);
+        }
+        let all = added * count;
+        if line + all < self.last() {
+            self.move_marks(line + 1, usize::MAX, Some(all as isize), 0);
+        }
+        self.changed(line, col);
+        let end = Pos {
+            line: line + all,
+            col: last.len(),
+        };
+        self.marks.end = Pos {
+            col: before(last, last.len()),
+            ..end
+        };
+        self.cursor = if how.cursor_after { end } else { first };
+    }
+
+    fn paste_lines(&mut self, lines: &[String], count: usize, how: Paste) {
+        let line = self.cursor.line;
+        let after = if how.before { line - 1 } else { line };
+        if self.empty {
+            self.save(0, 2)
+        } else {
+            self.save(after, after + 1)
+        }
+        let indent = self.indent(line);
+        let mut difference = None; // what the first line with text needs, and all others get
+        let mut cut = 0;
+        let mut at = after;
+        for n in 0..count {
+            for (i, text) in lines.iter().enumerate() {
+                self.add_line(at, text.clone());
+                at += 1;
+                if how.fix_indent {
+                    let own = self.indent(at) as isize;
+                    let new = if text.is_empty() {
+                        0
+                    } else {
+                        own + *difference.get_or_insert(indent as isize - own)
+                    };
+                    let cursor = self.cursor;
+                    self.set_indent(at, new.max(0) as usize);
+                    self.cursor = cursor;
+                    if n + 1 == count && i + 1 == lines.len() {
+                        cut = text.len() as isize - self.line(at).len() as isize;
+                    }
+                }
+            }
+        }
+        let all = lines.len() * count;
+        self.marks.start = Pos {
+            line: after + 1,
+            col: 0,
+        };
+        if after + all < self.last() {
+            self.move_marks(after + 1, usize::MAX, Some(all as isize), 0);
+        }
+        self.changed(after + 1, 0);
+        let text = &lines[lines.len() - 1];
+        let len = text.len() as isize - cut;
+        let col = if len > 1 {
+            len as usize - 1 - text.len().saturating_sub(1)
+                + before(text, text.len()).min(text.len())
+        } else {
+            0
+        };
+        self.marks.end = Pos {
+            line: after + all,
+            col,
+        };
+        if how.cursor_after {
+            self.cursor = Pos {
+                line: (at + 1).min(self.last()),
+                col: 0,
+            };
+        } else {
+            self.cursor = Pos {
+                line: after + 1,
+                col: 0,
+            };
+            self.go_to_text(false);
+        }
+    }
+
+    fn paste_block(&mut self, lines: &[String], wide: usize, count: usize, how: Paste) {
+        let line = self.cursor.line;
+        self.save(line - 1, (line + lines.len() + 1).min(self.last() + 1));
+        let text = self.line(line);
+        let (first, after) = columns(text, self.cursor.col);
+        let step = len_at(text, self.cursor.col);
+        let column = if how.before || step == 0 {
+            first
+        } else {
+            after
+        };
+        if !how.before {
+            self.cursor.col += step;
+        }
+        let mut end_col = 0;
+        for (i, part) in lines.iter().enumerate() {
+            if line + i > self.last() {
+                self.add_line(self.last(), String::new());
+            }
+            let old = self.line(line + i);
+            let (mut at, mut here, mut last) = (0, 0, 0);
+            while here < column && at < old.len() {
+                last = width(char_at(old, at), here);
+                here += last;
+                at += len_at(old, at);
+            }
+            let short = here < column || (here == column && at == old.len());
+            let (mut front, mut back, mut taken) = (column.saturating_sub(here), 0, 0);
+            if here > column {
+                // A tab makes room for the block, and any other wide character goes behind it.
+                back = here - column;
+                front = last - back;
+                at = before(old, at);
+                taken = 1;
+                if char_at(old, at) != '\t' {
+                    (back, taken) = (0, 0);
+                }
+            }
+            // Every tab of the block counts as a whole one, wherever it lands.
+            let cells: usize = part.chars().map(|c| width(c, 0)).sum();
+            let fill = if how.no_padding {
+                0
+            } else {
+                wide.saturating_sub(cells)
+            };
+            let mut new = " ".repeat(front);
+            for n in 0..count {
+                new.push_str(part);
+                if n + 1 < count || !short {
+                    new.push_str(&" ".repeat(fill));
+                }
+            }
+            new.push_str(&" ".repeat(back));
+            end_col = (at + new.len()).saturating_sub(1);
+            let mut all = old.to_string();
+            all.replace_range(at..at + taken, &new);
+            self.set_line(line + i, all);
+            if i == 0 {
+                self.cursor.col += front;
+            }
+        }
+        self.changed(line, 0);
+        self.marks.start = Pos {
+            line,
+            ..self.cursor
+        };
+        self.marks.end = Pos {
+            line: line + lines.len() - 1,
+            col: end_col,
+        };
+        if how.cursor_after {
+            self.cursor = Pos {
+                col: end_col + 1,
+                ..self.marks.end
+            };
+            self.cursor.col = self.cursor.col.min(self.line(self.cursor.line).len());
+        }
+    }
+
+    /// The text of a register as it is typed by CTRL-R, or None if there is none.
+    pub(crate) fn typed_register(&self, name: char) -> Option<Vec<Key>> {
+        let register = self.registers.get(Some(name))?;
+        let mut keys = Vec::new();
+        for (i, text) in register.lines.iter().enumerate() {
+            keys.extend(text.chars().map(key_of));
+            if register.kind == RegisterKind::Lines || i + 1 < register.lines.len() {
+                keys.push(Key::NewLine);
+            }
+        }
+        Some(keys)
+    }
+}
+
+/// The key that types a character.
+pub(crate) fn key_of(c: char) -> Key {
+    match c {
+        '\t' => Key::Tab,
+        '\r' => Key::Enter,
+        '\n' => Key::NewLine,
+        '\x1b' => Key::Esc,
+        '\0'..='\x1f' => Key::Ctrl((c as u8 | 0x60) as char),
+        c => Key::Char(c),
+    }
+}

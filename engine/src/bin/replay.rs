@@ -1,6 +1,6 @@
 //! Replays keys from standard input and prints the state, as check/PROTOCOL.md says.
 
-use engine::{Editor, Key};
+use engine::{Editor, Key, RegisterKind};
 use std::fmt::Write as _;
 use std::io::{self, BufRead, Write};
 
@@ -42,15 +42,48 @@ fn state(editor: &Editor) -> String {
     let (line, column) = editor.cursor();
     let mut out = String::new();
     let _ = writeln!(out, "text {}", escape(&editor.text()));
-    let _ = writeln!(out, "mode {}", editor.mode());
+    let _ = writeln!(out, "mode {}", control(editor.mode().to_string()));
     let _ = writeln!(out, "pending {}", editor.pending() as u8);
     let _ = writeln!(out, "cursor {line} {column}");
     let _ = writeln!(out, "want {}", editor.wanted_column());
     for (name, (line, column)) in editor.marks() {
         let _ = writeln!(out, "mark {name} {line} {column}");
     }
+    for (name, kind, lines) in editor.registers() {
+        let mut text = escape(&lines.join("\n")).replace(SPECIAL, "\\x80");
+        if kind == RegisterKind::Lines {
+            text.push_str("\\n");
+        }
+        if text.is_empty() {
+            continue;
+        }
+        let kind = match kind {
+            RegisterKind::Chars => "v".to_string(),
+            RegisterKind::Lines => "V".to_string(),
+            RegisterKind::Block(width) => format!("^V{width}"),
+        };
+        let _ = writeln!(out, "reg {name} {kind} {text}");
+    }
+    if let Some(s) = editor.selection() {
+        let mode = control(s.mode.to_string());
+        let _ = writeln!(
+            out,
+            "visual {mode} {} {} {} {}",
+            s.start.0, s.start.1, s.cursor.0, s.cursor.1
+        );
+    }
+    if let Some(message) = editor.message() {
+        let _ = writeln!(out, "message {}", escape(message));
+    }
     out.push_str("end\n");
     out
+}
+
+/// The engine has this in place of the byte 80 that starts a key in the register of the typed text.
+const SPECIAL: char = '\u{10ff80}';
+
+fn control(mode: String) -> String {
+    mode.replace('\x16', "^V")
 }
 
 fn key(name: &str) -> Option<Key> {
@@ -84,7 +117,9 @@ fn key(name: &str) -> Option<Key> {
         _ => {
             let mut chars = inner.strip_prefix("C-")?.chars();
             match (chars.next()?, chars.next()) {
-                (c, None) if c.is_ascii_lowercase() || "@[]^_".contains(c) => Key::Ctrl(c),
+                (c, None) if c.is_ascii_alphabetic() || "@[]^_".contains(c) => {
+                    Key::Ctrl(c.to_ascii_lowercase())
+                }
                 _ => return None,
             }
         }
