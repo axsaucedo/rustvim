@@ -1,0 +1,14 @@
+phase 2
+file git:7c8a4ad:engine/src/bin/replay.rs 28-39
+
+2G
+>2j
+.
+u
+4G<lt><lt>
+.
+>}
+2G^i// <Esc>j.j.
+uuu
+3GOlet x = 1;<CR>if x > 0 {<CR><C-t>go();<CR><C-d>}<Esc>
+A // done<Esc>

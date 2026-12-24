@@ -1,5 +1,44 @@
 .DEFAULT_GOAL := help
-.PHONY: help
+.PHONY: help setup build run test parity record prove holdout lint count
+COUNT ?= 800
+CHECK := python3 $(CURDIR)/check/check.py
+CARGO := cargo --config build.jobs=2
 
 help: ## list the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
+
+setup: ## look for the tools that the other targets need
+	@for t in cargo python3 git /opt/homebrew/bin/nvim; do command -v $$t || { echo "missing: $$t"; exit 1; }; done
+
+build: ## build the engine and its replay program
+	@$(CARGO) build --release --quiet
+
+run: ## the terminal program, which comes with phase 5
+	@echo "The terminal program comes with phase 5. Until then there is only the engine: make test, make parity."
+
+test: build ## replay the recorded answers, without Neovim
+	@$(CHECK) test
+
+parity: build ## fresh cases against live Neovim: COUNT=800 FAMILY=motion,insert ROW=dd SEED=... PHASE=2 SHRINK=40
+	@$(CHECK) parity --count $(COUNT) $(if $(FAMILY),--family '$(FAMILY)') $(if $(ROW),--row '$(ROW)') $(if $(SEED),--seed '$(SEED)') $(if $(PHASE),--phase $(PHASE)) $(if $(SHRINK),--shrink $(SHRINK))
+
+record: ## ask Neovim again for the recorded answers
+	@$(CHECK) record
+
+prove: ## check the checker: Neovim against itself, and planted faults: COUNT=2000 SEED=...
+	@python3 $(CURDIR)/check/prove.py $(if $(filter file,$(origin COUNT)),2000,$(COUNT)) $(SEED)
+
+holdout: build ## the checks written by a separate worker
+	@python3 $(CURDIR)/holdout/run.py $(wildcard $(CURDIR)/holdout/*.json)
+
+lint: build ## format, clippy, FORBIDDEN.md, and no escape codes in plain output
+	@$(CARGO) fmt --check -- --color never
+	@$(CARGO) clippy --quiet --all-targets -- -D warnings
+	@python3 $(CURDIR)/check/lint.py
+
+count: ## commits by what they touch: product, checks, records
+	@git -C $(CURDIR) log --no-merges --name-only --format=tformat:@ | awk '\
+	  function add(g) { for (g in s) n[g]++; delete s } \
+	  /^@/ { add(); next } !NF { next } \
+	  /^(engine|tui)\// { s["product"]; next } /^(check|recorded|holdout|exceptions)\// { s["checks"]; next } { s["records"] } \
+	  END { add(); printf "product %d\nchecks  %d\nrecords %d\n", n["product"], n["checks"], n["records"] }'

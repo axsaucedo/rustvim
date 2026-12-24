@@ -1,0 +1,17 @@
+phase 4
+file /etc/services 22-50
+
+:%s/tcp/TCP/<CR>
+:3,9s/#/;/g<CR>
+u
+:s/\w\+/[&]/g<CR>
+jj&
+g&
+u
+:%s/\(\d\+\)\/\(\w\+\)/\2:\1/e<CR>
+/Jon<CR>:s//Jan/<CR>
+:%s/ \{5,}/ /ge<CR>
+ggVjj:s/ /_/g<CR>
+:.,$s/unassigned/\U&/i<CR>
+uu<C-r>
+:%s/zzz/y/<CR>

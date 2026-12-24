@@ -1,0 +1,129 @@
+//! Replays keys from standard input and prints the state, as check/PROTOCOL.md says.
+
+use engine::{Editor, Key};
+use std::fmt::Write as _;
+use std::io::{self, BufRead, Write};
+
+fn main() -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    let mut editor = Editor::new("");
+    for line in io::stdin().lock().lines() {
+        let line = line?;
+        let (command, rest) = line.split_once(' ').unwrap_or((&line, ""));
+        let problem = match command {
+            "text" => match unescape(rest) {
+                Some(text) => {
+                    editor = Editor::new(&text);
+                    continue;
+                }
+                None => "the text is not UTF-8 or has an unknown escape",
+            },
+            "key" => match key(rest) {
+                Some(key) => {
+                    editor.key(key);
+                    continue;
+                }
+                None => "unknown key",
+            },
+            "state" => {
+                out.write_all(state(&editor).as_bytes())?;
+                out.flush()?;
+                continue;
+            }
+            _ => "unknown command",
+        };
+        writeln!(out, "error {problem}")?;
+        out.flush()?;
+    }
+    Ok(())
+}
+
+fn state(editor: &Editor) -> String {
+    let (line, column) = editor.cursor();
+    let mut out = String::new();
+    let _ = writeln!(out, "text {}", escape(&editor.text()));
+    let _ = writeln!(out, "mode {}", editor.mode());
+    let _ = writeln!(out, "pending {}", editor.pending() as u8);
+    let _ = writeln!(out, "cursor {line} {column}");
+    let _ = writeln!(out, "want {}", editor.wanted_column());
+    for (name, (line, column)) in editor.marks() {
+        let _ = writeln!(out, "mark {name} {line} {column}");
+    }
+    out.push_str("end\n");
+    out
+}
+
+fn key(name: &str) -> Option<Key> {
+    let mut chars = name.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        return Some(Key::Char(c));
+    }
+    let inner = name.strip_prefix('<')?.strip_suffix('>')?;
+    Some(match inner {
+        "Esc" => Key::Esc,
+        "CR" => Key::Enter,
+        "BS" => Key::Backspace,
+        "Del" => Key::Delete,
+        "Tab" => Key::Tab,
+        "NL" => Key::NewLine,
+        "Space" => Key::Char(' '),
+        "lt" => Key::Char('<'),
+        "Insert" => Key::Insert,
+        "Up" => Key::Up,
+        "Down" => Key::Down,
+        "Left" => Key::Left,
+        "Right" => Key::Right,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        "S-Left" => Key::ShiftLeft,
+        "S-Right" => Key::ShiftRight,
+        "C-Left" => Key::CtrlLeft,
+        "C-Right" => Key::CtrlRight,
+        "C-Home" => Key::CtrlHome,
+        "C-End" => Key::CtrlEnd,
+        _ => {
+            let mut chars = inner.strip_prefix("C-")?.chars();
+            match (chars.next()?, chars.next()) {
+                (c, None) if c.is_ascii_lowercase() || "@[]^_".contains(c) => Key::Ctrl(c),
+                _ => return None,
+            }
+        }
+    })
+}
+
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c if c.is_ascii_control() => {
+                let _ = write!(out, "\\x{:02x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn unescape(line: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(line.len());
+    let mut rest = line.bytes();
+    while let Some(b) = rest.next() {
+        if b != b'\\' {
+            bytes.push(b);
+            continue;
+        }
+        match rest.next()? {
+            b'\\' => bytes.push(b'\\'),
+            b'n' => bytes.push(b'\n'),
+            b'x' => {
+                let high = (rest.next()? as char).to_digit(16)?;
+                let low = (rest.next()? as char).to_digit(16)?;
+                bytes.push((high * 16 + low) as u8);
+            }
+            _ => return None,
+        }
+    }
+    String::from_utf8(bytes).ok()
+}

@@ -3,7 +3,7 @@ import re, subprocess, tempfile
 from ref import CMD, ENV, HERE, TMP
 
 names = set()
-for line in open(HERE + '/options.vim'):
+for line in open(HERE + '/../../../../../../check/options.vim'):
     m = re.match(r'(?:set|let &)\s*(.*)', line.strip())
     if m:
         body = re.sub(r'\\ ', '_', m.group(1))

@@ -1,0 +1,184 @@
+# phase, help tag, text, keys, then names and values of the state as in PROTOCOL.md. The answers were worked out from Neovim's help at the tag by the two research spikes, and make record refuses one that Neovim does not give. Left out is v_b_c with 3l<C-v>jjcX over a short line, where Neovim breaks its own help and we follow Neovim.
+2	cw	one  two\n	cwX<Esc>	text	X  two\n
+2	cw	one  two\n	3lcwX<Esc>	text	oneXtwo\n
+2	cw	a b\n	cwX<Esc>	text	X b\n
+2	cw	one two  three\n	c2wX<Esc>	text	X  three\n
+2	cw	a.b c\n	cWX<Esc>	text	X c\n
+2	WORD / w special case	one two\nthree\n	wdw	text	one \nthree\n
+2	exclusive-linewise 1	one\n\ntwo\n	ld}	text	o\n\ntwo\n
+2	exclusive-linewise 2	  one\ntwo\n\nx\n	wd}	text	\nx\n	reg "	V   one\ntwo\n
+2	exclusive-linewise 2	one\ntwo\n\nx\n	d}	text	\nx\n	reg 1	V one\ntwo\n
+2	d-special	  a\nb\n  \nc\n	wdvG	text	c\n
+4	d-special	x\n  a b\n   \ny\n	jwd/ $<CR>	text	x\ny\n
+2	count	a b c d e f g h\n	2d3w	text	g h\n
+2	count	1\n2\n3\n4\n5\n6\n7\n	2d2d	text	5\n6\n7\n
+2	count	abcdefgh\n	2"a3x	text	gh\n	reg a	v abcdef
+2	quote_number	a\nb\nc\nd\n	dddddd	reg 1	V c\n	reg 2	V b\n	reg 3	V a\n	reg 4	nothing
+2	quote_number	1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n	dddddddddddddddddddd	reg 1	V 10\n	reg 9	V 2\n
+2	quote_number	a b\nc\n	yydw	reg 0	V a b\n	reg 1	nothing	reg -	v a 
+2	quote_number	a b\nc\n	"ayy	reg 0	nothing	reg a	V a b\n
+2	quote_number	(a) b\n	d%	reg 1	v (a)	reg -	v (a)
+4	quote_number	a b c\n	d/c<CR>	reg 1	v a b 	reg -	v a b 
+2	quote_number	a\nb\n	"add	reg a	V a\n	reg 1	V a\n	reg -	nothing
+2	quote_-	ab c\n	"bx	reg b	v a	reg 1	nothing	reg -	nothing
+2	quote_-	ab c\n	x	reg 1	nothing	reg -	v a
+2	quote_alpha	a\nb c\n	"ayyj"Ayw	reg a	V a\nb \n
+2	quote_alpha	a b\nc\n	"aywj"Ayy	reg a	V a \nc\n
+2	quote_	a b\n	"_dw	text	b\n	reg "	nothing	reg -	nothing
+2	redo-register	a\nb\nc\n	dd.."1P..	text	a\nb\nc\n\n
+2	redo-register	a\nb\nc\nd\n	dddddd"1pu.u.	text	d\na\n
+2	.	a b c d e f g\n	2dw3.	text	f g\n
+2	.	a b c d e f g h i\n	d2w3.	text	f g h i\n
+2	.	a b c d e f g h i\n	2dw3..	text	i\n
+2	.	1\n2\n3\n4\n5\n6\n	ddj2.	text	2\n5\n6\n
+2	D	abc\ndef\nghi\nx\n	l3D	text	a\nx\n	reg 1	v bc\ndef\nghi
+2	C	abc\ndef\nx\n	l2CZ<Esc>	text	aZ\nx\n
+3	v_b_I	abcd\na\nabcd\n	ll<C-v>jjIX<Esc>	text	abXcd\na\nabXcd\n
+3	v_b_A 2	abcd\na\nabcd\n	ll<C-v>jjAX<Esc>	text	abcXd\na  X\nabcXd\n
+3	v_b_A 1	abcd\na\nabc\n	<C-v>jj$AX<Esc>	text	abcdX\naX\nabcX\n
+3	v_b_c	abcd\na\nabcd\n	l<C-v>jjlcX<Esc>	text	aXd\naX\naXd\n
+3	v_b_C	abcd\na\nabcd\n	l<C-v>jjCX<Esc>	text	aX\naX\naX\n
+3	blockwise-put	aaavvaaa\nbbbvvbbb\nTEXT\n	2Gjywgg3l<C-v>jlp	text	aaaTEXTaaa\nbbbTEXTbbb\nTEXT\n
+3	blockwise-register	ab\ncd\nxyz\n	<C-v>jyGp	text	ab\ncd\nxayz\n c\n
+2	xp, change.txt "swap"	teh\n	lxp	text	the\n
+2	ddp	a\nb\n	ddp	text	b\na\n
+2	undo-blocks	a b c d e\n	dwdwdwuu	text	b c d e\n
+4	undo-blocks, q note	a b c d e f g\n	qadwdwq@au	text	c d e f g\n
+4	undo-blocks	a b c d e f g h i\n	qadwq3@au	text	b c d e f g h i\n
+2	i_CTRL-G_u	\n	ifoo<C-g>ubar<Esc>u	text	foo\n
+2	i_CTRL-W-default	x\n	Afoo bar<C-w><Esc>u	text	xfoo bar\n
+2	U	a b c\n	dwdwU	text	a b c\n
+2	U	a b c\n	dwdwUU	text	c\n
+2	U	a b c\n	dwdwUu	text	c\n
+2	J	a\n    b\n	J	text	a b\n
+2	J	a(\n) b\n	J	text	a() b\n
+2	J	end.  \n  b\n	J	text	end.  b\n
+2	J	a\nb\nc\nd\n	3J	text	a b c\nd\n
+2	J	a\nb\n	9J	text	a b\n
+2	o_v	abc\ndef\n	ldvj	text	aef\n
+2	o_v	abc def\n	dve	text	c def\n
+2	o_v	abc def\n	dvw	text	ef\n
+2	o_V	a b\nc\n	dVw	text	c\n
+2	o_CTRL-V	abc\ndef\n	ld<C-v>j	text	ac\ndf\n
+2	t and ;	aXbXcX\n	tX;x	text	aXXcX\n
+3	aw	a b c\n	wdaw	text	a c\n
+3	aw	a b c\n	$daw	text	a b\n
+2	iw	a b c\n	d3iw	text	 c\n
+3	aquote	x "a b"  y\n	da"	text	x y\n
+3	iquote	x "a b"  y\n	2di"	text	x   y\n
+3	ib	f(a (b) c) d\n	5ldib	text	f(a () c) d\n
+3	ib	f(a (b) c) d\n	5l2dib	text	f() d\n
+3	iB	{\n  a\n}\n	jdiB	text	{\n}\n
+3	it	<a><b>x</b></a>\n	fxdit	text	<a><b></b></a>\n
+3	at	<a><b>x</b></a>\n	fx2dat	text	\n
+3	ap	a\nb\n\n\nc\n	dap	text	c\n
+2	i_0_CTRL-D	\x09\x09a\n	A0<C-d>b<Esc>	text	ab\n
+2	i_^_CTRL-D	\x09a\n	o^<C-d>b<CR>c<Esc>	text	\x09a\nb\n\x09c\n
+2	mode-replace	abc\n	RXY<C-h>Z<Esc>	text	XZc\n
+2	mode-replace	ab\n	lRXYZ<C-h><C-h><C-h><Esc>	text	ab\n
+2	R count	abcdefgh\n	3Rxy<Esc>	text	xyxyxygh\n
+4	search-offset	one test two\n	d/test/e<CR>	text	 two\n
+4	search-offset	a\nb\nc\n	d/b/0<CR>	text	c\n
+4	search-offset	a test\nb\nc\n	/test/+1<CR>	cursor	2 0
+4	s_flags, first	aa\naa\n	:%s/a/b<CR>	text	ba\nba\n
+4	sub-replace-special	foo bar\n	:s/\(\w*\) \(\w*\)/\u\2 \U\1\E!&<CR>	text	Bar FOO!foo bar\n
+4	:s%, ~	aa bb\n	:s/a/x<CR>:s/b/~y<CR>	text	xa xyb\n
+4	&-default	aaa\naaa\n	:s/a/b/g<CR>j&	text	bbb\nbbb\n
+4	g&	aa\naa\n	:s/a/b/g<CR>uxg&	text	b\nbb\n
+2	Y-default	abc\n	lY	reg 0	v bc
+3	v_star-default	a.b axb a.b\n	vll*	cursor	1 8
+4	mark-motions `	a b\nc d\n	wmaj0d`a	text	a \nc d\n	reg 1	v b
+4	mark-motions '	a b\nc d\ne\n	wmajd'a	text	e\n	reg 1	V a b\nc d\n
+2	'[ and ']	a\nb\n	yyjp	mark [	3 0	mark ]	3 0
+2	~	aB c\n	3~	text	Ab c\n	cursor	1 3
+3	gv, v_p	a b\n	ywwviwpP	text	a ab \n
+3	v_P	a b\n	yiwwviwP	text	a a\n	reg "	v a
+2	$	abc\nde\n	2$	cursor	2 1
+2	%	foo (bar)\n	%	cursor	1 8
+2	_	a\n  b\n	2_	cursor	2 2
+2	N%	a\nb\nc\nd\n	50%	cursor	2 0
+2	ge	one two\n	$ge	cursor	1 2
+2	}	a\nb\n\nc\n	}	cursor	3 0
+2	)	Is it? Yes\n	)	cursor	1 7
+2	f	abcabc\n	2fc	cursor	1 5
+2	t	abcabc\n	tc	cursor	1 1
+2	;	abcabcabc\n	tc;	cursor	1 4
+2	,	abcabc\n	2fc,	cursor	1 2
+2	F	abcabc\n	$dFa	text	abcc\n
+2	f	abcabc\n	dfc	text	abc\n
+4	d	  one\ntwo\nx\n	^d/two/e<CR>	text	x\n
+2	exclusive-linewise	a (b\nc\n\nd\n	wd}	text	a \n\nd\n
+2	cw	one two\n	cwX<Esc>	text	X two\n
+2	>>	a\nb\nc\n	2>>	text	\x09a\n\x09b\nc\n
+2	J	a\n  )b\n	J	text	a)b\n
+2	J	a\n  b\n	J	text	a b\n
+2	count	a b c d e f g\n	2d3w	text	g\n
+3	aw	one two three\n	wdaw	text	one three\n
+3	aw	one two\n	$daw	text	one\n
+2	i(	(a (b) c)\n	fbd2i(	text	()\n
+3	iquote	x "ab" y\n	di"	text	x "" y\n
+3	aquote	x "ab" y\n	da"	text	x y\n
+2	iquote	x "ab" y\n	d2i"	text	x  y\n
+3	it	<b>bold</b>\n	fldit	text	<b></b>\n
+3	ap	a\nb\n\nc\n	dap	text	c\n
+2	i	\n	3ix<Esc>	text	xxx\n
+2	o	a\n	2ob<Esc>	text	a\nb\nb\n
+2	i_CTRL-U	ab\n	Acd<C-u><Esc>	text	ab\n
+2	gi	ab cd\n	Ax<Esc>0giy<Esc>	text	ab cdxy\n
+2	Replace-mode	abcd\n	RXY<BS><Esc>	text	Xbcd\n
+2	i_CTRL-V	\n	i<C-v>065<Esc>	text	A\n
+2	i_CTRL-T	\n	iab<C-t><Esc>	text	\x09ab\n
+2	i_CTRL-O	\n	ione<C-o>0X<Esc>	text	Xone\n
+3	v_o	abcd\n	lvlohd	text	d\n
+3	v_p	ab cd\n	yiwwviwp	text	ab ab\n	reg "	v cd
+3	gv	abcd\n	vl<Esc>$gvd	text	cd\n
+3	v_r	abcd\n	vlrx	text	xxcd\n
+3	v_X	ab\nc\n	vX	text	c\n
+3	v_aw	one two three\n	vawawd	text	three\n
+3	v_b_I	abc\n\nabc\n	l<C-v>2jIX<Esc>	text	aXbc\n\naXbc\n
+3	v_b_A	abc\na\nabc\n	ll<C-v>2jAX<Esc>	text	abcX\na  X\nabcX\n
+3	v_b_A	abc\na\n	<C-v>j$AX<Esc>	text	abcX\naX\n
+3	v_b_c	abc\n\nabc\n	l<C-v>2jcX<Esc>	text	aXc\n\naXc\n
+3	blockwise-register	abc\ndef\n	<C-v>jd$p	text	bca\nefd\n	reg "	^V1 a\nd
+3	v_O	abc\nabc\n	<C-v>jlOhd	text	c\nc\n
+2	gp	a\nb\n	yygp	text	a\na\nb\n	cursor	3 0
+2	p	ab\n	yl3p	text	aaaab\n
+2	quote_number	a\nb\nc\n	dddd	reg 1	V b\n	reg 2	V a\n
+2	quote_number	(ab) c\n	d%	reg 1	v (ab)
+2	quote_-	ab cd\n	dw	reg -	v ab 
+2	quote_alpha	ab\n	"ayll"Ayl	reg a	v ab
+2	quote_	ab\n	yl"_xp	text	ba\n
+2	]p	\x09a\nb\n	jyyk]p	text	\x09a\n\x09b\nb\n
+2	U	abc\n	xxU	text	abc\n
+2	U	abc\n	xxUu	text	c\n
+2	u	a\n	Ab c<Esc>u	text	a\n
+2	i_CTRL-G_u	\n	ia<C-g>ub<Esc>u	text	a\n
+2	CTRL-R	abcd\n	xxx3u2<C-r>	text	cd\n
+2	.	a b c d\n	dw.	text	c d\n
+2	.	abcdefghijk\n	2x3..	text	ijk\n
+2	redo-register	a\nb\nc\n	dddd"1pu.	text	c\na\n
+2	.	\n	iab<Esc>.	text	aabb\n
+3	visual-repeat	abcdef\n	vld.	text	ef\n
+4	search-offset	foo bar\n	/bar/e<CR>	cursor	1 6
+4	//;	x\nfoo\ny bar\n	/foo/;/bar<CR>	cursor	3 2
+4	search-offset	a foo b\n	d/foo/e<CR>	text	 b\n
+4	search-offset	a\nfoo\nb\nc\n	d/foo/+1<CR>	text	c\n
+4	n	x\nx\nx\n	G?x<CR>n	cursor	1 0
+4	star	foo\nfoobar\nfoo\n	*	cursor	3 0
+4	gn	a foo b\n	/foo<CR>0dgn	text	a  b\n
+4	s/\&	abc\n	:s/b/[&]/<CR>	text	a[b]c\n
+4	s/\u	abc def\n	:s/\w\+/\u&/g<CR>	text	Abc Def\n
+4	s/\r	abc\n	:s/b/\r/<CR>	text	a\nc\n
+4	g&	aaa\naaa\n	:s/a/b/g<CR>g&	text	bbb\nbbb\n
+4	:s_n	aaa\n	:s/a/b/gn<CR>	text	aaa\n
+4	q	a b c d\n	qadwq@a	text	c d\n
+4	@	abcdef\n	qaxq3@a	text	ef\n
+4	@@	abcdef\n	qaxq@a@@	text	def\n
+4	q	abcdef\n	qaxqqAxq@a	text	ef\n
+4	@	x\nabc\n	"ayy@a	text	\nabc\n	cursor	2 0
+4	'	a b\nc\nd\n	majd'a	text	d\n
+4	`	abcd\n	lma$d`a	text	ad\n
+4	''	a\nb\nc\n	G''	cursor	1 0
+4	`.	abc\n	lx$`.	cursor	1 1
+4	`^	x\n	iab<Esc>0`^	cursor	1 2
+4	`]	ab cd\n	yiw`]	cursor	1 1

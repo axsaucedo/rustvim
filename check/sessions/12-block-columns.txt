@@ -1,0 +1,16 @@
+phase 3
+file /etc/protocols 9-20
+
+w<C-v>jjjjr0
+0<C-v>4jI> <Esc>
+u
+0<C-v>4jI> <Esc>
+jj0<C-v>jlld
+P
+<C-v>3j$A;<Esc>
+gvd
+u
+1G^<C-v>GlcXY<Esc>
+2jwvey
+vjp
+<C-v>jjoOU

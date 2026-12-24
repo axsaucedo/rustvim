@@ -1,0 +1,18 @@
+phase 4
+file /etc/gettytab 39-60
+
+/std<CR>
+ma4G/baud<CR>
+d'a
+u
+n.
+qzf:r;q
+n@z
+10@z
+:%s/:/ : /g<CR>
+u
+G?nd<CR>dgN
+.
+g*
+gnd
+g#x

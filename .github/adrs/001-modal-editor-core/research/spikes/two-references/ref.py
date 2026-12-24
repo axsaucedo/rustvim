@@ -7,7 +7,7 @@ TMP = os.path.join(ROOT, 'tmp')
 os.makedirs(TMP + '/home', exist_ok=True)
 ENV = dict(PATH='/usr/bin:/bin', LC_ALL='en_US.UTF-8', TERM='dumb', HOME=TMP + '/home',
            **{'XDG_%s_HOME' % n: TMP + '/home/' + n for n in ('CONFIG', 'DATA', 'STATE', 'CACHE')})
-SETUP = ['-S', HERE + '/options.vim', '-S', HERE + '/harness.vim', '--cmd', 'set nomodeline']
+SETUP = ['-S', HERE + '/../../../../../../check/options.vim', '-S', HERE + '/harness.vim', '--cmd', 'set nomodeline']
 CMD = {
     'nvim': ['/opt/homebrew/bin/nvim', '-u', 'NONE', '-i', 'NONE', '-n'] + SETUP,
     'vim': ['/usr/bin/vim', '-Nu', 'NONE', '-i', 'NONE', '-n'] + SETUP,

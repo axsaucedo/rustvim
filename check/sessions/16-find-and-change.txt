@@ -1,0 +1,17 @@
+phase 4
+file git:5577aab:RUN.md 9-23
+
+/owner<CR>
+cgnmaintainer<Esc>
+.
+n
+N
+?research<CR>
+n.
+*
+cwRUN<Esc>
+/the<CR>dn
+/\.$/e<CR>r!
+ggn.
+#
+u

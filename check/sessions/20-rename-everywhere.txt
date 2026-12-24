@@ -1,0 +1,17 @@
+phase 4
+file git:7c8a4ad:engine/src/bin/replay.rs 41-62
+
+/\<lt>out\><CR>
+:%s//buffer/g<CR>
+''
+2G/editor<CR>
+cgned<Esc>
+.
+.
+4u
+?let<CR>
+yynP
+*
+ggqqA //<Esc>jq4@q
+u
+:%s/ \/\/$//e<CR>

@@ -1,0 +1,261 @@
+"""The commands behind make test, parity and record. See PROTOCOL.md and ADR-001."""
+import argparse, collections, json, multiprocessing, os, random, re, subprocess, sys, time
+import gen, nvim
+from compare import Engine, compare, differ, digest, show
+from nvim import HERE, ROOT, ask, esc, tokens, unesc
+
+RECORDED = ROOT + "/recorded/"
+SPIKE = os.path.dirname(gen.INDEX) + "/"
+NOT_BUILT = [int(p) for p in open(HERE + "/not-built").read().split()]
+JOBS = 2  # the machine is shared
+ENG = Engine()
+
+
+# --- where cases come from ---
+def sessions(phases):
+    """Real editing sessions. Each step is a case of its own, typed from the start, since reading the state between keys can change it."""
+    for f in sorted(os.listdir(HERE + "/sessions")):
+        head, steps = open(HERE + "/sessions/" + f).read().rstrip("\n").split("\n\n", 1)
+        head = dict(l.split(" ", 1) for l in head.split("\n"))
+        if int(head["phase"]) not in phases: continue
+        where, span = head["file"].rsplit(" ", 1)
+        a, b = map(int, span.split("-"))
+        if where.startswith("git:"): t = subprocess.run(["git", "-C", ROOT, "show", where[4:]], capture_output=True, text=True, check=True).stdout
+        else: t = open(where).read()
+        t = "".join(t.splitlines(True)[a - 1:b])
+        steps = steps.split("\n")
+        for i in range(len(steps)):
+            yield {"id": "%s, step %d" % (f[:-4], i + 1), "phase": int(head["phase"]), "family": "session", "text": t, "keys": "".join(steps[:i + 1])}
+
+
+def phase_of(text, keys, family):
+    """The phase in which the engine knows every command of a case that a person wrote. Neovim's mode before each key tells what the key is."""
+    ph = max(gen.PHASE.get(family, 2), 2)
+    ed = nvim.KEPT; ed.text(text); prev, mode, waits = "", "n", False
+    for k in tokens(keys):
+        if waits:
+            if prev == "g" and k in "nN&'`*#" or prev in ("[", "]") and k in "'`": ph = 4
+            if prev == "g" and k == "v": ph = max(ph, 3)
+        elif mode in ("n", "no", "niI"):
+            if k in ("<C-o>", "<Tab>", "<C-i>", "<C-r>") and k != "<C-r>" or k in "mq@'`&*#nNQ/?:": ph = 4
+            if mode == "no" and k in "ia" or mode != "no" and k in ("v", "V", "<C-v>"): ph = max(ph, 3)
+        ed.key(k); m = ed.call("nvim_get_mode"); prev, mode, waits = k, m["mode"], m["blocking"]
+    return ph
+
+
+def hard():
+    for n, l in enumerate(open(SPIKE + "hard.tsv")):
+        if l.startswith("#") or not l.strip(): continue
+        family, text, keys, tag, what = l.rstrip("\n").split("\t")
+        yield {"id": "hard.tsv %d, %s" % (n + 1, what), "family": family, "text": text.replace("\\n", "\n").replace("\\t", "\t") + "\n", "keys": keys}
+
+
+def generated():
+    """A sample that never changes: three cases for each row."""
+    rows = gen.rows()
+    for i in range(3 * len(rows)):
+        c = gen.case("recorded", i, rows[i % len(rows)], 2)
+        yield {"id": "generated %d, %s %s" % (i, *c["row"][:2]), "phase": c["row"][3], "family": c["row"][2], "text": c["text"], "keys": gen.plain(c["before"] + c["focus"] + c["after"])}
+
+
+# --- recordings ---
+def squeeze(states):
+    """Only what changes from one state to the next, and a digest in place of a long value."""
+    out, last = [], {}
+    for s in states:
+        s = {k: digest(v) if len(v) > 300 else v for k, v in sorted(s.items())}  # in order, so that recording again shows what changed
+        out.append({**{k: v for k, v in s.items() if last.get(k) != v}, **{k: None for k in last if k not in s}})
+        last = s
+    return out
+
+
+def expand(states):
+    out, last = [], {}
+    for s in states:
+        last = {k: v for k, v in {**last, **s}.items() if v is not None}
+        out.append(last)
+    return out
+
+
+def record(_):
+    ask("", "")
+    for name, items in (("sessions", sessions([2, 3, 4])), ("hard", hard()), ("generated", generated())):
+        lines, text = [], None
+        for c in items:
+            if "phase" not in c: c["phase"] = phase_of(c["text"], c["keys"], c["family"])
+            ref = ask(c["text"], c["keys"])
+            if "runaway" in ref: print("left out, it does not end: %s %s" % (c["id"], c["keys"])); continue
+            c["walk"], c["states"] = ref["walk"], squeeze(ref["states"])
+            t = c.pop("text")
+            if t != text: c["text"] = text = t  # else the text of the line before
+            lines.append(json.dumps(c, ensure_ascii=False))
+        os.makedirs(RECORDED, exist_ok=True)
+        with open(RECORDED + name + ".jsonl", "w") as f: f.write("\n".join(lines) + "\n")
+        print("recorded/%s.jsonl: %d answers of Neovim" % (name, len(lines)))
+    # The phase of each case from the help needs Neovim once as well, so it is a column of the file.
+    lines = open(HERE + "/help.tsv").read().splitlines()
+    for i, l in enumerate(lines):
+        if l.startswith("#"): continue
+        f = l.split("\t"); f[0] = str(phase_of(unesc(f[2]), f[3], "")); lines[i] = "\t".join(f)
+        miss = unlike_help(ask(unesc(f[2]), f[3])["states"][0], f[4:])
+        if miss: sys.exit("Neovim breaks its help: %s: %s" % (l, miss))
+    open(HERE + "/help.tsv", "w").write("\n".join(lines) + "\n")
+    print("check/help.tsv: Neovim gives all %d answers of its help" % sum(not l.startswith("#") for l in lines))
+
+
+def recorded(name):
+    text = None
+    for l in open(RECORDED + name + ".jsonl"):
+        c = json.loads(l); text = c["text"] = c.get("text", text); c["states"] = expand(c["states"]); yield c
+
+
+# --- make test ---
+def unlike_help(state, want):
+    return "; ".join("%s is %s, the help says %s" % (k, state.get(k, "nothing"), v) for k, v in zip(want[::2], want[1::2]) if state.get(k, "nothing") != v)
+
+
+def from_help():
+    """Cases whose answer was worked out from Neovim's help, and Neovim gives the same."""
+    for l in open(HERE + "/help.tsv"):
+        if l.startswith("#"): continue
+        phase, tag, text, keys, *want = l.rstrip("\n").split("\t")
+        miss = unlike_help(ENG.ask(unesc(text), keys, [0, 0])[0], want)
+        yield int(phase), "help tag %s: text %s keys %s: %s" % (tag, text, keys, miss) if miss else None
+
+
+def our_rules():
+    """What only PROTOCOL.md promises."""
+    def wire(*lines): return subprocess.run(ENG.argv, input="\n".join(lines) + "\n", capture_output=True, text=True).stdout
+    odd = "a\\\\b\\x01\\x7f é日\\n"
+    rules = [("a text comes back as it went in", "text " + odd + "\n" in wire("text " + odd, "state")),
+             ("an empty text and one empty line are not the same", "text \n" in wire("text ", "state") and "text \\n\n" in wire("text \\n", "state")),
+             ("a new text leaves nothing from the one before", "text b\n" in wire("text a", "key x", "text b", "state")),
+             ("a state ends with a line end", wire("state").endswith("\nend\n")),
+             ("an unknown line, key and escape are errors", [l[:6] for l in wire("foo", "key <Foo>", "text \\q").split("\n")] == ["error "] * 3 + [""]),
+             ("every key of the protocol is known", "error" not in wire(*["key " + k for k in re.findall("<[A-Z][^>]*>", open(HERE + "/PROTOCOL.md").read()) if k != "<C-x>"], "key <lt>", "key  ", "key é"))]
+    return [(0, None if ok else "our rule: " + what) for what, ok in rules]
+
+
+def test(_):
+    results = [("Neovim, recorded: " + n, [(c["phase"], (lambda d: d and "%s: text %s keys %s: %s" % (c["id"], esc(c["text"][:200]), c["keys"], show(d)))(
+        compare(c, ENG.ask(c["text"], c["keys"], c["walk"])))) for c in recorded(n)]) for n in ("sessions", "hard", "generated")]
+    results += [("the published help", list(from_help())), ("our own rule", our_rules())]
+    bad = [m for _, rs in results for ph, m in rs if m and ph not in NOT_BUILT]
+    for m in bad[:50]: print("FAILS  " + m)
+    if len(bad) > 50: print("and %d more" % (len(bad) - 50))
+    print("%-30s %7s %7s %10s" % ("source of the answer", "checks", "pass", "not built"))
+    print("%-30s %7d %7s %10s   make parity asks it" % ("Neovim, live", 0, "-", "-"))
+    for name, rs in results:
+        on = [m for ph, m in rs if ph not in NOT_BUILT]
+        print("%-30s %7d %7d %10d" % (name, len(on), on.count(None), len(rs) - len(on)))
+    if NOT_BUILT: print("NOT BUILT: phase %s. Their checks do not count above. The list is check/not-built." % ", ".join(map(str, NOT_BUILT)))
+    return bool(bad)
+
+
+# --- make parity ---
+def judge(c):
+    """One generated case, asked live."""
+    before, focus, after = (gen.plain(gen.balance(c[k])) for k in ("before", "focus", "after"))
+    keys = before + focus + after
+    ref = ask(c["text"], keys)
+    if "runaway" in ref: return "runaway", "message" in ENG.ask(c["text"], keys, [0, 0])[0], None
+    diff = compare(ref, ENG.ask(c["text"], keys, ref["walk"]))
+    # The command does something if the case ends in another way without it.
+    without = ask(c["text"], before + after)
+    does = "runaway" in without or without["walk"] != ref["walk"] or any(set(differ(a, b)) - {"message"} for a, b in zip(ref["states"], without["states"]))
+    return "does" if does else "nothing", diff is None, diff and diff[1]
+
+
+def one_case(a): seed, i, row, phase = a; return row, a, judge(gen.case(seed, i, row, phase))
+
+
+def one_shrink(a):
+    a, names = a
+    c = gen.case(*a)
+    def bad(text, keys):
+        ref = ask(text, keys)
+        if "runaway" in ref: return None
+        d = compare(ref, ENG.ask(text, keys, ref["walk"]))
+        return d if d and d[1] == names else None  # the same kind of difference, or the shortest form is of another one
+    text, keys = gen.shrink(c["text"], gen.balance(c["before"] + c["focus"] + c["after"]), bad)
+    d = bad(text, keys)
+    return a[2], text, keys, show(d) if d else "steady only in the long form"
+
+
+def one_step(c):
+    ref = ask(c["text"], c["keys"])
+    d = compare(ref, ENG.ask(c["text"], c["keys"], ref["walk"]))
+    return c["id"], d and show(d)
+
+
+def pct(a, b): return "%6.2f%%" % (100 * a / b) if b else "      -"
+
+
+def parity(o):
+    phase = o.phase or (NOT_BUILT[0] if NOT_BUILT else 4)
+    fams = o.family.split(",") if o.family else [f for f, p in gen.PHASE.items() if p <= phase]
+    if set(fams) - set(gen.PHASE): sys.exit("no such family. There are: " + " ".join(gen.PHASE))
+    seed = o.seed or "%08x" % random.SystemRandom().getrandbits(32)
+    by = {f: [r for r in gen.rows() if r[2] == f and (o.family or r[3] <= phase) and (not o.row or r[1] == o.row)] for f in fams}
+    by = {f: random.Random(seed + f).sample(rs, len(rs)) for f, rs in by.items() if rs}
+    if not by: sys.exit("no row fits")
+    print("seed %s. The same cases again: make parity SEED=%s COUNT=%d PHASE=%d%s%s" % (seed, seed, o.count, phase, " FAMILY=" + o.family if o.family else "", " ROW='%s'" % o.row if o.row else ""), flush=True)
+    fams = list(by); start = time.time()
+    todo = [(seed, i, by[f][i // len(fams) % len(by[f])], phase) for i in range(o.count) for f in [fams[i % len(fams)]]]
+    with multiprocessing.Pool(JOBS) as pool:
+        if not o.family and not o.row:
+            steps = pool.map(one_step, sessions(range(2, phase + 1)), 1)
+            print("\nReal sessions, step by step: %d of %d steps agree" % (sum(not d for _, d in steps), len(steps)))
+            seen = set()
+            for i, d in steps:
+                if d and i.split(",")[0] not in seen: seen.add(i.split(",")[0]); print("  first difference in %s: %s" % (i, d))
+        res = pool.map(one_case, todo, 4)
+        rows, fam, quiet, run, bad = (collections.defaultdict(lambda: [0, 0]) for _ in range(5))
+        failed, endless = collections.defaultdict(list), []
+        for row, a, (kind, ok, names) in res:
+            if kind == "runaway": run[0][0] += ok; run[0][1] += 1; endless.append(a); continue
+            if kind == "nothing": quiet[row[2]][0] += ok; quiet[row[2]][1] += 1
+            if kind == "does" or not ok:
+                for d, k in ((rows, row), (fam, row[2])): d[k][0] += ok; d[k][1] += 1
+            if not ok: failed[row].append((a, names))
+        print("\nAgreement by row, the worst first")
+        for row, (a, b) in sorted(rows.items(), key=lambda x: (x[1][0] / x[1][1], x[0])): print("  %s %4d of %-4d %-17s %-13s %s" % (pct(a, b), a, b, row[0], row[2], row[1]))
+        never = [r for rs in by.values() for r in rs if r not in rows]
+        print("\nRows never tried, or only where they do nothing: %d%s" % (len(never), "".join("\n  %-17s %-13s %s" % (r[0], r[2], r[1]) for r in never)))
+        pick = [x for n in range(o.shrink) for fs in failed.values() for x in fs[n:n + 1]][:o.shrink]
+        found = {}
+        for row, text, keys, d in pool.imap_unordered(one_shrink, pick): found.setdefault((text, keys), (row, d))
+        print("\nThe shortest form of %d of %d differences, %d distinct. One case again: python3 check/check.py one TEXT KEYS" % (len(pick), sum(map(len, failed.values())), len(found)))
+        for (text, keys), (row, d) in sorted(found.items(), key=lambda x: (x[1][0][2], len(x[0][1]))): print("  %s\ttext %s\tkeys %s\t%s" % (row[2], esc(text), keys, d))
+        pool.close(); pool.join()
+    print("\nAgreement by family")
+    for f in fams: print("  %s %5d of %-5d %s" % (pct(*fam[f]), *fam[f], f))
+    a, b = (sum(x[i] for x in fam.values()) for i in (0, 1))
+    qa, qb = (sum(x[i] for x in quiet.values()) for i in (0, 1))
+    print("\nCommands that do nothing in Neovim, such as fx without an x: %d of %d agree. The others are in the numbers above too." % (qa, qb))
+    print("Cases that never end: %d. They count nowhere. The engine reported %d of them." % (run[0][1], run[0][0]))
+    for e in endless: x = gen.case(*e); print("  text %s\tkeys %s" % (esc(x["text"]), gen.plain(x["before"] + x["focus"] + x["after"])))
+    print("OVERALL %s, %d of %d cases, %d s" % (pct(a, b).strip(), a, b, time.time() - start))
+    if NOT_BUILT: print("NOT BUILT: phase %s" % ", ".join(map(str, NOT_BUILT)))
+
+
+def one(o):
+    ref = ask(unesc(o.text), o.keys)
+    if "runaway" in ref: print("Neovim does not end")
+    got = ENG.ask(unesc(o.text), o.keys, ref.get("walk", [0, 0]))
+    for name, s in (("Neovim", ref.get("states", [{}])[0]), ("engine", got[0])):
+        print(name); print("".join("  %s %s\n" % x for x in sorted(s.items())), end="")
+    if "states" in ref: d = compare(ref, got); print(show(d) if d else "They agree, undo and redo too.")
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(); s = p.add_subparsers(dest="do", required=True)
+    s.add_parser("test"); s.add_parser("record")
+    q = s.add_parser("one"); q.add_argument("text"); q.add_argument("keys")
+    q = s.add_parser("parity")
+    q.add_argument("--count", type=int, default=800); q.add_argument("--family"); q.add_argument("--row"); q.add_argument("--seed")
+    q.add_argument("--phase", type=int, help="the surrounding commands come from phases up to this one"); q.add_argument("--shrink", type=int, default=40, help="how many differences to shorten")
+    o = p.parse_args()
+    try: code = globals()[o.do](o)
+    finally: nvim.close(); ENG.close()
+    sys.exit(code or 0)
