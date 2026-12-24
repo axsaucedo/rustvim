@@ -213,7 +213,7 @@ local c = vim.fn.getpos('.')
 s.cursor = { c[2], c[3] - 1 }
 for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./:'):gmatch('.') do
   local kind = vim.fn.getregtype(r)
-  if kind ~= '' then s.reg[r] = { (kind:gsub('\22', '^V')), (vim.fn.getreg(r, 1):gsub('\128\253.', '')) } end
+  if vim.fn.getreg(r) ~= '' then s.reg[r] = { (kind:gsub('\22', '^V')), (vim.fn.getreg(r, 1):gsub('\128\253.', '')) } end
 end
 for m in ('abcdefghijklmnopqrstuvwxyz[]<>^.\''):gmatch('.') do
   local p = vim.fn.getpos("'" .. m)
@@ -242,7 +242,7 @@ class Neovim(Pipe):
         # The options come before the file. After it, "set endofline" would hide that the final newline is missing.
         self.start(['/opt/homebrew/bin/nvim', '--embed', '-u', 'NONE', '-i', 'NONE', '-n', '--cmd', 'set shell=/usr/bin/false',
                     '--cmd', 'source ' + OPTIONS, '--cmd', QUIET, 'text'], cwd=self.dir.name, env=self.env)
-        self.read = self.safe = self.sent = self.ids = 0
+        self.read = self.safe = self.ids = 0
         self.mode, self.last, self.text, self.typed, self.stale = 'n', '', text, [], False
         self.call('nvim_ui_attach', 80, 24, {})
         self.call('nvim_exec_lua', SETUP, [])
@@ -282,21 +282,22 @@ class Neovim(Pipe):
             self.key(k)
 
     def key(self, k):
-        inserting, last, self.last = self.mode[0] in 'iR' and self.safe == self.sent, self.last, k
-        self.sent += 1
+        inserting, last, self.last = self.mode[0] in 'iR' and self.safe == self.read, self.last, k
+        need = self.read + 1
         # A macro keeps a control key that is sent by name in another spelling than a typed one.
         self.call('nvim_input', chr(ord(k[3].upper()) & 31) if re.fullmatch('<C-[a-z]>', k) else k)
         start = time.time()
         ask = start + (2 if inserting and k not in ('<C-o>', '<C-v>', '<C-q>', '<C-r>', '<C-g>') else 0.01)
-        while self.safe < self.sent:
+        while self.safe < need:
             if time.time() < ask:
                 if self.buf or select.select([self.job.stdout], [], [], ask - time.time())[0]:
                     self.next()
                 continue
             # There is no SafeState in the middle of a command: before a waited key, after an operator, a register or CTRL-O.
             mode, blocking = self.call('nvim_get_mode')[1::2]
-            half = self.read >= self.sent and last != '@' and (mode[:2] in ('no', 'ni') or last == '"')
-            if blocking or half or self.read >= self.sent and time.time() > start + 2:
+            # The mapping of a visual @ reads the register by itself, and on_key hears nothing of the @ before that.
+            half = self.read >= need and last != '@' and (mode[:2] in ('no', 'ni') or last == '"') or k == '@' and mode == 'V'
+            if blocking or half or self.read >= need and time.time() > start + 2:
                 self.mode = mode
                 break
             ask = time.time() + 0.02
