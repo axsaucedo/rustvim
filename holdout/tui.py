@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the holdout checks of the terminal program on a real pty, or with --prove check the emulator here against a live Neovim.
 
-Usage: tui.py [--program PATH] [--brief] [--only WORDS] | --prove
+Usage: tui.py [--program PATH] [--brief] [--only WORDS] | --prove | --faults
 """
 import argparse, array, collections, fcntl, json, os, pty, re, select, shutil, signal, socket, struct, subprocess, sys, tempfile, termios, time, unicodedata
 
@@ -16,7 +16,8 @@ MODES = ('NORMAL', 'INSERT', 'REPLACE', 'VISUAL', 'V-LINE', 'V-BLOCK', 'COMMAND'
 NEON, NEON_GROUND = (184, 44, 255), (55, 13, 77)
 PURPLE, BLUE, PINK, SELECTED = (168, 112, 255), (0, 176, 255), (255, 94, 135), (50, 34, 77)
 BRIGHT, NAME, DIM = (230, 230, 230), (176, 176, 186), (150, 150, 150)
-AMBER, GREEN = (251, 183, 41), (41, 201, 121)
+AMBER, GREEN, RED = (251, 183, 41), (41, 201, 121), (255, 92, 92)
+GROUND = (30, 20, 48)
 
 
 # --- The terminal
@@ -423,6 +424,17 @@ class Terminal:
             k = typed(k)
             self.send((k.replace('[', 'O', 1) if self.screen.modes.get(1) and re.fullmatch(r'\x1b\[[A-DHF]', k) else k).encode())
 
+    def frames(self, key):
+        """Types one key and gives what was read in the next 1.2 s: the time, the status line and all the rest."""
+        self.settle()
+        os.write(self.master, typed(key).encode())
+        end, out = time.time() + 1.2, []
+        while time.time() < end:
+            if self.pump(0.005):
+                y = self.screen.rows - 2
+                out.append((time.time(), list(self.screen.cells[y]), [list(line) for n, line in enumerate(self.screen.cells) if n != y]))
+        return out
+
     def settle(self):
         end = time.time() + LIMIT + 4
         while self.pump(QUIET):
@@ -476,7 +488,7 @@ class Terminal:
         return tuple(map(int, found[0])) if len(found) == 1 else None
 
     def mode(self, want):
-        got = re.findall(r'(?<![\w-])(%s)(?![\w-])' % '|'.join(MODES), self.status())
+        got = re.findall(r'(?<![\w(-])(\(INSERT\)|%s)(?![\w)-])' % '|'.join(MODES), self.status())
         return '' if got == [want] else 'the status line should say %s: %r' % (want, self.status())
 
     def says(self, words, there=True):
@@ -538,6 +550,8 @@ def cells(line):
             out += [' '] * (8 - len(out) % 8)
         elif c < ' ' or c == '\x7f':
             out += ['^', chr(ord(c) ^ 64)]
+        elif '\x80' <= c < '\xa0':
+            out += '<%x>' % ord(c)
         elif not width(c):
             out[-1 - (out[-1] == '')] += c
         else:
@@ -545,10 +559,13 @@ def cells(line):
     return out
 
 
+FAULT = {}  # what to plant in standin.py
+
+
 def environment(**more):
     home = ROOT + '/tmp/home'
     return dict(PATH='/usr/bin:/bin', LC_ALL='en_US.UTF-8', TERM='xterm-256color', COLORTERM='truecolor', HOME=home,
-                **{'XDG_%s_HOME' % n: home + '/' + n for n in ('CONFIG', 'DATA', 'STATE', 'CACHE')}, **more)
+                **{'XDG_%s_HOME' % n: home + '/' + n for n in ('CONFIG', 'DATA', 'STATE', 'CACHE')}, **FAULT, **more)
 
 
 # --- The checks
@@ -657,6 +674,9 @@ SAVES = [
     ('wide and combining characters', '界面 wide\ncafe\N{COMBINING ACUTE ACCENT} au lait\n😀 face\n', 'xj03lxjA 漢字<Esc>ggP:w<CR>'),
     ('control characters and a NUL', 'a\0b\x01c\x1b[31m\x7f\nsecond\n', 'jx:w<CR>'),
     ('a byte order mark', '\N{ZERO WIDTH NO-BREAK SPACE}one\ntwo\n', 'x:w<CR>'),
+    ('a byte order mark before CRLF', '\N{ZERO WIDTH NO-BREAK SPACE}one\r\ntwo\r\n', 'jx:w<CR>'),
+    ('the cursor starts after the indent', '\t  one\n', 'x:w<CR>'),
+    ('the cursor starts on a line of blanks', '   \none\n', 'iX<Esc>:w<CR>'),
     ('a line of 20,000 characters', 'word ' * 4000 + '\nshort\n', '$xj~:w<CR>'),
 ]
 
@@ -730,20 +750,81 @@ def _(d):
         t.restored()
 
 
-@check('files', 'a file that is hard to write is saved, or it says that it is not')
+@check('files', 'a file in a folder that may not be written is saved, since the file itself may be')
 def _(d):
     os.mkdir(d.path('shut'))
     d.write('shut/old.txt', 'one\n')
     os.chmod(d.path('shut'), 0o555)
-    d.write('locked.txt', 'one\n')
-    os.chmod(d.path('locked.txt'), 0o444)
-    for name in ('shut/old.txt', 'locked.txt'):
-        t = d.edit(None, 'x:w<CR>', name=name)
-        t.see(lambda: t.at(1, 1, 'ne'))
-        same(b'one\n' if '[+]' in t.status() else b'ne\n', d.read(name))
-        need('[+]' not in t.status() or t.last(), 'it is not saved and nothing is said')
-    same(oct(0o444), oct(os.stat(d.path('locked.txt')).st_mode & 0o7777), 'the permissions')
-    same(['locked.txt', 'shut'], sorted(os.listdir(d.dir)), 'the folder')
+    d.edit(None, 'x:wq<CR>', name='shut/old.txt').ended()
+    same(b'ne\n', d.read('shut/old.txt'))
+
+
+@check('files', 'a file without write permission is refused by :w and by :w!')
+def _(d):
+    d.write('some.txt', 'one\n')
+    os.chmod(d.path('some.txt'), 0o444)
+    t = d.edit(None, 'x')
+    for line in (':w<CR>', ':w!<CR>', ':wq<CR>', ':x<CR>'):
+        t.keys(line)
+        t.see(lambda: t.message() or t.says('[+]') or t.at(1, 1, 'ne'))
+        same(b'one\n', d.read('some.txt'))
+    same(oct(0o444), oct(os.stat(d.path('some.txt')).st_mode & 0o7777), 'the permissions')
+    same(['some.txt'], os.listdir(d.dir), 'the folder')
+
+
+@check('files', 'a file that changed on disk is kept by :w and goes with :w!')
+def _(d):
+    # The second one has the same length and time, so only the bytes tell.
+    for other in (b'the work of another\n', b'two\n'):
+        d.write('some.txt', 'one\n')
+        was = os.stat(d.path('some.txt'))
+        t = d.edit(None, 'x')
+        d.write('some.txt', other)
+        os.utime(d.path('some.txt'), ns=(was.st_atime_ns, was.st_mtime_ns))
+        for line in (':w<CR>', ':wq<CR>', ':x<CR>'):
+            t.keys(line)
+            t.see(lambda: t.message() or t.says('[+]') or t.at(1, 1, 'ne'))
+            same(other, d.read('some.txt'))
+        t.keys(':w!<CR>')
+        t.see(lambda: t.says('[+]', False))
+        same(b'ne\n', d.read('some.txt'))
+        t.keys('x:w<CR>')
+        t.see(lambda: t.says('[+]', False))
+        same(b'e\n', d.read('some.txt'))
+
+
+@check('files', 'a new file that another made meanwhile is kept by :w')
+def _(d):
+    t = d.edit(None, 'ihello<Esc>')
+    d.write('some.txt', 'the work of another\n')
+    t.keys(':w<CR>')
+    t.see(lambda: t.message() or t.says('[+]'))
+    same(b'the work of another\n', d.read('some.txt'))
+
+
+@check('files', 'a file that was only touched is saved')
+def _(d):
+    t = d.edit('one\n', 'x')
+    os.utime(d.path('some.txt'), (10 ** 9, 10 ** 9))
+    t.keys(':w<CR>')
+    t.see(lambda: t.says('[+]', False))
+    same(b'ne\n', d.read('some.txt'))
+
+
+@check('files', 'a hard link stays one')
+def _(d):
+    d.write('some.txt', 'one\n')
+    os.link(d.path('some.txt'), d.path('other.txt'))
+    d.edit(None, 'x:wq<CR>').ended()
+    same(b'ne\n', d.read('other.txt'), 'the other name of the file')
+    same(2, os.stat(d.path('some.txt')).st_nlink, 'the number of links')
+
+
+@check('files', 'a byte order mark is not shown')
+def _(d):
+    t = d.edit('\N{ZERO WIDTH NO-BREAK SPACE}one\ntwo\n')
+    t.see(lambda: t.at(1, 1, 'one\ntwo') or t.says('[+]', False))
+    need('\N{ZERO WIDTH NO-BREAK SPACE}'.encode() not in t.screen.raw, 'the mark went out to the terminal')
 
 
 def refused(d, name):
@@ -903,12 +984,36 @@ def _(d):
         t.see(lambda: t.mode('NORMAL'))
 
 
+@check('screen', 'the mode after insert CTRL-O, and while r waits')
+def _(d):
+    t = d.edit('one two\n')
+    for keys, word in (('i<C-o>', '(INSERT)'), ('w', 'INSERT'), ('<Esc>', 'NORMAL'), ('r', 'NORMAL'), ('x', 'NORMAL')):
+        t.keys(keys)
+        t.see(lambda: t.mode(word))
+
+
 @check('screen', 'the cursor has the shape of its mode')
 def _(d):
     t = d.edit('one two\n')
-    for keys, shapes in (('i', (5, 6)), ('<Esc>', (1, 2)), ('R', (3, 4)), ('<Esc>', (1, 2)), ('v', (1, 2)), ('<Esc>', (1, 2)), ('cw', (5, 6))):
+    block, bar, line = (1, 2), (5, 6), (3, 4)
+    for keys, shapes in (('i', bar), ('<Esc>', block), ('R', line), ('<Esc>', block), ('v', block), ('<Esc>', block), (':', bar), ('<Esc>', block), ('/', bar), ('<Esc>', block), ('cw', bar)):
         t.keys(keys)
         t.see(lambda: '' if t.screen.shape in shapes else 'the shape after %s is %d and not one of %s' % (keys, t.screen.shape, shapes))
+
+
+@check('screen', 'the cursor starts on the first character that is not a blank')
+def _(d):
+    t = d.edit('  \tone\ntwo\n')
+    t.see(lambda: t.at(1, 9, '  \tone\ntwo'))
+
+
+@check('screen', 'the cursor is on the last cell of a tab in normal mode and on the first in insert mode')
+def _(d):
+    text = 'ab\ttwo\n\tx'
+    t = d.edit(text + '\n')
+    for keys, line, column in (('ll', 1, 8), ('i', 1, 3), ('<Esc>', 1, 2), ('l', 1, 8), ('j0', 2, 8), ('i', 2, 1), ('<Esc>', 2, 8)):
+        t.keys(keys)
+        t.see(lambda: t.at(line, column, text))
 
 
 @check('screen', 'tabs stop at 8')
@@ -941,6 +1046,19 @@ def _(d):
     t.keys('0fb')
     t.see(lambda: t.at(1, 4, text))
     need(b'\x1b]0;title' not in t.screen.raw, 'an escape sequence of the file went out')
+
+
+@check('screen', 'a character from 128 to 159 shows as its number')
+def _(d):
+    text = 'a\x85b\x9b31mc'
+    t = d.edit(text + '\n', 'fc')
+    t.see(lambda: t.at(1, 14, text))
+
+
+@check('screen', 'the name of the file is shown as safely as its text')
+def _(d):
+    t = d.edit('one\n', name='a\x1b[31m\x85.txt')
+    t.see(lambda: t.at(1, 1, 'one') or t.says('a^[[31m<85>.txt'))
 
 
 @check('screen', 'a long line moves sideways with the cursor')
@@ -1026,6 +1144,16 @@ def _(d):
         before = t.last()
         t.keys(keys)
         t.see(lambda: t.message() or ('' if t.last() not in (before, keys[:-4]) else 'no message') or t.at(1, 1, 'one') or t.mode('NORMAL'))
+
+
+@check('screen', 'a message goes away with the next key')
+def _(d):
+    t = d.edit('one\n', 'x')
+    for keys in ('/nowhere<CR>', ':q<CR>', ':frobnicate<CR>'):
+        t.keys(keys)
+        t.see(lambda: t.message())
+        t.keys('l')
+        t.see(lambda: '' if not t.last() else 'the message is still there: %r' % t.last())
 
 
 @check('screen', 'a macro that records is named')
@@ -1155,9 +1283,11 @@ def between(c, a, b):
     return -0.02 <= t <= 1.02 and all(abs(a[i] + t * (b[i] - a[i]) - c[i]) <= 3 for i in range(3))
 
 
-def palette(t, letters, grounds, pane):
+def palette(t, pane):
     """Every colour that stands on the screen must be one of the look, exactly."""
     s = t.screen
+    letters = {BRIGHT, NAME, DIM, AMBER, GREEN, RED} | ({NEON} if pane else {PURPLE, BLUE, PINK})
+    grounds = {NEON, NEON_GROUND} if pane else {GROUND, SELECTED, PURPLE, BLUE, PINK}
     for y in range(s.rows):
         for x in range(s.cols):
             c, style = s.cells[y][x]
@@ -1165,26 +1295,20 @@ def palette(t, letters, grounds, pane):
             where = 'row %d column %d %r' % (y + 1, x + 1, c)
             if 2 in style.attrs:
                 return '%s is made faint, so its colour is not exact' % where
-            # Very dark purple has no exact value in the look, so any that is dark and of no other hue will do.
-            dark = isinstance(bg, tuple) and max(bg) <= 48 and bg[2] >= bg[0] >= bg[1]
-            if bg is not None and bg not in grounds and (pane or not dark):
+            if bg not in grounds and (bg is not None or y == s.rows - 2):
                 return '%s has the ground %s' % (where, bg)
             if c.strip() == '':
                 continue
             if pane and bg in grounds and fg not in (NEON, BRIGHT):
                 return '%s has the letters %s on a neon ground' % (where, fg)
             line = not pane and unicodedata.name(c[0], '').startswith('BOX DRAWINGS') and isinstance(fg, tuple) and any(between(fg, a, b) for a, b in ((PURPLE, BLUE), (BLUE, PINK), (PINK, PURPLE)))
-            # The look names a red and gives no value.
-            red = y == s.rows - 1 and isinstance(fg, tuple) and fg[0] >= 180 and max(fg[1:]) <= 110
-            if fg is not None and fg not in letters and not line and not red:
+            dark = fg == GROUND and bg in (PURPLE, BLUE, PINK)
+            if fg is not None and fg not in letters and not line and not dark:
                 return '%s has the colour %s' % (where, fg)
-    return ''
-
-
-def glows(t, wanted):
-    s, y = t.screen, t.screen.rows - 2
-    seen = {s.look(y, x)[1] for x in range(s.cols)} | {s.look(y, x)[0] for x in range(s.cols) if s.cells[y][x][0].strip()}
-    return '' if seen & wanted else 'none of %s in the status line, only %s' % (wanted, seen)
+    y, name = s.rows - 2, re.search('|'.join(MODES), t.status())
+    glow = {NEON} if pane else {PURPLE, BLUE, PINK}
+    seen = [set(s.look(y, x)) for x in range(*name.span())] if name else []
+    return '' if seen and all(c & glow for c in seen) else 'the name of the mode does not glow: %s' % seen[:1]
 
 
 def ground_is(t, want):
@@ -1200,7 +1324,7 @@ def _(d):
     t = d.edit('one a two\nthree\n')
     for keys in STATES:
         t.keys(keys)
-        t.see(lambda: palette(t, {PURPLE, BLUE, PINK, BRIGHT, NAME, DIM, AMBER, GREEN}, {SELECTED, PURPLE, BLUE, PINK}, False) or glows(t, {PURPLE, BLUE, PINK}))
+        t.see(lambda: palette(t, False))
 
 
 @check('look', 'outside a ph pane: the ground of a selection')
@@ -1214,7 +1338,7 @@ def _(d):
     t = d.edit('one a two\nthree\n', env=PANE)
     for keys in STATES:
         t.keys(keys)
-        t.see(lambda: palette(t, {NEON, BRIGHT, NAME, DIM, AMBER, GREEN}, {NEON, NEON_GROUND}, True) or glows(t, {NEON, NEON_GROUND}))
+        t.see(lambda: palette(t, True))
     need(PANE['PH_PANE'].encode() not in t.screen.raw, 'the value of PH_PANE is shown')
 
 
@@ -1224,11 +1348,46 @@ def _(d):
     t.see(lambda: ground_is(t, NEON_GROUND))
 
 
+@check('look', 'an error is red')
+def _(d):
+    for env in ({}, PANE):
+        t = d.edit('one\n', env=env)
+        for keys in ('/nowhere<CR>', ':frobnicate<CR>'):
+            t.keys(keys)
+            y = t.screen.rows - 1
+            t.see(lambda: t.message() or ('' if {t.screen.look(y, x)[0] for x, (c, _) in enumerate(t.screen.cells[y]) if c.strip()} == {RED} else 'the error is not in the exact red'))
+
+
+def moves(t, before, key):
+    """What is wrong with the motion after a key, or nothing."""
+    t.keys('<Esc><Esc>' + before)
+    f = t.frames(key)
+    if not f:
+        return 'nothing is drawn after %s' % key
+    start = f[0][0]
+    if f[-1][0] - start > 0.35:
+        return 'it still draws %.2f s after the first frame of %s' % (f[-1][0] - start, key)
+    if any(rest != f[-1][2] and at - start > 0.1 for at, _, rest in f):
+        return 'something else than the status line moves after %s' % key
+    if key == '<C-o>' and all(at - start < 0.015 for (at, now, _), (_, then, _) in zip(f[1:], f) if now != then):
+        return 'the name goes from INSERT to (INSERT) in one step'
+
+
+@check('look', 'the name of the mode is at its place in 200 ms, and then nothing is drawn')
+def _(d):
+    for env in ({}, PANE):
+        t = d.edit('one two\n', env=env)
+        for before, key in (('', 'i'), ('', '<C-v>'), ('', 'R'), ('', ':'), ('i', '<C-o>')):
+            # The laptop is shared, so a slow answer is asked for again. A program that is always late fails three times.
+            wrong = moves(t, before, key) and moves(t, before, key) and moves(t, before, key)
+            need(not wrong, wrong)
+
+
 @check('look', 'NO_COLOR gives no colour, in and outside a ph pane')
 def _(d):
     for env in ({'NO_COLOR': '1'}, {'NO_COLOR': '1', **PANE}):
         t = d.edit('one two three\nfour\n', 'wve', env=env)
-        t.see(lambda: t.selected(block([0], 4, 7)))
+        t.see(lambda: t.selected(block([0], 4, 7)) or ('' if t.ground(0, 4)[1] and not t.ground(0, 0)[1] else 'the selection is not reversed'))
         t.keys('<Esc>gg0')
         for keys in STATES:
             t.keys(keys)
@@ -1337,27 +1496,31 @@ def prove(dir):
     return bad
 
 
-def main():
-    args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    args.add_argument('--program', help='path of the terminal program, target/release/modal if not given')
-    args.add_argument('--brief', action='store_true', help='only the counts, so that a builder does not learn the checks')
-    args.add_argument('--only', default='', help='only checks with these words in their group and name')
-    args.add_argument('--prove', action='store_true', help='check the emulator against what a live Neovim says is on its screen')
-    args = args.parse_args()
-    program = os.path.abspath(args.program or ROOT + '/target/release/modal')
-    if not args.prove and not os.access(program, os.X_OK):
-        # The phases before the terminal program run this too.
-        print('no terminal program yet')
-        sys.exit(bool(args.program))
-    os.makedirs(ROOT + '/tmp/home', exist_ok=True)
-    signal.signal(signal.SIGALRM, run.late)
-    if args.prove:
-        with tempfile.TemporaryDirectory(dir=ROOT + '/tmp') as dir:
-            signal.alarm(run.WHOLE)
-            sys.exit(bool(prove(dir)))
+# Each fault that standin.py can have, and the checks that must see it.
+FAULTS = {
+    'glow': 'look', 'selground': 'look', 'nocolor': 'NO_COLOR', 'noreverse': 'NO_COLOR', 'help-colour': 'usage', 'red': 'is red', 'ground': 'outside a ph pane: purple',
+    'slow': '200 ms', 'nomotion': '200 ms', 'late': '200 ms', 'latin1': 'UTF-8', 'crlf': 'CRLF', 'nofix': 'newline', 'bom': 'mark is not shown', 'indent': 'cursor starts',
+    'link': 'a link', 'rename': 'hard link', 'perm': 'permissions', 'clash': 'on disk is kept', 'stat': 'on disk is kept', 'made': 'made meanwhile', 'force': 'write permission',
+    'alt': ':q with', 'raw': ':q with', 'sigterm': 'signal', 'q': ':q is refused', 'x': ':x writes', 'sticky': 'goes away', 'bytecol': 'wide', 'tab': 'cell of a tab', 'c1': '128',
+    'name': 'the name of the file', 'noscroll': 'the view goes', 'nosideways': 'sideways', 'vline': 'every mode', 'paren': 'CTRL-O', 'r': 'r waits', 'shape': 'shape', 'idle': 'nothing is drawn when',
+}
+
+
+def faults():
+    missed = 0
+    for fault, only in FAULTS.items():
+        FAULT['FAULT'] = fault
+        good, bad = checks(ROOT + '/holdout/standin.py', only, True)
+        missed += not bad
+        print('%-12s %s' % (fault, 'caught by %d of %d' % (bad, good + bad) if bad else 'NOT CAUGHT'), flush=True)
+    return missed
+
+
+def checks(program, only, quiet):
+    """Runs the checks and gives how many pass and how many fail."""
     count = {g: [0, 0] for g in SOURCES}
     for group, name, f in CHECKS:
-        if args.only not in group + ' ' + name:
+        if only not in group + ' ' + name:
             continue
         dir = tempfile.mkdtemp(dir=ROOT + '/tmp')
         d, wrong = Desk(program, dir), None
@@ -1373,12 +1536,37 @@ def main():
                 os.chmod(folder, 0o755)
             shutil.rmtree(dir)
         count[group][bool(wrong)] += 1
-        if wrong and not args.brief:
+        if wrong and not quiet:
             print('FAIL %s: %s: %s' % (group, name, wrong), flush=True)
-    for group, (good, bad) in count.items():
-        if good + bad:
-            print('%-9s passed %3d failed %3d  (%s)' % (group, good, bad, SOURCES[group]))
-    good, bad = (sum(c[i] for c in count.values()) for i in (0, 1))
+    if not FAULT:
+        for group, (good, bad) in count.items():
+            if good + bad:
+                print('%-9s passed %3d failed %3d  (%s)' % (group, good, bad, SOURCES[group]))
+    return [sum(c[i] for c in count.values()) for i in (0, 1)]
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    args.add_argument('--program', help='path of the terminal program, target/release/modal if not given')
+    args.add_argument('--brief', action='store_true', help='only the counts, so that a builder does not learn the checks')
+    args.add_argument('--only', default='', help='only checks with these words in their group and name')
+    args.add_argument('--prove', action='store_true', help='check the emulator against what a live Neovim says is on its screen')
+    args.add_argument('--faults', action='store_true', help='check the checks: each fault planted in standin.py must be caught, in about six minutes')
+    args = args.parse_args()
+    program = os.path.abspath(args.program or ROOT + '/target/release/modal')
+    os.makedirs(ROOT + '/tmp/home', exist_ok=True)
+    signal.signal(signal.SIGALRM, run.late)
+    if args.prove:
+        with tempfile.TemporaryDirectory(dir=ROOT + '/tmp') as dir:
+            signal.alarm(run.WHOLE)
+            sys.exit(bool(prove(dir)))
+    if args.faults:
+        sys.exit(bool(faults()))
+    if not os.access(program, os.X_OK):
+        # The phases before the terminal program run this too.
+        print('no terminal program yet')
+        sys.exit(bool(args.program))
+    good, bad = checks(program, args.only, args.brief)
     print('all       passed %3d failed %3d' % (good, bad))
     sys.exit(bool(bad))
 
