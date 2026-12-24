@@ -15,12 +15,14 @@ The engine is one Rust crate that uses only the standard library. Text, cursor a
 - Keys are fed one at a time. An unfinished command waits in the engine, and the state can be read after every key.
 - The queue knows typed keys from keys that a macro or a mapping puts in. An undo step closes only when a typed key is read, so one `u` takes back a whole macro.
 - Every command ends in ok or failed. A failed one drops the rest of the macro and its counts.
-- Each fed key has a budget of steps. When a macro or a pattern uses it up, the engine stops, reports an error and stays usable. Nothing can hang the caller.
+- Each fed key has a budget of steps. When a macro or a pattern uses it up, the engine stops, reports an error and stays usable. It ends as CTRL-C would: normal mode, the queue empty, and what was changed so far is one undo step. Nothing can hang the caller.
 - Neovim's built-in mappings (`Y`, `&`, insert CTRL-U and CTRL-W, visual `*`, `#` and `@`, `Q`) are part of the engine.
 
 ## Repeat and undo
 
 - `.` replays a recorded command: register, count, operator, motion or the size of the selection, and the insert keys. It is never a difference between two texts. A new count replaces both old counts. CTRL-O in insert mode ends that record and the undo step.
+- `.` follows Neovim where that surprises: after a visual `p` or `P` it deletes the same size and pastes nothing. A `u` inside a macro takes back all that the macro has done so far.
+- A command can cost an undo step and change no text, so steps are never worked out from a difference between two texts.
 - An undo step holds the line changes, the cursor before, and the marks and visual area it moved, so undo brings a deleted line's mark back. `U` keeps its own copy of the line.
 
 ## Patterns
@@ -33,7 +35,7 @@ Our own backtracking matcher over the whole text, so `a\nb` crosses lines. It re
 
 ## What a host sees
 
-Make an editor from text. Send a key: a character, a control key or a named key such as an arrow. Read the text, cursor with its unit, mode, unfinished command, selection (other end and kind), the `:` or `/` line being typed, registers, marks, the last message, whether a macro records, and whether the text changed. An Ex line that the engine does not know, such as `:w` or `:q`, is handed to the host. Options are fixed at Neovim's defaults. Nothing else is public.
+Make an editor from text. Send a key: a character, a control key or a named key such as an arrow. Read the text, cursor with its unit, mode, unfinished command, selection (other end and kind), the `:` or `/` line being typed, registers, marks, the last message, whether a macro records, and whether the text changed. An Ex line that the engine does not know, such as `:w` or `:q`, is handed to the host and counts as ok, so a macro goes on after it. What would ask a person a question in Neovim, a backwards range or the flag `c`, is an error and changes nothing. Options are fixed at Neovim's defaults. Nothing else is public.
 
 ## Folders
 

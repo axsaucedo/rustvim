@@ -32,6 +32,7 @@ One `name value` a line, in any order.
 | `visual` | mode, then line and column of the start and of the cursor, while visual mode is on |
 | `recording` | the register, while a macro records |
 | `cmdline` | `:`, `/` or `?` with what is typed after it, while a line is typed |
+| `host` | an Ex line that the engine handed over since the last typed key. Only our own rule checks it, since Neovim would run the line |
 | `message` | any text, if an error message came since the last typed key. That there is one is compared, its words are not |
 
 Undo is checked by typing `u` and CTRL-R and asking for the state each time.
