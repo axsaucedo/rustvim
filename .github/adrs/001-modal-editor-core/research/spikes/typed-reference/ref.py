@@ -147,8 +147,9 @@ return out
 """
 
 
-# Neovim pauses up to 4 seconds after an error so that a person can read it. These two options remove nearly all of those pauses.
-QUIET = "set noshowmode cmdheight=3 | "
+# Neovim pauses up to 4 seconds after an error so that a person can read it, and in a terminal it stops at "Press ENTER" after several.
+# These options remove the prompt and nearly all pauses. A pause of 1 second is left after an error while a macro is recorded.
+QUIET = "set noshowmode cmdheight=3 messagesopt=wait:0,history:500 | "
 # Where the jump mark starts on an indented first line depends on whether a terminal is attached, so every route sets it.
 START = "call cursor(1, 1) | call setpos(\"''\", [0, 1, 1, 0])"
 
@@ -204,10 +205,10 @@ class Embedded:
         self.p.kill(); self.p.wait(); self.p.stdin.close(); self.p.stdout.close()
 
 
-def fresh(text, extra, ask):
+def fresh(text, extra, ask, options=QUIET):
     """One process for one case. ask() types the keys and says whether the editor is blocked."""
     n = Embedded(text)
-    n.rpc.call("nvim_command", QUIET + START)
+    n.rpc.call("nvim_command", options + START)
     try: return cancel_and_walk(n.rpc, ask(n.rpc), extra)
     except Timeout: return {"timeout": True}
     except EOFError: return {"gone": True}
@@ -226,13 +227,13 @@ def type_keys(rpc, keys):
     return blocked
 
 
-def rpc_case(text, keys, extra=False): return fresh(text, extra, lambda rpc: type_keys(rpc, keys))
+def rpc_case(text, keys, extra=False, options=QUIET): return fresh(text, extra, lambda rpc: type_keys(rpc, keys), options)
 
 
-def normal_case(text, keys, extra=False):
-    """The trap: the same keys through :normal!"""
+def normal_case(text, keys, extra=False, silent="silent! "):
+    """The trap: the same keys through :normal! With silent! an error does not drop the rest of the keys."""
     def ask(rpc):
-        rpc.lua("pcall(vim.cmd, 'normal! ' .. vim.api.nvim_replace_termcodes(..., true, true, true))", keys)
+        rpc.lua("pcall(vim.cmd, '" + silent + "normal! ' .. vim.api.nvim_replace_termcodes(..., true, true, true))", keys)
         return False
     return fresh(text, extra, ask)
 
@@ -285,7 +286,7 @@ def pty_case(text, keys, extra=False, esc_gap=ESC_GAP, key_gap=0.003, paced=True
             time.sleep(esc_gap if t == "<Esc>" else key_gap)
             if paced: ask_mode(rpc, drain, LIMIT)
         os.write(master, b"\x1b[I")
-        return cancel_and_walk(rpc, wait_focus(rpc, drain, LIMIT), extra)
+        return cancel_and_walk(rpc, wait_focus(rpc, drain, 30), extra)
     except Timeout: return {"timeout": True}
     except (EOFError, ConnectionError): return {"gone": True}
     finally:

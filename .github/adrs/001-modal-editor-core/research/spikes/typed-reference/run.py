@@ -2,16 +2,19 @@
 
 run.py record ROUTE SEED N [JOBS]   routes:
   rpc again      a fresh process for each case, one key at a time
-  burst normal   all keys in one nvim_input; all keys through :normal!
+  burst          all keys in one nvim_input
+  normal strict  all keys through "silent! normal!"; the same without silent!
+  nopreview noincsearch   as rpc, with inccommand off; with incsearch off too
   pty slowpty blindpty plainpty   a terminal, waiting for idle between keys; the same but slow; at a fixed pace; that with no option set
   shared shuffled bare            one process for many cases with the reset recipe; in another order; with only a new buffer
   without        the case without its focus command
 run.py compare SEED A B [show]
 run.py shrink SEED A B CASE...
+run.py tally SEED N                           why :normal! differs, needs the routes rpc and normal
 run.py leaks
 run.py effect SEED                            needs the routes rpc and without
 """
-import collections, json, os, random, sys, time
+import collections, json, os, random, re, sys, time
 from concurrent.futures import ProcessPoolExecutor
 import gen, ref
 
@@ -27,6 +30,9 @@ def without(c):
 def work_one(route):
     if route == "slowpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.4, 0.03)
     if route == "blindpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.2, 0.02, False)
+    if route == "strict": return lambda t, k, x: ref.normal_case(t, k, x, "")
+    if route == "nopreview": return lambda t, k, x: ref.rpc_case(t, k, x, ref.QUIET + "set inccommand= | ")
+    if route == "noincsearch": return lambda t, k, x: ref.rpc_case(t, k, x, ref.QUIET + "set inccommand= noincsearch | ")
     if route == "plainpty": return lambda t, k, x: ref.pty_case(t, k, x, 0.2, 0.02, False, "")
     return getattr(ref, ("rpc" if route in ("without", "again") else route) + "_case")
 
@@ -46,7 +52,7 @@ def work(job):
     return out
 
 
-def record(route, seed, ids, jobs=10):
+def record(route, seed, ids, jobs):
     ids = list(ids)
     if route == "shuffled": random.Random(1).shuffle(ids)
     # A shared process gets a long unbroken run of cases, since leaks are what it is there to show.
@@ -78,14 +84,35 @@ def compare(seed, a, b, show=0):
     return core
 
 
-def shrink(seed, i, a, b):
+def why(keys, parts):
+    """Why :normal! answers differently, read off the shortest form of a case."""
+    if {"mode", "pending"} & set(parts): return "command not finished, :normal! ends it"
+    if "recording" in parts or any(re.match("regs:[a-d]$", p) for p in parts) and "q" in keys: return "q records nothing inside :normal!"
+    if re.search(r"[vV*#&YQ]|<C-v>|<C-[wu]>", keys) and not re.search("u$|g-|undo", keys): return "built-in mapping skipped (* # & Y, insert CTRL-W CTRL-U)"
+    if re.search(r"u|U|g-|g\+|<C-r>$|redo", keys): return "undo"
+    return '":' if '":' in keys else "other: " + keys
+
+
+def tally(seed, n):
+    A, B = load(seed, "rpc"), load(seed, "normal")
+    ids = [int(i) for i in A if "timeout" not in A[i] and "timeout" not in B[i] and {"text", "cursor", "mode"} & set(ref.diff(A[i], B[i]))]
+    with ProcessPoolExecutor(12) as pool: got = list(pool.map(shrink, [seed] * n, ids[:n], ["rpc"] * n, ["normal"] * n, [True] * n))
+    print("%d of %d cases end with another text, cursor or mode; the first %d in short form:" % (len(ids), len(A), n))
+    for k, v in collections.Counter(why(*g) for g in got if g).most_common(): print("  %4d %s" % (v, k))
+
+
+def shrink(seed, i, a, b, quiet=False):
     """Drop keys, then lines, while the two routes still differ in the compared state."""
     f = {r: work_one(r) for r in (a, b)}
     c = gen.case(seed, i); keys, text = ref.tokens(c["keys"]), c["text"]
-    def bad(k, t):
+    def diffs(k, t):
         d = ref.diff(f[a](t, "".join(k), True), f[b](t, "".join(k), True)) if k and t else []
         return [x for x in d if not x.startswith("extra:")]
-    if not bad(keys, text): return print(i, "does not differ again")
+    found = diffs(keys, text)
+    if not found: return None if quiet else print(i, "does not differ again")
+    # Follow one part, the gravest, or the search slides to some other small difference.
+    part_ = next((p for p in ("text", "undo", "cursor", "pending") if p in found), found[-1])
+    def bad(k, t): return part_ in diffs(k, t)
     for part in ("keys", "text"):
         size = max(1, len(keys if part == "keys" else text) // 2)
         while size:
@@ -96,7 +123,8 @@ def shrink(seed, i, a, b):
                 if bad(k, t): keys, text = k, t
                 else: j += size
             size //= 2
-    print(i, repr("".join(keys)), text, bad(keys, text))
+    if quiet: return "".join(keys), diffs(keys, text)
+    print(i, repr("".join(keys)), text, diffs(keys, text))
 
 
 LEAKS = [("register", '"ayw', '"ap'), ("small delete", "x", '"-p'), ("last change", "x", "."), ("last insert", "ihi<Esc>", '".p'), ("last insert, CTRL-A", "ihi<Esc>", "i<C-a><Esc>"),
@@ -134,8 +162,9 @@ if __name__ == "__main__":
     os.makedirs(ref.TMP, exist_ok=True)
     cmd, *a = sys.argv[1:]
     if cmd == "record":
-        out = record(a[0], a[1], range(int(a[2])), int(a[3]) if len(a) > 3 else 10)
+        out = record(a[0], a[1], range(int(a[2])), int(a[3]) if len(a) > 3 else 16)
         json.dump(out, open(path(a[1], a[0]), "w"))
+    elif cmd == "tally": tally(a[0], int(a[1]))
     elif cmd == "leaks": leaks()
     elif cmd == "shrink":
         for i in a[3:]: shrink(a[0], int(i), a[1], a[2])
