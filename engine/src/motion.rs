@@ -28,6 +28,9 @@ pub(crate) struct Moved {
     pub fixed_end: bool,
 }
 
+/// How many jumps are kept.
+const JUMPS: usize = 100;
+
 const CHARS: Moved = Moved {
     shape: Shape::Chars,
     inclusive: false,
@@ -159,6 +162,48 @@ impl Editor {
     pub(crate) fn set_jump(&mut self) {
         self.marks.old_jump = self.marks.jump;
         self.marks.jump = self.cursor;
+        if self.jumps.len() == JUMPS {
+            self.jumps.remove(0);
+        }
+        self.jumps.push(self.cursor);
+        self.jump_at = self.jumps.len();
+    }
+
+    /// CTRL-O and CTRL-I. Of the jumps on one line only the latest counts.
+    pub(crate) fn go_through_jumps(&mut self, by: isize) -> Option<()> {
+        let at_end = |e: &Self| e.jump_at == e.jumps.len();
+        let was_at_end = at_end(self);
+        self.thin_jumps();
+        let to = self.jump_at.checked_add_signed(by)?;
+        if to >= self.jumps.len() {
+            return None;
+        }
+        if was_at_end {
+            self.set_jump();
+            self.jump_at -= 1;
+        }
+        self.jump_at = self.jump_at.checked_add_signed(by)?;
+        self.cursor = *self.jumps.get(self.jump_at)?;
+        self.cursor.line = self.cursor.line.min(self.last());
+        self.check_cursor();
+        self.want_cursor = true;
+        Some(())
+    }
+
+    fn thin_jumps(&mut self) {
+        let was_at_end = self.jump_at == self.jumps.len();
+        let old = std::mem::take(&mut self.jumps);
+        for (i, p) in old.iter().enumerate() {
+            if i == self.jump_at {
+                self.jump_at = self.jumps.len();
+            }
+            if !old[i + 1..].iter().any(|later| later.line == p.line) {
+                self.jumps.push(*p);
+            }
+        }
+        if was_at_end {
+            self.jump_at = self.jumps.len();
+        }
     }
 
     /// A jump that went nowhere leaves '' as it was.
@@ -672,6 +717,7 @@ impl Editor {
         let at_end = |p: Pos| p.col >= self.line(p.line).len();
         let mut p = self.cursor;
         for left in (0..n).rev() {
+            let from = p;
             let mut at_text = false; // the place is found, only blanks are left to skip
             let mut stop = false;
             if at_end(p) {
@@ -747,6 +793,9 @@ impl Editor {
                 }
             }
             while !stop && is_blank(self.at(p)) && self.step_char(&mut p) != Step::Stop {}
+            if p == from && left > 0 {
+                return None;
+            }
         }
         Some(p)
     }
@@ -908,17 +957,13 @@ impl Editor {
             let started = *started_in_quotes.get_or_insert(false);
             let byte = |i: usize| bytes.get(i).copied().unwrap_or(0);
             match char_at(line, p.col) {
-                _ if p.col >= line.len() => {
-                    if !line.ends_with('\\') {
-                        in_quotes = false;
-                        started_in_quotes = Some(false);
-                    }
+                _ if p.col >= line.len() && !line.ends_with('\\') => {
+                    in_quotes = false;
+                    started_in_quotes = Some(false);
                 }
-                '"' => {
-                    if use_quotes && !escaped(line, p.col) {
-                        in_quotes = !in_quotes;
-                        started_in_quotes = Some(false);
-                    }
+                '"' if use_quotes && !escaped(line, p.col) => {
+                    in_quotes = !in_quotes;
+                    started_in_quotes = Some(false);
                 }
                 // A character in single quotes is skipped, but not the quote of jon's.
                 '\'' if !forward && p.col > 1 && byte(p.col - 2) == b'\'' => p.col -= 2,

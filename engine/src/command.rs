@@ -327,6 +327,16 @@ impl Editor {
                 self.undo_line();
                 self.want_cursor = true;
             }
+            (None, Key::Ctrl('o') | Key::Tab) => {
+                let by = if c.key == Key::Tab {
+                    n as isize
+                } else {
+                    -(n as isize)
+                };
+                if self.go_through_jumps(by).is_none() {
+                    self.fail();
+                }
+            }
             (None, Key::Char('.')) => self.repeat_last(c.count),
             (None, Key::Char(mode @ ('v' | 'V'))) => self.visual = Some((mode, self.cursor)),
             (None, Key::Ctrl('v')) => self.visual = Some(('\x16', self.cursor)),
@@ -445,6 +455,18 @@ impl Editor {
                         span.inclusive = true;
                     }
                 }
+            }
+        }
+        // A delete over lines that leaves a blank line takes that line too.
+        if operator == 'd'
+            && span.shape == Shape::Chars
+            && span.lines() > 1
+            && !span.forced
+            && !span.empty
+        {
+            let rest = self.line(span.end.line).get(span.stop()..).unwrap_or("");
+            if rest.chars().all(is_blank) && self.in_indent() {
+                span.shape = Shape::Lines;
             }
         }
         self.apply(operator, c.register, span, 1);

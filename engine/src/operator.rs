@@ -36,7 +36,7 @@ impl Span {
     }
 
     /// The byte behind it in the last line.
-    fn stop(&self) -> usize {
+    pub fn stop(&self) -> usize {
         self.end.col + usize::from(self.inclusive)
     }
 }
@@ -216,24 +216,12 @@ impl Editor {
     }
 
     /// for_change leaves an empty line where whole lines were, to type into.
-    fn delete(&mut self, register: Option<char>, mut span: Span, for_change: bool) {
+    fn delete(&mut self, register: Option<char>, span: Span, for_change: bool) {
         if self.empty {
             return;
         }
         if span.empty {
             return self.save_cursor_line();
-        }
-        // A delete over lines that leaves a blank line takes that line too.
-        if span.shape == Shape::Chars
-            && !span.visual
-            && span.lines() > 1
-            && !span.forced
-            && !for_change
-        {
-            let rest = self.line(span.end.line).get(span.stop()..).unwrap_or("");
-            if rest.chars().all(is_blank) && self.in_indent() {
-                span.shape = Shape::Lines;
-            }
         }
         if span.shape != Shape::Lines
             && span.lines() == 1

@@ -129,6 +129,9 @@ impl Editor {
         {
             gone(p, false);
         }
+        for p in &mut self.jumps {
+            gone(p, true);
+        }
         if let Some(area) = &mut m.visual {
             gone(&mut area.start, true);
             gone(&mut area.end, true);
@@ -331,11 +334,7 @@ impl Editor {
         let (saved_cursor, was_empty) = (self.undo.steps[n].cursor, self.undo.steps[n].was_empty);
         let (named, visual) = (self.marks.named, self.marks.visual);
         let empty_before = self.empty;
-        let here = (self.cursor, self.cursor_column());
-        let (old_cursor, old_column) = self
-            .old_column
-            .filter(|(at, _)| *at == self.cursor)
-            .unwrap_or(here);
+        let old_column = (self.cursor, self.cursor_column());
         let mut to_last = false;
         let mut swapped = Vec::with_capacity(blocks.len());
         let mut target: Option<Pos> = None; // where the cursor goes: the topmost line that changed
@@ -418,11 +417,11 @@ impl Editor {
         let step = &mut self.undo.steps[n];
         step.blocks = swapped;
         step.was_empty = empty_before;
-        for i in 0..26 {
+        for (i, old) in named.into_iter().enumerate() {
             if step.named[i].line != 0 {
                 self.marks.named[i] = step.named[i];
             }
-            step.named[i] = named[i];
+            step.named[i] = old;
         }
         if step.visual.is_some() {
             self.marks.visual = step.visual;
@@ -436,14 +435,16 @@ impl Editor {
         } else {
             self.go_to_wanted_column();
         }
-        self.check_cursor();
-        if to_last && self.cursor == old_cursor && self.cursor.line > 1 {
-            // Neovim forgets to count the columns again here, and the next j or k goes by the old one.
-            (self.want, self.want_cursor) = (old_column, false);
-            self.old_column = Some((old_cursor, old_column));
-        } else {
-            self.want_cursor = true;
+        // Neovim compares before it moves the cursor from the middle of a character to its start.
+        if self.cursor.col < self.line(self.cursor.line).len() {
+            self.check_jump();
         }
+        self.check_cursor();
+        if to_last && self.cursor == old_column.0 && self.cursor.line > 1 {
+            // Neovim forgets to count the columns again here, and the next j or k goes by the old one.
+            self.old_column = Some(old_column);
+        }
+        self.want_cursor = true;
     }
 
     /// U: puts the line back as it was before the latest changes in it, and is a change itself.

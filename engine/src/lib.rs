@@ -72,6 +72,9 @@ pub struct Editor {
     want_cursor: bool,
     /// A cursor and the column that Neovim still has for it after an undo.
     old_column: Option<(Pos, usize)>,
+    /// Where CTRL-O and CTRL-I go, the oldest first, and the place in it, which is behind the end after a new jump.
+    jumps: Vec<Pos>,
+    jump_at: usize,
     marks: Marks,
     undo: Undo,
     registers: Registers,
@@ -112,6 +115,8 @@ impl Editor {
             want: 0,
             want_cursor: true,
             old_column: None,
+            jumps: Vec::new(),
+            jump_at: 0,
             marks: Marks {
                 start: first,
                 end,
@@ -309,6 +314,11 @@ impl Editor {
 
     /// The screen column of the cursor. On a tab it is the last one, but the first while typing or selecting.
     fn cursor_column(&self) -> usize {
+        if let Some((at, column)) = self.old_column
+            && at == self.cursor
+        {
+            return column;
+        }
         let line = self.line(self.cursor.line);
         let (first, after) = columns(line, self.cursor.col);
         let on_tab = line.as_bytes().get(self.cursor.col) == Some(&b'\t');
