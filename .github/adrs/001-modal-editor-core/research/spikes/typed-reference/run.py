@@ -105,7 +105,7 @@ def compare(seed, a, b, show=0):
 def why(keys, parts):
     """Why :normal! answers differently, read off the shortest form of a case."""
     if any(re.match("regs:[a-d]$", p) for p in parts) and "q" in keys: return "q records nothing inside :normal!"
-    if re.search(r"[vV*#&YQ]|<C-v>|<C-[wu]>", keys) and not re.search("u$|g-|undo", keys): return "built-in mapping skipped (* # & Y, insert CTRL-W CTRL-U)"
+    if re.search(r"[vV*#&YQ]|<C-v>|<C-[wu]>", keys) and not re.search("u$|g-|undo", keys): return "has a Visual or mapped key (* # & Y @, insert CTRL-W CTRL-U), and :normal! skips mappings"
     if re.search(r"u|U|g-|g\+|<C-r>$|redo", keys): return "undo"
     return '":' if '":' in keys else "other: " + keys
 

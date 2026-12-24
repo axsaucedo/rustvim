@@ -408,6 +408,8 @@ class Shared:
             rpc.call("nvim_command", START); zero(rpc)
             s = cancel_and_walk(rpc, type_keys(rpc, keys), extra)
             if s["recording"]: settle(rpc, "q")
+            # Neovim refuses :edit in the command-line window, so the reset cannot start from there.
+            if rpc.call("nvim_eval", "getcmdwintype()"): self.close(); self.start()
             return s
         except (Timeout, EOFError) as e:
             self.n.close(); self.start()
