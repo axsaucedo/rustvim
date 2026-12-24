@@ -45,6 +45,10 @@ fn state(editor: &Editor) -> String {
     let _ = writeln!(out, "mode {}", editor.mode());
     let _ = writeln!(out, "pending {}", editor.pending() as u8);
     let _ = writeln!(out, "cursor {line} {column}");
+    let _ = writeln!(out, "want {}", editor.wanted_column());
+    for (name, (line, column)) in editor.marks() {
+        let _ = writeln!(out, "mark {name} {line} {column}");
+    }
     out.push_str("end\n");
     out
 }
