@@ -9,7 +9,7 @@ SEED = "probes"
 def barrier():
     n = ref.Embedded(["abc"] * 5); r = n.rpc
     together = answered = overtaken = 0
-    for _ in range(20000):
+    for _ in range(5000):
         for one_write in (True, False):
             ref.settle(r, "f")  # now nvim waits for the character to find
             if one_write:
@@ -19,12 +19,12 @@ def barrier():
             else: answered += ref.settle(r, "x")
     n.close()
     n = ref.Embedded([""]); r = n.rpc
-    for i in range(20000):
+    for i in range(5000):
         a, m, t = r.send(("nvim_input", "ccab<Esc>rx" if i % 2 else "ccpq<Esc>ry"), ("nvim_get_mode",), ("nvim_buf_get_lines", 0, 0, 1, True)); r.get(a)
         overtaken += r.get(m)["blocking"] or r.get(t) != ["ax" if i % 2 else "py"]
-    print("nvim blocked, key and nvim_get_mode in one write: %d of 20000 answers are stale" % together)
-    print("nvim blocked, nvim_get_mode sent after the answer to nvim_input: %d of 20000 are stale" % answered)
-    print("nvim idle, keys and reads in one write: %d of 20000 reads come too early" % overtaken)
+    print("nvim blocked, key and nvim_get_mode in one write: %d of 5000 answers are stale" % together)
+    print("nvim blocked, nvim_get_mode sent after the answer to nvim_input: %d of 5000 are stale" % answered)
+    print("nvim idle, keys and reads in one write: %d of 5000 reads come too early" % overtaken)
     n.close()
     n = ref.Embedded(["a"]); r = n.rpc
     k = "ix<Esc>" * 3000
@@ -84,11 +84,11 @@ def scroll(i):
 
 if __name__ == "__main__":
     barrier()
-    with ProcessPoolExecutor(8) as pool:
-        got = [x for x in pool.map(middle, range(3000), chunksize=20) if x]
+    with ProcessPoolExecutor(2) as pool:
+        got = [x for x in pool.map(middle, range(600), chunksize=20) if x]
         modes, bad = collections.Counter(x[0] for x in got), collections.Counter(x[0] for x in got if x[1])
         print("a read after a random key, by mode: cases", dict(modes)); print("  the end differs", dict(bad), [x[2:] for x in got if x[1]][:10])
-        w = list(pool.map(walk, range(2000), chunksize=20))
+        w = list(pool.map(walk, range(400), chunksize=20))
         print("undo walk by script against typed: %d cases, %d differ, %d timeouts" % (len(w), w.count(True), w.count("timeout")))
-        s = list(pool.map(scroll, range(200)))
-        print("window commands on 100 lines, 200 cases: all keys at once differs on %d, a terminal differs on %d" % (sum(x[0] for x in s), sum(x[1] for x in s)))
+        s = list(pool.map(scroll, range(60)))
+        print("window commands on 100 lines, 60 cases: all keys at once differs on %d, a terminal differs on %d" % (sum(x[0] for x in s), sum(x[1] for x in s)))

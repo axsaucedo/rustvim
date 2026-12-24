@@ -208,7 +208,8 @@ class Embedded:
 def fresh(text, extra, ask, options=QUIET):
     """One process for one case. ask() types the keys and says whether the editor is blocked."""
     n = Embedded(text)
-    n.rpc.call("nvim_command", options + START)
+    # Starting is not part of the case, and a busy machine once took more than 5 seconds for it.
+    n.rpc.call("nvim_command", options + START, limit=60)
     try: return cancel_and_walk(n.rpc, ask(n.rpc), extra)
     except Timeout: return {"timeout": True}
     except EOFError: return {"gone": True}
@@ -321,11 +322,14 @@ def wait_focus(rpc, drain, limit):
     raise Timeout
 
 
+# What no command can clear is set to a known value instead, by typing on a scratch buffer: the last change, insert, substitute,
+# command line, macro and visual size.
+PRIME = "qaq@a:s/x/x/<CR>vdix<Esc>"
 RESET = r"""
 local file, full = ...
 local f = vim.fn
 if full then
-  for r in ('0123456789-abcdefghijklmnopqrstuvwxyz"'):gmatch('.') do f.setreg(r, {}) end
+  for r in ('0123456789-abcdefghijklmnopqrstuvwxyz"'):gmatch('.') do f.setreg(r, '', 'v') f.setreg(r, {}, 'v') end  -- an emptied register still remembers that it was linewise
   f.setreg('/', '')
   vim.v.searchforward = 1
   f.setcharsearch({char = '', forward = 1, ['until'] = 1})
@@ -338,15 +342,17 @@ if full then vim.cmd('clearjumps') f.visualmode(1) end
 
 
 class Shared:
-    """One process for many cases. full=False only loads a new buffer; full=True also runs the whole recipe."""
-    def __init__(self, full=True): self.full = full; self.start()
+    """One process for many cases. full=False only loads a new buffer; full=True also runs the whole recipe; prime also types PRIME."""
+    def __init__(self, full=True, prime=False): self.full, self.prime = full, prime; self.start()
 
     def start(self):
-        self.n = Embedded(); self.n.rpc.call("nvim_command", QUIET)
+        self.n = Embedded(); self.n.rpc.call("nvim_command", QUIET, limit=60)
 
     def case(self, text, keys, extra=False):
         rpc = self.n.rpc
         try:
+            if self.prime:
+                rpc.lua(RESET, put_text(self.n.d, ["xxx"]), True); type_keys(rpc, PRIME)
             rpc.lua(RESET, put_text(self.n.d, text), self.full)
             rpc.call("nvim_command", START)
             s = cancel_and_walk(rpc, type_keys(rpc, keys), extra)
