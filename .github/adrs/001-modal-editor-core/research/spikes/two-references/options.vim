@@ -44,7 +44,7 @@ set nomodeline noautowrite hidden belloff=all more nosplitbelow shortmess=ltToOC
 " cpo-_ gives Neovim the cw special case. cpo-z gives Vim the cw and d special cases. Neither knows the other's flag.
 " jumpoptions=clean is unknown to Vim and is about unloaded buffers only.
 if has('nvim')
-  set cpoptions=aABceFs_ jumpoptions=clean inccommand=nosplit varsofttabstop= vartabstop=
+  set cpoptions=aABceFs_ jumpoptions=clean inccommand= varsofttabstop= vartabstop=
   finish
 endif
 set cpoptions=aABceFsz jumpoptions=

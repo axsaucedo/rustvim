@@ -12,8 +12,8 @@ CMD = {
     'nvim': ['/opt/homebrew/bin/nvim', '-u', 'NONE', '-i', 'NONE', '-n'] + SETUP,
     'vim': ['/usr/bin/vim', '-Nu', 'NONE', '-i', 'NONE', '-n'] + SETUP,
 }
-# A pipe that never ends. With no input at all Vim quits as soon as it waits. Neovim is the opposite and waits for the pipe.
-HOLD = os.pipe()[0]
+# The request nvim_ui_attach(80, 24, {}). With no screen at all Neovim sleeps for a second after an error, and the keys pile up.
+ATTACH = b'\x94\x00\x01\xaenvim_ui_attach\x93\x50\x18\x80'
 # Three Esc leave any mode or prompt before the undo walk.
 TAIL = b'\x1f\x1b\x1b\x1b\x1e'
 
@@ -43,14 +43,22 @@ def ask(editor, text, keys, route='', extra=(), timeout=10):
             return ask_pty(CMD[editor] + list(extra) + ['text'], env, d, keys, out, timeout)
         with open(d + '/keys', 'wb') as f:
             f.write(keys + TAIL)
-        quiet = ['--headless'] if editor == 'nvim' else ['--not-a-term', '-T', 'dumb']
+        quiet = ['--embed'] if editor == 'nvim' else ['--not-a-term', '-T', 'dumb']
         try:
             script = ['-s', 'keys'] if route == 'script' else []
             env['ROUTE'] = '' if script else route
-            subprocess.run(CMD[editor] + quiet + list(extra) + script + ['text'], cwd=d, env=env, timeout=timeout,
-                           stdin=HOLD, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            job = subprocess.Popen(CMD[editor] + quiet + list(extra) + script + ['text'], cwd=d, env=env,
+                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if editor == 'nvim':
+                job.stdin.write(ATTACH)
+                job.stdin.flush()
+            job.wait(timeout)
         except subprocess.TimeoutExpired:
             return None
+        finally:
+            job.kill()
+            job.wait()
+            job.stdin.close()
         return parse(out)
 
 
@@ -99,6 +107,8 @@ def ask_pty(cmd, env, cwd, keys, out, timeout):
 def diff(a, b):
     if a is None or b is None:
         return [] if a is b else ['timeout']
+    if a[b'mode'] != b[b'mode']:
+        return ['mode']
     return [k.decode() for k in a if a[k] != b.get(k)] + [k.decode() for k in b if k not in a]
 
 

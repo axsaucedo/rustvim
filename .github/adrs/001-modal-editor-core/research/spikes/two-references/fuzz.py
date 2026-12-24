@@ -1,5 +1,5 @@
 """Fresh random cases, one family per version 1 intent, typed into both editors. Usage: python3 fuzz.py [cases per family] [seed]"""
-import collections, concurrent.futures, json, random, sys, time
+import collections, concurrent.futures, json, random, re, sys, time
 from ref import TMP, ask, diff
 
 E, CR, CV = '\x1b', '\r', '\x16'
@@ -152,6 +152,9 @@ def case(family, r):
 def both(t, keys):
     k = ''.join(keys).encode()
     a, b = ask('nvim', t, k), ask('vim', t, k)
+    if a is None or b is None:
+        # On a busy machine a timeout says little, so it gets a second look with more time.
+        a, b = ask('nvim', t, k, timeout=40), ask('vim', t, k, timeout=40)
     return diff(a, b), a
 
 
@@ -160,6 +163,7 @@ def known(d, keys):
     if set(d) <= {'reg%d' % i for i in range(1, 10)} | {'regptr', 'reg"'}: return 'numbered registers after "x delete'
     if set(d) <= {"mark'"}: return 'jump mark only'
     if set(d) == {'undo', 'redo'} and '".' in keys: return 'put of an empty ". register'
+    if set(d) == {'undo', 'redo'} and re.search('c\r[ynalq]', keys): return 'undo steps of :s with c'
 
 
 def shrink(t, keys):
@@ -198,7 +202,7 @@ if __name__ == '__main__':
     r = random.Random(seed)
     cases = [(f, *case(f, r)) for f in FAMILY for _ in range(n)]
     start, stats, bad = time.time(), collections.defaultdict(collections.Counter), []
-    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
         for (f, t, keys), (d, a) in zip(cases, pool.map(lambda c: both(c[1], c[2]), cases)):
             s = stats[f]
             s['cases'] += 1

@@ -18,7 +18,7 @@ def run(c):
 
 
 bad = {'nvim': 0, 'vim': 0}
-with concurrent.futures.ThreadPoolExecutor(12) as pool:
+with concurrent.futures.ThreadPoolExecutor(2) as pool:
     for (e, f, t, keys), d in zip(cases, pool.map(run, cases)):
         if d:
             bad[e] += 1

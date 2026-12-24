@@ -82,13 +82,15 @@ elseif $ROUTE == 'feed'
   call timer_start(0, 'Feed')
 elseif $ROUTE == 'input'
   " A Vim script timer does not fire while Neovim waits for the character of f, so this one runs in the event loop.
-  " It sends a key once the last one is read and the editor is idle again, or after 10 ms if a mapping such as [b is holding it.
+  " It sends a key once the last one is read and 3 ms have passed, or after 15 ms if a mapping such as [b may hold it.
+  " After some errors Neovim sleeps for up to a second, and keys sent into that are taken in one gulp.
   lua << trim END
     local keys, timer, sent, read, idle = vim.g.keys, vim.uv.new_timer(), 0, 0, 0
     vim.on_key(function(_, typed) if typed and typed ~= '' then read = sent end end)
     timer:start(1, 1, function()
       idle = idle + 1
-      if idle < (read == sent and 2 or 10) then return end
+      local held = keys[sent] and keys[sent]:match('[][gqZ]')
+      if idle < (read == sent and 3 or held and 15 or 1500) then return end
       sent, idle = sent + 1, 0
       if keys[sent] then vim.api.nvim_input(keys[sent] == '<' and '<lt>' or keys[sent]) else timer:stop() end
     end)

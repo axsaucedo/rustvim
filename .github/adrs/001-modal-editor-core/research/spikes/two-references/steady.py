@@ -7,7 +7,7 @@ n, seed = int(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else random.ra
 r = random.Random(seed)
 cases = [(e, *case(f, r)) for f in FAMILY for _ in range(n) for e in ('nvim', 'vim')]
 bad = {'nvim': 0, 'vim': 0}
-with concurrent.futures.ThreadPoolExecutor(8) as pool:
+with concurrent.futures.ThreadPoolExecutor(2) as pool:
     for (e, t, keys), d in zip(cases, pool.map(lambda c: diff(*(ask(c[0], c[1], ''.join(c[2]).encode()) for _ in 'ab')), cases)):
         if d:
             bad[e] += 1
