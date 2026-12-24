@@ -8,3 +8,5 @@
 - 2026-12-24. A review before the build paid for itself twice. The first showed that random cases could pass the gate without one real macro. The second found six rules that shape the engine's core, such as when an undo step closes.
 - 2026-12-24. The holdout writer had 10 of 116 answers wrong on the first try, against 0 cases of Neovim breaking its own help. An agent that writes expected answers alone would have put those 10 into the checks.
 - 2026-12-24. A spike that used 16 to 24 processes slowed ten other runs on the same laptop. With two jobs the spikes took hours in place of minutes. A shared machine needs its limit in the first brief.
+- 2026-12-24. Asking Neovim for its mode between two keys changes some answers. An early "0 differ" against the terminal hid this, because both sides asked. A comparison proves nothing about a fault that both sides share.
+- 2026-12-24. Two ways to wait for Neovim looked right on thousands of cases and then failed on a busy machine. Load is a test of its own.
