@@ -430,6 +430,7 @@ impl Editor {
             area.start.line = area.start.line.min(last);
             area.end.line = area.end.line.min(last);
         }
+
         self.cursor = target.unwrap_or(Pos { line: MAX, col: 0 });
         self.cursor.line = self.cursor.line.min(last);
         if was_empty && self.lines == [""] {

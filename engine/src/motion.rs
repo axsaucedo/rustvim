@@ -816,7 +816,8 @@ impl Editor {
                 }
             }
             while !stop && is_blank(self.at(p)) && self.step_char(&mut p) != Step::Stop {}
-            if !forward && p == from && left > 0 {
+            let stuck = !forward || self.step_char(&mut p.clone()) == Step::Stop;
+            if p == from && left > 0 && stuck {
                 return None;
             }
         }
