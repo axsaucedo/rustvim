@@ -238,7 +238,9 @@ class Neovim(Pipe):
         self.stop()
         # The text comes from a file, since U remembers what a buffer held before it was filled by a call.
         with open(self.dir.name + '/text', 'w', newline='') as f:
-            f.write(text)
+            f.write(text or '')
+        if text is None:  # a file that does not exist yet
+            os.unlink(f.name)
         # The options come before the file. After it, "set endofline" would hide that the final newline is missing.
         self.start(['/opt/homebrew/bin/nvim', '--embed', '-u', 'NONE', '-i', 'NONE', '-n', '--cmd', 'set shell=/usr/bin/false',
                     '--cmd', 'source ' + OPTIONS, '--cmd', QUIET, 'text'], cwd=self.dir.name, env=self.env)

@@ -28,8 +28,9 @@ record: ## ask Neovim again for the recorded answers
 prove: ## check the checker: Neovim against itself, and planted faults: COUNT=2000 SEED=...
 	@python3 $(CURDIR)/check/prove.py $(if $(filter file,$(origin COUNT)),2000,$(COUNT)) $(SEED)
 
-holdout: build ## the checks written by a separate worker
-	@python3 $(CURDIR)/holdout/run.py --brief $(wildcard $(CURDIR)/holdout/*.json)
+holdout: build ## the checks written by a separate worker, of the engine and then of the terminal program
+	@python3 $(CURDIR)/holdout/run.py --brief $(wildcard $(CURDIR)/holdout/*.json); engine=$$?; \
+	  python3 $(CURDIR)/holdout/tui.py --brief && exit $$engine
 
 lint: build ## format, clippy, FORBIDDEN.md, and no escape codes in plain output
 	@$(CARGO) fmt --check -- --color never
