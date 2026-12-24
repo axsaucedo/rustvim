@@ -180,8 +180,8 @@ STATE = r"""
 local s = { reg = vim.empty_dict(), mark = vim.empty_dict() }
 local lines = vim.api.nvim_buf_get_lines(0, 0, -1, true)
 s.text = table.concat(lines, '\n') .. (vim.bo.endofline and '\n' or '')
--- An empty buffer and a buffer with one empty line look the same but save differently. Only the size tells them apart.
-if #lines == 1 and lines[1] == '' and vim.fn.line2byte(2) < 0 then s.text = '' end
+-- An empty buffer and a buffer with one empty line look the same but save differently. Only the byte count tells them apart.
+if vim.fn.wordcount().bytes == 0 then s.text = '' end
 local c = vim.fn.getpos('.')
 s.cursor = { c[2], c[3] - 1 }
 for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./'):gmatch('.') do
@@ -212,8 +212,9 @@ class Neovim(Pipe):
         # The text comes from a file, since U remembers what a buffer held before it was filled by a call.
         with open(self.dir.name + '/text', 'w', newline='') as f:
             f.write(text)
+        # The options come before the file. After it, "set endofline" would hide that the final newline is missing.
         self.start(['/opt/homebrew/bin/nvim', '--embed', '-u', 'NONE', '-i', 'NONE', '-n', '--cmd', 'set noshowmode shell=/usr/bin/false',
-                    '-S', OPTIONS, 'text'], cwd=self.dir.name, env=self.env)
+                    '--cmd', 'source ' + OPTIONS, 'text'], cwd=self.dir.name, env=self.env)
         self.read = self.sent = 0
         self.ids = 0
         self.call('nvim_ui_attach', 80, 24, {})
