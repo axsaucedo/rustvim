@@ -155,10 +155,11 @@ def both(t, keys):
     return diff(a, b), a
 
 
-def known(d):
+def known(d, keys):
     """Differences recognised from what differs alone. They are counted, not shrunk."""
     if set(d) <= {'reg%d' % i for i in range(1, 10)} | {'regptr', 'reg"'}: return 'numbered registers after "x delete'
     if set(d) <= {"mark'"}: return 'jump mark only'
+    if set(d) == {'undo', 'redo'} and '".' in keys: return 'put of an empty ". register'
 
 
 def shrink(t, keys):
@@ -211,8 +212,8 @@ if __name__ == '__main__':
             print('%-12s %5d cases %5d changed text %4d pending %4d differ' % (f, s['cases'], s['changed'], s['pending'], s['differ']))
         total = sum(s['cases'] for s in stats.values())
         print('agree %d of %d = %.2f%%' % (total - len(bad), total, 100 - 100 * len(bad) / total), flush=True)
-        print('recognised:', dict(collections.Counter(known(b[3]) for b in bad)), flush=True)
-        bad = [b for b in bad if not known(b[3])]
+        print('recognised:', dict(collections.Counter(known(b[3], ''.join(b[2])) for b in bad)), flush=True)
+        bad = [b for b in bad if not known(b[3], ''.join(b[2]))]
         with open(TMP + '/diffs-%d.jsonl' % seed, 'w') as out:
             jobs = {pool.submit(shrink, b[1], b[2]): b for b in bad}
             for job in concurrent.futures.as_completed(jobs):

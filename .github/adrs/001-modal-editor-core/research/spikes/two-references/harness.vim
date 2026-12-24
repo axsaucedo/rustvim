@@ -10,6 +10,8 @@ func! Snap()
   call Put('mode', mode(1))
   call Put('recording', reg_recording())
   call Put('text', getline(1, '$'))
+  " With incsearch the cursor is only a preview while a pattern is being typed.
+  if mode() == 'c' | return | endif
   call Put('cursor', getcurpos()[1:3])
   call Put('want', getcurpos()[4])
   for r in split('" 0 1 2 3 4 5 6 7 8 9 - a b c d e f g h i j k l m n o p q r s t u v w x y z . /')
@@ -80,7 +82,15 @@ elseif $ROUTE == 'feed'
   call timer_start(0, 'Feed')
 elseif $ROUTE == 'input'
   " A Vim script timer does not fire while Neovim waits for the character of f, so this one runs in the event loop.
-  lua local keys, timer, i = vim.g.keys, vim.uv.new_timer(), 0
-        \ timer:start(1, 1, function() i = i + 1
-        \   if keys[i] then vim.api.nvim_input(keys[i] == '<' and '<lt>' or keys[i]) else timer:stop() end end)
+  " It sends a key once the last one is read and the editor is idle again, or after 10 ms if a mapping such as [b is holding it.
+  lua << trim END
+    local keys, timer, sent, read, idle = vim.g.keys, vim.uv.new_timer(), 0, 0, 0
+    vim.on_key(function(_, typed) if typed and typed ~= '' then read = sent end end)
+    timer:start(1, 1, function()
+      idle = idle + 1
+      if idle < (read == sent and 2 or 10) then return end
+      sent, idle = sent + 1, 0
+      if keys[sent] then vim.api.nvim_input(keys[sent] == '<' and '<lt>' or keys[sent]) else timer:stop() end
+    end)
+  END
 endif
