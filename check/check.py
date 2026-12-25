@@ -1,6 +1,6 @@
 """The commands behind make test, parity and record. See PROTOCOL.md and ADR-001."""
 import argparse, collections, json, multiprocessing, os, random, re, subprocess, sys, time
-import gen, nvim, patterns, stress
+import gen, nvim, patterns, stress, tui
 from compare import Engine, compare, differ, digest, show
 from nvim import HERE, ROOT, ask, esc, tokens, unesc
 
@@ -160,7 +160,7 @@ def our_rules():
 def test(_):
     results = [("Neovim, recorded: " + n, [(c["phase"], (lambda d: d and "%s: text %s keys %s: %s" % (c["id"], esc(c["text"][:200]), c["keys"], show(d)))(
         compare(c, ENG.ask(c["text"], c["keys"], c["walk"])))) for c in recorded(n)]) for n in ("sessions", "hard", "generated", "patterns")]
-    results += [("the published help", list(from_help())), ("our own rule", our_rules())]
+    results += [("the published help", list(from_help())), ("our own rule", our_rules()), *tui.results()]
     bad = [m for _, rs in results for ph, m in rs if m and ph not in NOT_BUILT]
     for m in bad[:50]: print("FAILS  " + m)
     if len(bad) > 50: print("and %d more" % (len(bad) - 50))

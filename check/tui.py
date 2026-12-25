@@ -1,8 +1,9 @@
 """Drives the terminal program on a real pty, reads its screen as a terminal would, and looks at the bytes on disk. See tui/README.md."""
-import codecs, fcntl, json, os, re, select, shutil, struct, subprocess, sys, termios, time, unicodedata
+import codecs, fcntl, json, os, re, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
 from nvim import ROOT, tokens
 
 MODAL = ROOT + "/target/release/modal"
+PANICS = ROOT + "/target/release/examples/panics"
 RECORDED = ROOT + "/recorded/tui.jsonl"
 DIR = "%s/tmp/tui/%d" % (ROOT, os.getpid())
 LIMIT = 20  # seconds for anything the program is waited for, long because the machine is shared
@@ -77,12 +78,15 @@ class Term:
 
 class Modal:
     """The program on a pty. It is no controlling terminal, so the program cannot reach the one of whoever runs the checks."""
+    started = []
+
     def __init__(self, *args, size=(80, 24), env={}, argv=None):
         self.master, self.slave = os.openpty()
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0))
         self.before, self.term, self.raw = termios.tcgetattr(self.slave), Term(*size), b""
         self.p = subprocess.Popen([argv or MODAL, *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, start_new_session=True, cwd=DIR,
                                   env={"TERM": "xterm-256color", "PATH": "/nonexistent", "HOME": DIR, **env})
+        self.started.append(self.p)
 
     def pump(self, wait):
         if not select.select([self.master], [], [], wait)[0]: return False
@@ -93,7 +97,7 @@ class Modal:
         end = time.time() + limit
         while not what():
             if time.time() > end: return False
-            if not self.pump(0.05) and self.p.poll() is not None: return bool(what())
+            if not self.pump(0.005) and self.p.poll() is not None: return bool(what())
         return True
 
     def ready(self): return self.until(lambda: not self.term.main and self.status())
@@ -124,6 +128,7 @@ class Modal:
         if code is None: self.p.kill(); self.p.wait()
         while self.pump(0): pass
         self.after = termios.tcgetattr(self.slave)
+        self.after[3] &= ~0x20000000  # PENDIN, which the kernel sets by itself for keys that came before
         os.close(self.master); os.close(self.slave)
         return code
 
@@ -157,7 +162,7 @@ def cases():
     import check
     whole = {}
     for c in check.sessions([2, 3, 4]): whole[c["id"].split(",")[0]] = c
-    for name, c in whole.items(): yield "session " + name, c["text"], c["keys"]
+    for name, c in whole.items(): yield "session " + name, c["text"], c["keys"] + "<Esc>"  # some end while typing
     yield from EDGES
 
 
@@ -165,7 +170,8 @@ def record():
     """What Neovim leaves on disk for the same keys, and where its cursor stands at the start and before the save."""
     import nvim
     ed, lines = nvim.Nvim(fresh=True), []
-    where = lambda: "%d:%d" % tuple(ed.lua("return {vim.fn.line('.'), vim.fn.virtcol('.')}"))
+    # Where the cursor is drawn. virtcol() would be the end of a wide character.
+    where = lambda: "%d:%d" % tuple(ed.lua("vim.wo.wrap = false vim.cmd('redraw') local r = {vim.fn.line('.'), vim.fn.wincol() + vim.fn.winsaveview().leftcol} vim.wo.wrap = true return r"))
     for name, text, keys in cases():
         ed.start(); f = ed.dir + "/real"
         if os.path.exists(f): os.unlink(f)
@@ -212,15 +218,136 @@ def opening():
     yield "a file that is not UTF-8 is left alone", read(bad) == b"caf\xe9\n"
 
 
-RULES = [opening]
+def leaving():
+    f = path("leave", b"one\ntwo")  # without a final newline, so that a save shows
+    def after(keys): m = Modal(f); m.ready(); m.type(keys); return m.end(), m
+    code, m = after(":q<CR>")
+    yield ":q ends with 0 and puts the terminal back", code == 0 and m.put_back()
+    yield "a missing final newline alone is no change, for :q and for :x", read(f) == b"one\ntwo" and after(":x<CR>")[0] == 0 and read(f) == b"one\ntwo"
+    m = Modal(f); m.ready(); m.type("x:q<CR>")
+    yield ":q with changes refuses and says so", m.says("not saved") and m.p.poll() is None
+    m.type("u:q<CR>")
+    yield "undoing back to what is on disk is clean again", m.end() == 0
+    code, m = after("x:q!<CR>")
+    yield ":q! drops the changes", code == 0 and m.put_back() and read(f) == b"one\ntwo"
+    yield ":x saves what changed", after("x:x<CR>")[0] == 0 and read(f) == b"ne\ntwo\n"
+    path("leave", b"one")
+    yield ":wq always writes", after(":wq<CR>")[0] == 0 and read(f) == b"one\n"
+    # The program has no known way to panic from outside, so an example that uses its screen does. A hidden switch in the program would be worse.
+    m = Modal(argv=PANICS); code = m.end()
+    yield "a panic puts the terminal back and then says what happened", code == 101 and m.put_back() and m.raw.rfind(b"on purpose") > m.raw.rfind(b"\x1b[?1049l") > 0
+
+
+def saving():
+    f = path("save", b"one\n"); m = Modal(f); m.ready()
+    path("save", b"other\n"); m.type("x:w<CR>")
+    yield ":w refuses when the file changed on disk", m.says("changed on disk") and read(f) == b"other\n"
+    m.type(":wq<CR>"); refused = m.says("changed on disk")
+    yield ":wq does not leave then", refused and m.p.poll() is None
+    m.type(":w!<CR>")
+    yield ":w! writes over it", m.says("saved") and read(f) == b"ne\n"
+    os.chmod(f, 0o444); m.type("x:w!<CR>")
+    yield "a file without write permission is refused, and the text stays", m.says("not saved") and read(f) == b"ne\n" and "e" == m.term.row(0)
+    os.chmod(f, 0o750); os.link(f, path("hard")); os.symlink(f, path("soft"))
+    m.type(":w<CR>"); m.says("saved, ")
+    yield "a save keeps the permissions and the hard link", stat.S_IMODE(os.stat(f).st_mode) == 0o750 and read(path("hard")) == b"e\n"
+    m.type(":q<CR>"); m.end()
+    m = Modal(path("soft")); m.ready(); m.type("ix<Esc>:wq<CR>"); m.end()
+    yield "a save through a link keeps the link", os.path.islink(path("soft")) and read(f) == b"xe\n"
+    new = path("new"); m = Modal(new); m.ready(); path("new", b"somebody's\n"); m.type("ix<Esc>:w<CR>")
+    yield "a new file that somebody else made is not lost", m.says("changed on disk") and read(new) == b"somebody's\n"
+    m.type(":q!<CR>"); m.end()
+    m = Modal(path("no/such/folder")); m.ready(); m.type("ix<Esc>:wq<CR>")
+    yield "a save that fails says why and does not leave", m.says("not saved") and m.p.poll() is None
+    m.type(":s/x/y/<CR>:foo<CR>")
+    yield "an unknown line is an error", m.says("foo") and m.term.row(0) == "y"
+    m.type(":q!<CR>"); m.end()
+
+
+def screen():
+    wide = "日本語" * 20
+    f = path("screen", ("a\tb\x01\x85\n" + "x" * 100 + "end\n" + wide + "\n" + "".join("line %d\n" % n for n in range(4, 101))).encode())
+    m = Modal(f, size=(40, 12)); m.ready()
+    row = lambda y, s: m.until(lambda: m.term.row(y) == s)
+    at = lambda x, y, shape=2: m.until(lambda: (m.term.x, m.term.y, m.term.shape) == (x, y, shape))
+    word = lambda w: m.until(lambda: w in m.status().split())
+    yield "tabs and control characters are drawn as in the contract", row(0, "a       b^A<85>")
+    yield "a long line is cut at the edge", row(1, "x" * 40) and row(9, "line 10")
+    m.type("l"); yield "on a tab the cursor stands on its last column", at(7, 0) and word("1:8")
+    m.type("i"); yield "and on its first one while typing, with a bar", at(1, 0, 6) and word("1:2") and word("INSERT")
+    m.type("<C-o>"); yield "after CTRL-O the mode is in brackets", word("(INSERT)") and at(7, 0)
+    m.type("<Esc><Esc>R"); yield "replace mode has an underline", word("REPLACE") and at(0, 0, 4)
+    m.type("<Esc>r"); yield "while r waits the mode is NORMAL and the command is shown", word("NORMAL") and word("r") and at(0, 0)
+    m.type("a2\"a"); yield "an unfinished command is shown", m.until(lambda: '2"a' in m.status())
+    m.type("<Esc>j$"); yield "the view moves sideways with the cursor", at(39, 1) and row(1, "x" * 37 + "end")
+    yield "half of a wide character is not drawn, at both edges", row(2, " " + wide[32:51])
+    m.type("j$"); yield "the cursor stands on the first column of a wide character", at(38, 2) and row(2, wide[40:]) and word("3:119")
+    m.type("0"); yield "and back", row(1, "x" * 40) and at(0, 2)
+    m.type("G"); yield "and down", m.until(lambda: "line 100" in [m.term.row(y) for y in range(10)]) and word("100:1")
+    m.type("gg"); yield "and up", row(0, "a       b^A<85>")
+    m.type("jjji"); m.type("ab"); yield "a changed text is marked", m.until(lambda: "[+]" in m.status()) and row(3, "abline 4")
+    m.type("<Esc>u"); yield "and not when it is as before", m.until(lambda: "[+]" not in m.status())
+    m.type("qa"); yield "a macro that records is shown", m.until(lambda: "recording @a" in m.status())
+    m.type("q:abc"); yield "a line is typed in the last row, with a bar", m.until(lambda: m.message() == ":abc") and at(4, 11, 6) and word("COMMAND")
+    m.type("x" * 50); yield "and its end is seen when it is long", m.until(lambda: m.message() == "x" * 39) and at(39, 11, 6)
+    m.type("<CR>"); first = m.until(lambda: "abcxxx" in m.message()); m.type("j")
+    yield "a message goes away with the next key", first and m.until(lambda: m.message() == "")
+    m.settle(); n = len(m.raw); time.sleep(0.6); m.type("<Esc>gg"); m.type("k"); m.settle()
+    idle = len(m.raw); m.type("k"); m.settle()
+    yield "an idle program and a key that changes nothing draw nothing", n < idle == len(m.raw)
+    clears = m.term.clears; m.type("jx"); m.settle()
+    yield "a change draws only what changed", m.term.clears == clears and len(m.raw) - idle < 600
+    yield "every picture is one synchronized update", m.raw.count(b"\x1b[?2026h") == m.raw.count(b"\x1b[?2026l") > 5
+    for size in ((60, 20), (7, 3), (3, 2), (1, 1), (80, 24)):
+        fcntl.ioctl(m.slave, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0)); m.term.resize(*size); n = m.term.clears
+        m.p.send_signal(signal.SIGWINCH)
+        yield "a new size of %d by %d is drawn at once" % size, m.until(lambda: m.term.clears > n) and m.p.poll() is None
+        m.settle(0.05)
+        m.type("jlivx<Esc>vjj<Esc>k:x<Esc>")
+        yield "and keys work in it", m.taken() and m.p.poll() is None
+    m.type("gg"); yield "the text is there again afterwards", m.until(lambda: m.term.row(9) == "line 10")
+    m.type(":q!<CR>"); yield "and it leaves", m.end() == 0
+
+
+def size():
+    f = path("many", "".join("line %d of a file that is long\n" % n for n in range(10000)).encode())
+    m = Modal(f); m.ready(); m.type("5000Gzz"); m.settle(); times = []
+    for k in tokens("ihello world<Esc>jjddkwx" * 3):
+        n, start = len(m.raw), time.time(); os.write(m.master, sent(k))
+        m.until(lambda: len(m.raw) > n); times.append(time.time() - start); m.settle(0.01)
+    typical = sorted(times)[len(times) // 2]
+    yield "a key in a file of 10,000 lines is on the screen in %.1f ms, 30 at most" % (typical * 1000), typical < 0.03
+    m.type(":q!<CR>"); m.end()
+    f = path("huge", b"a line of text\n" * 100000); m = Modal(f); m.ready(); m.type("Gox<Esc>ggdd:w<CR>")
+    yield "a file of 100,000 lines", m.says("saved") and read(f) == b"a line of text\n" * 99999 + b"x\n"
+    m.type(":q<CR>"); m.end()
+    f = path("paste", b""); m = Modal(f); m.ready(); m.type("i"); text = "".join("word %d " % n + "\r" * (n % 9 == 0) for n in range(700))[:5000]
+    data = text.encode()
+    while data:  # as a terminal does, which reads the picture while it sends
+        data = data[os.write(m.master, data[:200]):]; m.until(m.taken)
+    m.type("<Esc>:w<CR>")
+    yield "a paste of 5,000 characters", m.says("saved") and read(f).decode() == text.replace("\r", "\n") + "\n"
+    m.type(":q<CR>"); m.end()
+
+
+RULES = [opening, leaving, saving, screen, size]
 
 
 def results():
     """For make test: the checks under their source of truth, as check.py wants them."""
     os.makedirs(DIR, exist_ok=True)
+    def late(*_): raise RuntimeError("no answer for %d s" % (6 * LIMIT))
     def ask(kind, group):
-        try: return [(5, None if ok else "terminal, %s: %s" % (kind, what)) for what, ok in group()]
-        except Exception as e: return [(5, "terminal, %s: %s: %s: %s" % (kind, group.__name__, type(e).__name__, e))]
+        out, old = [], signal.signal(signal.SIGALRM, late)
+        try:
+            signal.alarm(6 * LIMIT)
+            for what, ok in group(): out.append((5, None if ok else "terminal, %s: %s" % (kind, what))); signal.alarm(6 * LIMIT)
+        except Exception as e: out.append((5, "terminal, %s: %s: %s: %s" % (kind, group.__name__, type(e).__name__, e)))
+        finally:
+            signal.alarm(0); signal.signal(signal.SIGALRM, old)
+            for p in Modal.started:
+                if p.poll() is None: p.kill(); p.wait()
+        return out
     only = os.environ.get("ONLY", "")
     out = [("Neovim, recorded: terminal", ask("beside Neovim", beside_neovim) if only in "beside_neovim" else []),
            ("our own rule: terminal", [r for g in RULES if only in g.__name__ for r in ask("our rule", g)])]
