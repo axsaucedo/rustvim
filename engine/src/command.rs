@@ -137,6 +137,37 @@ pub(crate) fn literal(keys: &[Key]) -> Option<(Result<char, Key>, usize)> {
     None
 }
 
+/// The count that keys start with, and how many keys it takes. <Del> takes back a digit.
+fn read_count(keys: &[Key]) -> (usize, usize) {
+    let mut count = 0;
+    for (i, key) in keys.iter().enumerate() {
+        count = match key {
+            Key::Char(d @ '0'..='9') if *d != '0' || count > 0 => {
+                (count * 10 + *d as usize - '0' as usize).min(99_999_999)
+            }
+            Key::Delete if count > 0 => count / 10,
+            _ => return (count, i),
+        };
+    }
+    (count, keys.len())
+}
+
+/// The operator that a key stands for behind what was typed of the command.
+fn operator_of(c: &Command, k: char, selecting: bool) -> Option<char> {
+    match (c.prefix, k) {
+        (None, 'd' | 'c' | 'y' | '<' | '>') => Some(k),
+        (None, 'x' | 'X' | 'D') if selecting => Some('d'),
+        (None, 's' | 'S' | 'C' | 'R') if selecting => Some('c'),
+        (None, 'Y') if selecting => Some('y'),
+        (None, 'J' | 'I' | 'A') if selecting => Some(k),
+        (Some('g'), 'J') if selecting => Some('j'),
+        (None, '~' | 'u' | 'U') if selecting || c.operator == Some(k) => Some(k),
+        (Some('g'), '~' | 'u' | 'U') => Some(k),
+        (Some('z'), 'y') => Some('z'),
+        _ => None,
+    }
+}
+
 /// names says whether q is followed by the name of a register, as it is when it starts to record.
 fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
     let mut c = Command::of(Key::Esc);
@@ -148,22 +179,12 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
                 blocks,
             })
         };
-        let mut count = 0usize;
-        let mut started = false;
-        let key = loop {
-            let Some(key) = keys.get(at) else {
-                return wait(&c, started);
-            };
-            at += 1;
-            count = match key {
-                Key::Char(d @ '0'..='9') if *d != '0' || count > 0 => {
-                    (count * 10 + *d as usize - '0' as usize).min(99_999_999)
-                }
-                Key::Delete if count > 0 => count / 10,
-                _ => break *key,
-            };
-            started = true;
+        let (count, used) = read_count(&keys[at..]);
+        at += used;
+        let Some(&key) = keys.get(at) else {
+            return wait(&c, used > 0);
         };
+        at += 1;
         if count > 0 {
             c.count = (c.count.max(1) * count).min(99_999_999);
         }
@@ -221,19 +242,7 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
                 }
             };
         }
-        let operator = match (c.prefix, k) {
-            (None, 'd' | 'c' | 'y' | '<' | '>') => Some(k),
-            (None, 'x' | 'X' | 'D') if selecting => Some('d'),
-            (None, 's' | 'S' | 'C' | 'R') if selecting => Some('c'),
-            (None, 'Y') if selecting => Some('y'),
-            (None, 'J' | 'I' | 'A') if selecting => Some(k),
-            (Some('g'), 'J') if selecting => Some('j'),
-            (None, '~' | 'u' | 'U') if selecting || c.operator == Some(k) => Some(k),
-            (Some('g'), '~' | 'u' | 'U') => Some(k),
-            (Some('z'), 'y') => Some('z'),
-            _ => None,
-        };
-        if let Some(operator) = operator {
+        if let Some(operator) = operator_of(&c, k, selecting) {
             let same = |o: char| if o == 'z' { 'y' } else { o };
             if selecting || c.operator.map(same) == Some(same(operator)) {
                 (c.operator, c.prefix, c.whole) = (Some(operator), None, true);
