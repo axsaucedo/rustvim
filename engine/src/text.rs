@@ -3,6 +3,9 @@
 /// As a wanted column it means the end of every line, as a column of a mark the end of a whole line.
 pub(crate) const MAX: usize = i32::MAX as usize;
 
+/// The first of the characters that stand for a single byte from 128 on, which spells a key in a register. A String holds no such byte.
+pub(crate) const KEY_BYTE: char = '\u{10ff80}';
+
 /// A line from 1 and a byte offset in it. Line 0 means that a mark is not set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Pos {
@@ -60,7 +63,7 @@ pub(crate) fn width(c: char, column: usize) -> usize {
     match c {
         '\t' => 8 - column % 8,
         c if (c as u32) < 32 || c as u32 == 127 => 2,
-        c if (0x80..0xa0).contains(&(c as u32)) => 4,
+        c if (0x80..0xa0).contains(&(c as u32)) || c >= KEY_BYTE => 4,
         c if wide(c) => 2,
         _ => 1,
     }
@@ -125,7 +128,8 @@ pub(crate) fn is_word(c: char) -> bool {
 
 /// Characters of one class make a word: 0 for blanks, 1 for punctuation, 2 for letters, and one for each script without blanks.
 pub(crate) fn class(c: char) -> u32 {
-    match c as u32 {
+    let code = c as u32;
+    match if c >= KEY_BYTE { code & 0xff } else { code } {
         0
         | 0x09
         | 0x20

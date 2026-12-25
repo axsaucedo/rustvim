@@ -107,7 +107,7 @@ fn shown(character: &str, columns: usize) -> String {
     match c as u32 {
         9 => " ".repeat(columns),
         n @ (0..32 | 127) => format!("^{}", (n as u8 ^ 64) as char),
-        n @ 0x80..0xa0 => format!("<{n:02x}>"),
+        n @ (0x80..0xa0 | 0x10ff80..) => format!("<{:02x}>", n & 0xff),
         // The terminal gives them no column of their own, and some turn the direction of what follows.
         0x200b..=0x200f | 0x2028..=0x202e | 0x2060..=0x206f | 0xfeff => "\u{b7}".into(),
         _ => {

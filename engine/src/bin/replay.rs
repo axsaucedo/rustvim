@@ -39,14 +39,15 @@ fn main() -> io::Result<()> {
 }
 
 fn state(editor: &Editor) -> String {
-    let (line, column) = editor.cursor();
+    let (line, column) = place(editor, editor.cursor());
     let mut out = String::new();
     let _ = writeln!(out, "text {}", escape(&editor.text()));
     let _ = writeln!(out, "mode {}", control(editor.mode().to_string()));
     let _ = writeln!(out, "pending {}", editor.pending() as u8);
     let _ = writeln!(out, "cursor {line} {column}");
     let _ = writeln!(out, "want {}", editor.wanted_column());
-    for (name, (line, column)) in editor.marks() {
+    for (name, at) in editor.marks() {
+        let (line, column) = place(editor, at);
         let _ = writeln!(out, "mark {name} {line} {column}");
     }
     for (name, kind, lines) in editor.registers() {
@@ -66,10 +67,11 @@ fn state(editor: &Editor) -> String {
     }
     if let Some(s) = editor.selection() {
         let mode = control(s.mode.to_string());
+        let (start, cursor) = (place(editor, s.start), place(editor, s.cursor));
         let _ = writeln!(
             out,
             "visual {mode} {} {} {} {}",
-            s.start.0, s.start.1, s.cursor.0, s.cursor.1
+            start.0, start.1, cursor.0, cursor.1
         );
     }
     if let Some(name) = editor.recording() {
@@ -86,6 +88,17 @@ fn state(editor: &Editor) -> String {
     }
     out.push_str("end\n");
     out
+}
+
+/// A line and the byte in it as the text above spells it, where a byte of a key takes one and not four.
+fn place(editor: &Editor, (line, column): (usize, usize)) -> (usize, usize) {
+    let text = editor.lines().get(line - 1).map_or("", |l| l);
+    let bytes = text
+        .char_indices()
+        .take_while(|(at, c)| at + c.len_utf8() <= column)
+        .filter(|(_, c)| *c >= '\u{10ff80}')
+        .count();
+    (line, column - 3 * bytes)
 }
 
 fn control(mode: String) -> String {
