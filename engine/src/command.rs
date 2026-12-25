@@ -418,6 +418,10 @@ impl Editor {
         if trims {
             operator = 'y';
         }
+        if operator == 'd' && c.prefix.is_none() && matches!(c.key, Key::Char('p' | 'o')) {
+            // dp and do carry changes between two windows.
+            return self.error("The text is not part of a diff");
+        }
         let old_want = self.want;
         let from = self.cursor;
         let moved = if c.whole {
