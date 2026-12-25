@@ -365,9 +365,6 @@ impl Editor {
             } else {
                 self.paragraph_ends(start)
             };
-        if one_line && self.visual.is_some_and(|(mode, _)| mode == 'V') {
-            return self.more_paragraphs(count, around);
-        }
         let mut left = count - usize::from(!around && blank);
         while left > 0 {
             left -= 1;
@@ -387,6 +384,9 @@ impl Editor {
             while (around || blanks) && end < last && self.blank_line(end + 1) {
                 end += 1;
             }
+        }
+        if one_line && self.visual.is_some_and(|(mode, _)| mode == 'V') {
+            return self.more_paragraphs(count, around);
         }
         if !blank && around && !self.blank_line(end) {
             while start > 1 && self.blank_line(start - 1) {
