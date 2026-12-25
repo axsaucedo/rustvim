@@ -1,5 +1,5 @@
 """The commands behind make test, parity and record. See PROTOCOL.md and ADR-001."""
-import argparse, collections, json, multiprocessing, os, random, re, subprocess, sys, time
+import argparse, collections, glob, json, multiprocessing, os, random, re, subprocess, sys, time
 import gen, nvim, patterns, stress, tui
 from compare import Engine, compare, differ, digest, show
 from nvim import HERE, ROOT, ask, esc, tokens, unesc
@@ -162,6 +162,11 @@ def test(_):
         compare(c, ENG.ask(c["text"], c["keys"], c["walk"])))) for c in recorded(n)]) for n in ("sessions", "hard", "generated", "patterns")]
     results += [("the published help", list(from_help())), ("our own rule", our_rules()), *tui.results()]
     bad = [m for _, rs in results for ph, m in rs if m and ph not in NOT_BUILT]
+    # An accepted difference still counts as a miss below and is named on every run. It only does not stop the run.
+    known = [i for f in sorted(glob.glob(ROOT + "/exceptions/*.md")) for i in re.findall(r"^- \*\*Recorded:\*\* (.*)$", open(f).read(), re.M)]
+    still = [i for i in known if any(m.startswith(i + ":") for m in bad)]
+    bad = [m for m in bad if not any(m.startswith(i + ":") for i in still)] + ["%s passes now, so take it out of exceptions/" % i for i in known if i not in still]
+    if still: print("ACCEPTED, STILL A MISS: " + "; ".join(still))
     for m in bad[:50]: print("FAILS  " + m)
     if len(bad) > 50: print("and %d more" % (len(bad) - 50))
     print("%-30s %7s %7s %10s" % ("source of the answer", "checks", "pass", "not built"))
