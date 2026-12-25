@@ -389,11 +389,10 @@ impl Editor {
         self.cursor = Pos { line: end, col: 0 };
         let start = Pos {
             line: start,
-            col: if self.visual.is_some() {
-                self.visual.map_or(0, |(_, p)| p.col)
-            } else {
-                0
-            },
+            col: self
+                .visual
+                .filter(|(_, p)| p.line == start)
+                .map_or(0, |(_, p)| p.col),
         };
         self.found(start, self.last_inclusive, Some('V'))
             .map(|m| Moved {

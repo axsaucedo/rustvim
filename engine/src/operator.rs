@@ -265,7 +265,9 @@ impl Editor {
                 self.save_cursor_line();
                 self.go_to_text(true);
                 self.cut_line(false);
-                self.forget_line();
+                if span.lines() > 1 {
+                    self.forget_line();
+                }
             }
             Shape::Lines => {
                 self.remove_lines(span.lines(), true);
