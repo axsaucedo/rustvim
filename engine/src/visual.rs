@@ -156,6 +156,9 @@ impl Editor {
             (None, Key::Char(new @ ('v' | 'V'))) => self.change_mode(mode, new, start),
             (None, Key::Ctrl('v' | 'q')) => self.change_mode(mode, '\x16', start),
             (Some('g'), Key::Char('v')) => self.select_again(),
+            (Some('g'), Key::Char('n' | 'N')) => {
+                self.select_match(&c);
+            }
             (None, Key::Char('m')) => self.set_mark(c.arg),
             (None, Key::Char('q')) => self.record_macro(c.arg),
             (None, Key::Char('@')) if mode == 'V' => self.play_on_lines(c.arg, start),
