@@ -1,0 +1,11 @@
+[package]
+name = "embed"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Its own workspace, so that it sees the engine as an outside program does.
+[workspace]
+
+[dependencies]
+engine = { path = "../../engine" }

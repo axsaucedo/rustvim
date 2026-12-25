@@ -8,6 +8,7 @@ The engine is one Rust crate that uses only the standard library. Text, cursor a
 
 - Text is a list of lines, not a rope, since Vim's own rules are about lines and the files are small. Whether the text ends in a newline is kept beside it.
 - A position is a line and a byte offset, as Neovim reports it. One shared function turns a byte offset into a screen column (tab stops at 8, wide characters 2). `j`, `k` and blocks work in screen columns, and `$` keeps an endless wanted column.
+- A text may hold bytes that are not UTF-8, since Neovim records such bytes in a macro after `f`, `t` and `r` and we follow it. The engine keeps each as one private character, `U+10FF80` for byte 80 and so on, and the documentation of `text()` says so. A host that writes bytes turns them back.
 - A character is a base with its combining marks, everywhere, patterns included.
 
 ## Keys
@@ -35,7 +36,7 @@ Our own backtracking matcher over the whole text, so `a\nb` crosses lines. It re
 
 ## What a host sees
 
-Make an editor from text. Send a key: a character, a control key or a named key such as an arrow. Read the text, cursor with its unit, the wanted column that `j` and `k` aim for, mode, unfinished command, selection (other end and kind), the `:` or `/` line being typed, registers, marks, the last message, whether a macro records, and whether the text changed. An Ex line that the engine does not know, such as `:w` or `:q`, is handed to the host and counts as ok, so a macro goes on after it. What would ask a person a question in Neovim, a backwards range or the flag `c`, is an error and changes nothing. Options are fixed at Neovim's defaults. Nothing else is public.
+Make an editor from text. Send a key: a character, a control key or a named key such as an arrow. Read the text, cursor with its unit, the wanted column that `j` and `k` aim for, mode, unfinished command, selection (other end and kind), the `:` or `/` line being typed, registers, marks, the last message, whether a macro records, and whether the text changed. An Ex line that the engine does not know, such as `:w` or `:q`, is handed to the host at once: the engine stops in front of the next key of a macro until the host has acted and says whether it worked. So `:w` in a macro saves the text as it is at that moment, and a `:w` that fails ends the macro, as in Neovim. A host that says nothing before the next typed key counts as ok. What would ask a person a question in Neovim, a backwards range or the flag `c`, is an error and changes nothing. Options are fixed at Neovim's defaults. Nothing else is public.
 
 ## Folders
 

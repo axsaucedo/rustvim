@@ -28,7 +28,7 @@ class Engine:
         lines, self.buf, s = self.buf.decode("utf-8", "replace").split("\n")[:-2], b"", {}
         for l in lines:
             n = 5 if l.startswith("reg ") else 6 if l.startswith("mark ") else l.find(" ")
-            s[l[:n]] = l[n + 1:]
+            s[l[:n]] = (s["host"] + "\n" if l.startswith("host ") and "host" in s else "") + l[n + 1:]  # the one name that can come twice
         return s
 
     def close(self):

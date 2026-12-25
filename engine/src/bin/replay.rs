@@ -7,6 +7,7 @@ use std::io::{self, BufRead, Write};
 fn main() -> io::Result<()> {
     let mut out = io::stdout().lock();
     let mut editor = Editor::new("");
+    let mut hosts = Vec::new();
     for line in io::stdin().lock().lines() {
         let line = line?;
         let (command, rest) = line.split_once(' ').unwrap_or((&line, ""));
@@ -14,6 +15,7 @@ fn main() -> io::Result<()> {
             "text" => match unescape(rest) {
                 Some(text) => {
                     editor = Editor::new(&text);
+                    hosts.clear();
                     continue;
                 }
                 None => "the text is not UTF-8 or has an unknown escape",
@@ -21,12 +23,17 @@ fn main() -> io::Result<()> {
             "key" => match key(rest) {
                 Some(key) => {
                     editor.key(key);
+                    hosts.clear();
+                    while let Some(line) = editor.host_line() {
+                        hosts.push(line.to_string());
+                        editor.host_done(true);
+                    }
                     continue;
                 }
                 None => "unknown key",
             },
             "state" => {
-                out.write_all(state(&editor).as_bytes())?;
+                out.write_all(state(&editor, &hosts).as_bytes())?;
                 out.flush()?;
                 continue;
             }
@@ -38,7 +45,7 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
-fn state(editor: &Editor) -> String {
+fn state(editor: &Editor, hosts: &[String]) -> String {
     let (line, column) = place(editor, editor.cursor());
     let mut out = String::new();
     let _ = writeln!(out, "text {}", escape(&editor.text()));
@@ -80,7 +87,7 @@ fn state(editor: &Editor) -> String {
     if let Some(line) = editor.command_line() {
         let _ = writeln!(out, "cmdline {}", escape(&line));
     }
-    if let Some(line) = editor.host_line() {
+    for line in hosts {
         let _ = writeln!(out, "host {}", escape(line));
     }
     if let Some(message) = editor.message() {

@@ -1,6 +1,38 @@
 //! The editing engine of a Vim-like editor. It knows nothing about a terminal, a file or a test.
 //!
 //! Make an [`Editor`] from a text, send it one [`Key`] at a time, and read what became of the text, the cursor and the rest after any of them.
+//!
+//! ```
+//! use engine::{Editor, Key};
+//!
+//! let mut editor = Editor::new("one two\nthree\n");
+//! let keys = [Key::Char('d'), Key::Char('w'), Key::Char(':'), Key::Char('w'), Key::Enter];
+//! let mut saved = String::new();
+//! for key in keys {
+//!     editor.key(key);
+//!     // Lines such as :w are the host's. A macro can hold several, so ask again after each.
+//!     while let Some(line) = editor.host_line().map(str::to_string) {
+//!         let known = line == "w";
+//!         if known {
+//!             saved = editor.text();
+//!         } else {
+//!             eprintln!("not a command here: {line}");
+//!         }
+//!         editor.host_done(known);
+//!     }
+//!     if let Some(message) = editor.message() {
+//!         eprintln!("{message}");
+//!     }
+//! }
+//! assert_eq!(saved, "two\nthree\n");
+//! assert_eq!((editor.mode(), editor.cursor()), ("n", (1, 0)));
+//! ```
+//!
+//! # After each key
+//!
+//! [`Editor::host_line`], [`Editor::message`] and [`Editor::text_changed`] tell only of the last typed key, so read them after every one,
+//! also in the middle of a paste. Everything else can be read whenever it is needed. A line number is from 1 and a column in a line is a
+//! byte offset from 0. For screen columns there is [`cells`].
 
 mod cmdline;
 mod command;
@@ -31,8 +63,10 @@ pub use text::cells;
 /// One key as a person types it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
+    /// A character. A control character is the key that sends it: `\r` is Enter, `\n` NewLine, `\t` Tab, U+001B Esc, NUL CTRL-@ and U+0001
+    /// CTRL-A. So a text can be typed as its characters, but an Esc in it ends insert mode.
     Char(char),
-    /// CTRL and a small letter or one of @ [ ] ^ _. CTRL-M is Enter, CTRL-I is Tab, CTRL-J is NewLine and CTRL-[ is Esc.
+    /// CTRL and a letter, large or small, or one of @ [ \ ] ^ _. CTRL-M is Enter, CTRL-I is Tab, CTRL-J is NewLine and CTRL-[ is Esc.
     Ctrl(char),
     Esc,
     Enter,
@@ -55,7 +89,12 @@ pub enum Key {
     CtrlEnd,
 }
 
-/// Where a visual selection starts and where the cursor is, each as a line from 1 and a byte offset.
+/// Where a visual selection starts and where the cursor is, each as a line from 1 and a byte offset. Either can be the first one.
+///
+/// Both ends are selected. An end is where its character starts, so add the length of that character, with its combining marks, to cut the
+/// text out. An end can also stand behind the last character of its line, as after `v$` or in an empty line. Then the line end is selected.
+/// By line the offsets do not matter. A block goes over the screen columns of both ends, and to the end of every line after `$`, when
+/// [`Editor::wanted_column`] is 2147483647.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection {
     /// v by character, V by line, CTRL-V (U+0016) by block
@@ -68,6 +107,8 @@ pub struct Selection {
 const STEPS: usize = 30_000_000;
 /// What a line and a key cost beside their bytes.
 const EACH: usize = 50;
+/// What a line for the host costs. It may write a file, so a macro without an end must not come to millions of them.
+const HOST: usize = STEPS / 10_000;
 
 /// An editor that holds one text.
 pub struct Editor {
@@ -133,7 +174,10 @@ pub struct Editor {
 }
 
 impl Editor {
-    /// A text without a final newline keeps that, and an empty one has no line at all.
+    /// A text without a final newline keeps that, and an empty one has no line at all. With the first character typed into an empty text it
+    /// has one line, with a final newline.
+    ///
+    /// Only `\n` ends a line. A `\r` stays in the text as a character, so a host takes it out of a file with CRLF and puts it back.
     pub fn new(text: &str) -> Editor {
         let body = text.strip_suffix('\n').unwrap_or(text);
         let lines: Vec<String> = body.split('\n').map(String::from).collect();
@@ -188,12 +232,15 @@ impl Editor {
 
     /// Types one key.
     pub fn key(&mut self, key: Key) {
+        // A host that does not answer has nothing against it.
+        while self.host.is_some() {
+            self.host_done(true);
+        }
         // A step of undo ends when a person types the next command, so that all that one key sets off is one step.
         if self.insert.as_ref().is_none_or(|i| i.moved) {
             self.close_step();
         }
         self.message = None;
-        self.host = None;
         self.text_changed = false;
         self.steps = STEPS;
         self.by_hand = true;
@@ -202,26 +249,30 @@ impl Editor {
         self.take(key);
         self.by_hand = false;
         self.play_waiting();
-        self.macros.runs = false;
-        self.seen_column = Some((self.cursor, self.cursor_column()));
     }
 
-    /// Types the keys that wait.
+    /// Types the keys that wait, up to a line for the host.
     fn play_waiting(&mut self) {
-        loop {
+        while self.host.is_none() {
             let key = if let Some(key) = self.pushed.pop_front() {
                 self.macros.mapped = false;
                 key
             } else if let Some(key) = self.macros.playing.pop_front() {
                 (self.macros.runs, self.macros.mapped) = (true, true);
                 key
-            } else {
+            } else if self.macros.lines.is_empty() {
+                self.macros.runs = false;
+                self.seen_column = Some((self.cursor, self.cursor_column()));
                 break;
+            } else {
+                self.end_line();
+                self.play_next_line();
+                continue;
             };
             // Most keys walk over their line once.
             if !self.charge(EACH + self.line(self.cursor.line).len() / 8) {
                 self.stop();
-                break;
+                continue;
             }
             self.take(key);
         }
@@ -239,6 +290,7 @@ impl Editor {
     fn stop(&mut self) {
         self.typed.clear();
         self.fail();
+        self.macros.lines.clear();
         if self.insert.is_some() {
             self.plain_key(Key::Ctrl('c'));
         }
@@ -278,6 +330,11 @@ impl Editor {
         } else {
             self.command_key();
         }
+        self.end_command();
+    }
+
+    /// Looks whether a command is over, and with it the leave that CTRL-O gave.
+    fn end_command(&mut self) {
         if self.insert.is_none() && self.typed.is_empty() {
             self.check_jump();
         }
@@ -310,6 +367,9 @@ impl Editor {
     }
 
     /// The whole text, with its final newline if it has one.
+    ///
+    /// A recorded macro can hold bytes that are not UTF-8, as in Neovim, and it can be pasted. Each such byte is one character here, U+10FF80
+    /// for 80 and so on up to U+10FFFF for FF. A host that writes bytes turns them back.
     pub fn text(&self) -> String {
         let mut text = self.lines.join("\n");
         if self.final_newline && !self.empty {
@@ -323,7 +383,20 @@ impl Editor {
         &self.lines
     }
 
-    /// The mode in the short form that Neovim uses, such as "n" for normal mode and "no" behind an operator. CTRL-V is U+0016 in it.
+    /// The mode in the short form that Neovim uses:
+    ///
+    /// | Mode | Meaning |
+    /// |---|---|
+    /// | `n` | normal |
+    /// | `no` | behind an operator such as `d` |
+    /// | `nov` `noV` `no\u{16}` | the same after `v`, `V` or CTRL-V, which force the kind of the motion |
+    /// | `niI` `niR` | normal for one command, after CTRL-O in insert or in replace mode |
+    /// | `i` | insert |
+    /// | `R` | replace, and while `r` waits for its character |
+    /// | `v` `V` `\u{16}` | visual by character, by line and by block |
+    /// | `c` | while a line is typed after `:`, `/` or `?` |
+    ///
+    /// `\u{16}` is one character, U+0016, which CTRL-V sends.
     pub fn mode(&self) -> &'static str {
         if self.cmdline.is_some() {
             return "c";
@@ -365,7 +438,8 @@ impl Editor {
                 || self.unfinished().is_some_and(|w| w.blocks))
     }
 
-    /// Line from 1 and byte offset in it from 0.
+    /// Line from 1 and byte offset in it from 0. In normal mode it is where a character starts. In insert and visual mode it can also be
+    /// behind the last character, where the offset is the length of the line.
     pub fn cursor(&self) -> (usize, usize) {
         (self.cursor.line, self.cursor.col)
     }
@@ -427,7 +501,7 @@ impl Editor {
     }
 
     /// The registers that hold something, each with its kind and its lines. In ". a line end is a NUL, and a key without a character starts
-    /// with U+10FF80, as <BS> does with that and "kb".
+    /// with U+10FF80, as Backspace does with that and "kb".
     pub fn registers(&self) -> Vec<(char, RegisterKind, Vec<String>)> {
         self.registers.all()
     }
@@ -448,12 +522,29 @@ impl Editor {
         Some(format!("{}{}", line.kind, line.text))
     }
 
-    /// A line typed after : that the engine does not know, such as w or q, without the colon. It is there until the next key.
+    /// A line typed after : that the engine does not know, such as w or q, without the colon. Every unknown line comes here and is no error
+    /// for the engine, so the host itself says that it does not know one.
+    ///
+    /// A macro waits behind the line until the host calls [`Editor::host_done`], so that :w saves the text as it is now. The next typed key
+    /// stands for `host_done(true)`, and what the macro does then comes before the key.
     pub fn host_line(&self) -> Option<&str> {
         self.host.as_deref()
     }
 
-    /// Whether the last typed key changed the text, also if it reads the same again.
+    /// Says whether the host line worked, and plays on. If it did not, the rest of the macro is dropped, or on selected lines its rest in
+    /// that line. There can be another host line after this.
+    pub fn host_done(&mut self, worked: bool) {
+        if self.host.take().is_none() {
+            return;
+        }
+        if !worked {
+            self.fail();
+        }
+        self.play_waiting();
+    }
+
+    /// Whether the last typed key changed the text, also if it reads the same again. This and [`Editor::message`] count what
+    /// [`Editor::host_done`] played as a part of that key.
     pub fn text_changed(&self) -> bool {
         self.text_changed
     }
