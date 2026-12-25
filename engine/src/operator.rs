@@ -22,8 +22,6 @@ pub(crate) struct Span {
     /// v, V or CTRL-V stood in front of the motion.
     pub forced: bool,
     pub visual: bool,
-    /// zy leaves out the blanks at the end of each line of a block.
-    pub trims: bool,
     /// The first and the last screen column of a block, and whether it goes to the end of every line.
     pub left: usize,
     pub right: usize,
@@ -168,9 +166,9 @@ impl Editor {
                     let s = slice(line, span, 'y');
                     let (text, after) = (
                         &line[s.col..s.col + s.len],
-                        if span.trims { 0 } else { s.after },
+                        if self.trims { 0 } else { s.after },
                     );
-                    let text = if span.trims {
+                    let text = if self.trims {
                         text.trim_end_matches(is_blank)
                     } else {
                         text

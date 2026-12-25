@@ -219,7 +219,6 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
                     (c.prefix, c.key) = (Some(k), *kind);
                     Parsed::Command(c)
                 }
-                _ => Parsed::Wrong,
             };
         }
         let operator = match (c.prefix, k) {
@@ -471,8 +470,8 @@ impl Editor {
         if operator == 'd' && c.prefix.is_none() && matches!(c.key, Key::Char('o' | 'p')) {
             return self.error("There is nothing to compare with");
         }
-        let trims = operator == 'z';
-        if trims {
+        if matches!(operator, 'y' | 'z') {
+            self.trims = operator == 'z';
             operator = 'y';
         }
         if operator == 'd' && c.prefix.is_none() && matches!(c.key, Key::Char('p' | 'o')) {
@@ -534,7 +533,6 @@ impl Editor {
             ..Span::default()
         };
         span.forced = c.force.is_some();
-        span.trims = trims;
         let last = self.line(end.line);
         span.empty = span.shape != Shape::Lines
             && start == end
@@ -631,6 +629,7 @@ impl Editor {
                 .map(|l| crate::text::columns(self.line(l), MAX).1);
             span.right = ends.max().unwrap_or(0);
         }
+        self.edges = (span.left, span.right);
         span.end.col = self.find_column(span.end.line, span.right, true);
         span.start.col = self.find_column(span.start.line, span.left, true);
         self.cursor = span.start;

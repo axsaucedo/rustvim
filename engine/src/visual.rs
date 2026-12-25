@@ -221,11 +221,12 @@ impl Editor {
         } else if wide == '\x16' {
             span.right + 1 - span.left
         } else {
-            let last = self.block_edges(to).1;
+            self.edges.1 = self.block_edges(to).1;
             if from.line == to.line {
-                last + 1 - self.block_edges(from).0
+                self.edges.0 = self.block_edges(from).0;
+                self.edges.1 + 1 - self.edges.0
             } else {
-                last
+                self.edges.1
             }
         };
         let size = Size {
@@ -335,7 +336,9 @@ impl Editor {
                 || matches!(operator, 'y' | 'z')
                     && self.at(span.end) == '\0'
                     && self.at_line_end());
-        span.trims = operator == 'z';
+        if matches!(operator, 'y' | 'z') {
+            self.trims = operator == 'z';
+        }
         self.last_inclusive = true;
         let count = c.count.max(1);
         match operator {
@@ -555,10 +558,8 @@ impl Editor {
                 self.cursor = last;
                 self.check_cursor();
                 let line = self.line(self.cursor.line);
-                // Neovim goes behind the character only if the two ends are in different columns, and never after $.
-                let size = self.repeat.as_ref().and_then(|r| r.size);
-                if size.is_some_and(|s| s.columns != MAX && s.columns != usize::from(s.lines == 1))
-                {
+                // Neovim goes behind the character only if the two ends are in different columns, as far as it knows them.
+                if self.edges.0 != self.edges.1 {
                     self.cursor.col += len_at(line, self.cursor.col);
                 }
             }
