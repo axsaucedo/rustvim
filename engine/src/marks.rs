@@ -44,6 +44,7 @@ impl Editor {
         jumps: bool,
     ) -> Option<Moved> {
         let name = name.map(|n| if n == '`' { '\'' } else { n });
+        self.want_cursor = true;
         let found = match name {
             Some(c @ ('(' | ')')) => self.sentence(c == ')', 1).map(|p| (p.line, p.col)),
             Some(c @ ('{' | '}')) => {

@@ -1,6 +1,6 @@
 //! Visual mode: selecting, what an operator does to a selection, and typing into a block.
 
-use crate::command::{Command, Repeat};
+use crate::command::Command;
 use crate::insert::Insert;
 use crate::motion::Shape;
 use crate::operator::{Slice, Span, slice};
@@ -37,7 +37,6 @@ impl Editor {
 
     /// v, V and CTRL-V. A count takes that many times what was selected last.
     pub(crate) fn start_visual(&mut self, mode: char, count: usize) {
-        self.old_column = Some((self.cursor, self.cursor_column()));
         let Some(size) = self.last_size.filter(|_| count > 0) else {
             self.visual = Some((mode, self.cursor));
             if count > 1 {
@@ -76,9 +75,7 @@ impl Editor {
     }
 
     pub(crate) fn leave_visual(&mut self) {
-        let column = self.cursor_column();
         if let Some((mode, start)) = self.visual.take() {
-            self.old_column = Some((self.cursor, column));
             self.marks.visual = Some(self.area(mode, start));
         }
     }
@@ -118,7 +115,7 @@ impl Editor {
         let old = self.cursor;
         // The screen column of the cursor is not worked out again while it stays.
         let stays = start == old && (!in_line || mode != '\x16');
-        self.old_column = self.old_column.filter(|_| stays);
+        self.seen_column = self.seen_column.filter(|_| stays);
         if !in_line || mode != '\x16' {
             self.visual = Some((mode, old));
             self.cursor = start;
@@ -224,11 +221,12 @@ impl Editor {
         } else if wide == '\x16' {
             span.right + 1 - span.left
         } else {
-            let last = self.block_edges(to).1;
+            self.edges.1 = self.block_edges(to).1;
             if from.line == to.line {
-                last + 1 - self.block_edges(from).0
+                self.edges.0 = self.block_edges(from).0;
+                self.edges.1 + 1 - self.edges.0
             } else {
-                last
+                self.edges.1
             }
         };
         let size = Size {
@@ -239,12 +237,7 @@ impl Editor {
         };
         self.last_size = Some(size);
         if operator != 'y' && operator != 'z' {
-            self.repeat = Some(Repeat {
-                command: c,
-                keys: Vec::new(),
-                size: Some(size),
-                line: String::new(),
-            });
+            self.remember_sized(c, Some(size));
         }
         self.run_on(c, operator, span, to, old_want);
     }
@@ -254,12 +247,7 @@ impl Editor {
         let Some(operator) = c.operator else { return };
         let (from, old_want) = (self.cursor, self.want);
         let column = self.cursor_column();
-        self.repeat = Some(Repeat {
-            command: c,
-            keys: Vec::new(),
-            size: Some(size),
-            line: String::new(),
-        });
+        self.remember_sized(c, Some(size));
         self.visual = Some((size.mode, from));
         self.cursor.line = (from.line + size.lines - 1).min(self.last());
         if size.columns == MAX || size.mode == 'v' {
@@ -273,6 +261,7 @@ impl Editor {
             self.go_to_wanted_column();
         }
         self.check_cursor();
+        self.seen_column = self.seen_column.filter(|(at, _)| *at == self.cursor);
         let to = self.cursor;
         c.count = size.count;
         let span = self.selected(size.mode, from.min(to), from.max(to), Some(size.columns));
@@ -337,7 +326,12 @@ impl Editor {
                 || matches!(operator, 'y' | 'z')
                     && self.at(span.end) == '\0'
                     && self.at_line_end());
-        span.trims = operator == 'z';
+        let yanks = matches!(operator, 'y' | 'z');
+        if yanks {
+            self.trims = operator == 'z';
+        }
+        // Neovim says so when it takes more than two lines, and looks at the cursor while that is still behind the end of the line.
+        let seen = (yanks && span.lines() > 2 && self.at_line_end()).then(|| self.cursor_column());
         self.last_inclusive = true;
         let count = c.count.max(1);
         match operator {
@@ -358,7 +352,8 @@ impl Editor {
         if span.shape == Shape::Lines && matches!(operator, 'd' | '<' | '>') {
             self.go_to_column(old_want);
         }
-        self.want_cursor = true;
+        self.want_cursor = seen.is_none();
+        self.want = seen.unwrap_or(self.want);
     }
 
     // --- r ---
@@ -460,7 +455,8 @@ impl Editor {
             whole: true,
             prefix: None,
             key: Key::Char('d'),
-            register: (c.key == Key::Char('P')).then_some('_'),
+            // Only the plain P leaves the registers alone.
+            register: (c.key == Key::Char('P') && c.prefix.is_none()).then_some('_'),
             ..c
         };
         let start = self.visual.map_or(self.cursor, |(_, p)| p);
@@ -557,14 +553,12 @@ impl Editor {
                 self.cursor = last;
                 self.check_cursor();
                 let line = self.line(self.cursor.line);
-                // Neovim goes behind the character only if the two ends are in different columns, and never after $.
-                let size = self.repeat.as_ref().and_then(|r| r.size);
-                if size.is_some_and(|s| s.columns != MAX && s.columns != usize::from(s.lines == 1))
-                {
+                // Neovim goes behind the character only if the two ends are in different columns, as far as it knows them.
+                if self.edges.0 != self.edges.1 {
                     self.cursor.col += len_at(line, self.cursor.col);
                 }
             }
-            return self.enter_insert_after(None, false, count);
+            return self.enter_insert_beside(None, count);
         }
         let line = span.start.line;
         let mut first = slice(self.line(line), &span, how);
@@ -589,7 +583,16 @@ impl Editor {
             }
         }
         fill.cursor = self.cursor;
-        self.enter_insert_after(Some(fill), false, count);
+        self.enter_insert_beside(Some(fill), count);
+    }
+
+    /// Unlike other commands that type, these go back to the insert that CTRL-O left.
+    fn enter_insert_beside(&mut self, fill: Option<Fill>, count: usize) {
+        let back = self.back.take();
+        self.enter_insert_after(fill, false, count);
+        if let Some(insert) = &mut self.insert {
+            insert.back = back;
+        }
     }
 
     /// Notes a block whose text c took out, before the new text is typed.

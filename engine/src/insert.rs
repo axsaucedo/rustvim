@@ -14,6 +14,8 @@ pub(crate) struct Back {
     pub replace: bool,
     /// The line whose end the cursor was behind.
     end_of: Option<usize>,
+    /// The cursor was not moved since the insert began. Then . does the change before the insert.
+    pub steady: bool,
 }
 
 #[derive(Default)]
@@ -32,7 +34,7 @@ pub(crate) struct Insert {
     /// The line has an indent that nobody typed, which goes away if nothing follows.
     pub auto_indent: bool,
     /// How often the text is typed in the end.
-    count: usize,
+    pub count: usize,
     /// The count is being worked off, so nothing is recorded.
     again: bool,
     /// The command that started it is o or O, which repeat with a new line.
@@ -126,6 +128,7 @@ impl Editor {
         // Only a command that types by itself, such as . and r, goes back to the insert that CTRL-O left.
         let back = self.back.take().filter(|_| !self.pushed.is_empty());
         let one = c.key == Key::Char('r');
+        self.seen_column = None;
         self.insert = Some(Insert {
             replace: c.key == Key::Char('R'),
             start: if opened {
@@ -154,7 +157,7 @@ impl Editor {
         auto_indent: bool,
         count: usize,
     ) {
-        let recorded = self.repeat.take();
+        let (recorded, old) = (self.repeat.take(), self.old_repeat.take());
         let Some(command) = recorded.as_ref().map(|r| r.command) else {
             return;
         };
@@ -162,7 +165,7 @@ impl Editor {
             key: Key::Char('i'),
             ..command
         });
-        self.repeat = recorded;
+        (self.repeat, self.old_repeat) = (recorded, old);
         if let Some(insert) = &mut self.insert {
             insert.count = count;
             insert.auto_indent = auto_indent;
@@ -178,6 +181,7 @@ impl Editor {
     }
 
     pub(crate) fn continue_insert(&mut self, back: Back) {
+        let fresh = self.want_cursor;
         self.settle_wanted_column();
         let line = self.line(self.cursor.line);
         let start = self.cursor;
@@ -201,6 +205,10 @@ impl Editor {
             resumed: true,
             ..Insert::default()
         });
+        if fresh && col == start.col {
+            // A tab counts from its first column again.
+            (self.want_cursor, self.seen_column) = (true, None);
+        }
     }
 
     /// Records a key for . and for ".
@@ -269,6 +277,7 @@ impl Editor {
         let Some(insert) = &mut self.insert else {
             return;
         };
+        let steady = insert.count == 1 && !insert.moved;
         if !insert.moved {
             insert.count -= 1;
             let (one, more, opened) = (insert.replaced_one, insert.count > 0, insert.opened);
@@ -292,10 +301,13 @@ impl Editor {
             }
             self.stop_insert(self.cursor, true);
         }
-        if col == self.cursor.col {
+        // CTRL-O behind the end of the line steps back onto it, but j and k still aim for where it was.
+        if col == self.cursor.col && (back.is_none() || !steady) {
             self.want_cursor = true;
         }
         self.marks.insert = self.cursor;
+        // A tab counts from its first column while typing, and from its last again now.
+        self.seen_column = self.seen_column.filter(|_| back.is_some());
         if self.cursor.col > 0 && (back.is_none() || self.at_line_end()) {
             self.cursor.col = before(self.line(self.cursor.line), self.cursor.col);
         }
@@ -305,8 +317,9 @@ impl Editor {
             if let Some(fill) = insert.block.take().filter(|_| !insert.interrupted) {
                 self.fill_block(fill, &insert);
             }
-            if back.is_none() {
+            if back.is_none() && !insert.interrupted {
                 self.back = insert.back;
+                self.returns = self.back.is_some();
             }
         }
     }
@@ -344,6 +357,10 @@ impl Editor {
                 self.type_literal(value);
             }
             (Key::Ctrl('r'), [] | [Key::Ctrl('r' | 'o' | 'p')]) | (Key::Ctrl('g'), []) => return,
+            (Key::Ctrl('r'), [.., Key::Ctrl('c')]) => {
+                self.typed.clear();
+                self.plain_key(Key::Ctrl('c'));
+            }
             (Key::Ctrl('r'), [how, .., name]) | (Key::Ctrl('r'), [how @ name]) => {
                 self.typed.clear();
                 let how = if more.len() == 2 { *how } else { Key::Esc };
@@ -394,8 +411,13 @@ impl Editor {
             }
             Key::Ctrl('o') => {
                 let end_of = self.at_line_end().then_some(self.cursor.line);
-                let replace = self.insert.as_ref().is_some_and(|i| i.replace);
-                self.leave_insert(Some(Back { replace, end_of }));
+                let Some(insert) = &self.insert else { return };
+                let (replace, steady) = (insert.replace, !insert.moved);
+                self.leave_insert(Some(Back {
+                    replace,
+                    end_of,
+                    steady,
+                }));
             }
             Key::Char(c) => self.type_char(c, false),
             Key::Tab => self.type_char('\t', false),
@@ -656,8 +678,12 @@ impl Editor {
             return;
         };
         if name == '.' {
-            let typed = self.registers.inserted.clone().unwrap_or_default();
-            self.push_keys(&typed, 1);
+            match self.registers.inserted.clone() {
+                Some(typed) => {
+                    self.push_keys(&typed, 1);
+                }
+                None => self.error("No inserted text yet"),
+            }
             return;
         }
         let inline = matches!(how, Key::Ctrl('o' | 'p'));
@@ -694,12 +720,13 @@ impl Editor {
             self.push_keys(&[Key::NewLine], ends);
             return;
         }
-        let Some(typed) = self.typed_register(name) else {
+        let literal = how == Key::Ctrl('r');
+        let Some(typed) = self.typed_register(name, literal) else {
             return;
         };
         let mut keys = Vec::with_capacity(typed.len());
         for key in typed {
-            if how == Key::Ctrl('r') && matches!(key, Key::Ctrl(_) | Key::Esc | Key::Enter) {
+            if literal && matches!(key, Key::Ctrl(_) | Key::Esc | Key::Enter) {
                 keys.push(Key::Ctrl('v'));
             }
             keys.push(key);
@@ -721,6 +748,26 @@ impl Editor {
             insert.auto_indent = false;
         }
         self.record(Key::Delete);
+    }
+
+    /// A tab that reaches over the column stays behind the cursor, and spaces fill the way to it.
+    fn go_to_indent_column(&mut self, column: usize) {
+        let (mut at, mut here) = (0, 0);
+        let text = self.line(self.cursor.line);
+        while at < text.len() {
+            let next = here + width(char_at(text, at), here);
+            if next > column {
+                break;
+            }
+            here = next;
+            at += len_at(text, at);
+        }
+        self.cursor.col = at;
+        if here != column {
+            let fill = " ".repeat(column - here);
+            self.splice(self.cursor, 0, &fill);
+            self.cursor.col += fill.len();
+        }
     }
 
     /// CTRL-T and CTRL-D, which move the indent to the next and the last multiple of eight.
@@ -776,22 +823,7 @@ impl Editor {
         } else {
             // Inside the indent it stays as many columns away from the text.
             let column = new.saturating_sub(left_of_text);
-            let (mut at, mut here) = (0, 0);
-            let text = self.line(line);
-            while at < text.len() {
-                let next = here + width(char_at(text, at), here);
-                if next > column {
-                    break;
-                }
-                here = next;
-                at += len_at(text, at);
-            }
-            self.cursor.col = at;
-            if here != column {
-                let fill = " ".repeat(column - here);
-                self.splice(self.cursor, 0, &fill);
-                self.cursor.col += fill.len();
-            }
+            self.go_to_indent_column(column);
             shift = isize::MAX;
         }
         let cursor = self.cursor;

@@ -1,9 +1,9 @@
 //! Commands of normal mode: reading them from keys, running them, and running the last one again.
 
-use crate::motion::Shape;
+use crate::motion::{Moved, Shape};
 use crate::operator::Span;
 use crate::register::{Paste, is_register};
-use crate::text::{MAX, Pos, at_column, before, char_at, head, is_blank, len_at};
+use crate::text::{MAX, Pos, before, char_at, head, is_blank, len_at};
 use crate::undo::Area;
 use crate::visual::Size;
 use crate::{Editor, Key};
@@ -137,6 +137,37 @@ pub(crate) fn literal(keys: &[Key]) -> Option<(Result<char, Key>, usize)> {
     None
 }
 
+/// The count that keys start with, and how many keys it takes. <Del> takes back a digit.
+fn read_count(keys: &[Key]) -> (usize, usize) {
+    let mut count = 0;
+    for (i, key) in keys.iter().enumerate() {
+        count = match key {
+            Key::Char(d @ '0'..='9') if *d != '0' || count > 0 => {
+                (count * 10 + *d as usize - '0' as usize).min(99_999_999)
+            }
+            Key::Delete if count > 0 => count / 10,
+            _ => return (count, i),
+        };
+    }
+    (count, keys.len())
+}
+
+/// The operator that a key stands for behind what was typed of the command.
+fn operator_of(c: &Command, k: char, selecting: bool) -> Option<char> {
+    match (c.prefix, k) {
+        (None, 'd' | 'c' | 'y' | '<' | '>') => Some(k),
+        (None, 'x' | 'X' | 'D') if selecting => Some('d'),
+        (None, 's' | 'S' | 'C' | 'R') if selecting => Some('c'),
+        (None, 'Y') if selecting => Some('y'),
+        (None, 'J' | 'I' | 'A') if selecting => Some(k),
+        (Some('g'), 'J') if selecting => Some('j'),
+        (None, '~' | 'u' | 'U') if selecting || c.operator == Some(k) => Some(k),
+        (Some('g'), '~' | 'u' | 'U') => Some(k),
+        (Some('z'), 'y') => Some('z'),
+        _ => None,
+    }
+}
+
 /// names says whether q is followed by the name of a register, as it is when it starts to record.
 fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
     let mut c = Command::of(Key::Esc);
@@ -148,22 +179,12 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
                 blocks,
             })
         };
-        let mut count = 0usize;
-        let mut started = false;
-        let key = loop {
-            let Some(key) = keys.get(at) else {
-                return wait(&c, started);
-            };
-            at += 1;
-            count = match key {
-                Key::Char(d @ '0'..='9') if *d != '0' || count > 0 => {
-                    (count * 10 + *d as usize - '0' as usize).min(99_999_999)
-                }
-                Key::Delete if count > 0 => count / 10,
-                _ => break *key,
-            };
-            started = true;
+        let (count, used) = read_count(&keys[at..]);
+        at += used;
+        let Some(&key) = keys.get(at) else {
+            return wait(&c, used > 0);
         };
+        at += 1;
         if count > 0 {
             c.count = (c.count.max(1) * count).min(99_999_999);
         }
@@ -215,26 +236,13 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
         if matches!(k, 'i' | 'a') && c.prefix.is_none() && (selecting || c.operator.is_some()) {
             return match keys.get(at) {
                 None => wait(&c, true),
-                Some(kind @ Key::Char(_)) => {
+                Some(kind) => {
                     (c.prefix, c.key) = (Some(k), *kind);
                     Parsed::Command(c)
                 }
-                _ => Parsed::Wrong,
             };
         }
-        let operator = match (c.prefix, k) {
-            (None, 'd' | 'c' | 'y' | '<' | '>') => Some(k),
-            (None, 'x' | 'X' | 'D') if selecting => Some('d'),
-            (None, 's' | 'S' | 'C' | 'R') if selecting => Some('c'),
-            (None, 'Y') if selecting => Some('y'),
-            (None, 'J' | 'I' | 'A') if selecting => Some(k),
-            (Some('g'), 'J') if selecting => Some('j'),
-            (None, '~' | 'u' | 'U') if selecting || c.operator == Some(k) => Some(k),
-            (Some('g'), '~' | 'u' | 'U') => Some(k),
-            (Some('z'), 'y') => Some('z'),
-            _ => None,
-        };
-        if let Some(operator) = operator {
+        if let Some(operator) = operator_of(&c, k, selecting) {
             let same = |o: char| if o == 'z' { 'y' } else { o };
             if selecting || c.operator.map(same) == Some(same(operator)) {
                 (c.operator, c.prefix, c.whole) = (Some(operator), None, true);
@@ -254,6 +262,10 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
             || c.prefix.is_none() && matches!(k, 'f' | 'F' | 't' | 'T' | 'r' | 'm' | '@')
             || k == 'q' && names && c.operator.is_none()
         {
+            // These take no operator, so they do not wait for their character then.
+            if c.operator.is_some() && matches!(k, 'r' | 'm' | '@') {
+                return Parsed::Wrong;
+            }
             let Some(arg) = keys.get(at) else {
                 return Parsed::Waiting(Waiting {
                     operator: c.force.or(c.operator).or((k == 'r').then_some(k)),
@@ -329,6 +341,10 @@ impl Editor {
             Parsed::Wrong => None,
             Parsed::Command(c) => Some(c),
         };
+        if self.typed.last() == Some(&Key::Ctrl('c')) && command.is_none_or(|c| !c.literal) {
+            // It also ends the insert that CTRL-O left for one command.
+            self.back = None;
+        }
         self.typed.clear();
         self.settle_wanted_column();
         match command {
@@ -347,8 +363,9 @@ impl Editor {
         if let Some((mode, start)) = self.visual {
             return self.run_visual(c, mode, start);
         }
+        let after_mark = std::mem::take(&mut self.after_mark);
         if c.operator.is_some() {
-            return self.operate(c, repeating);
+            return self.operate(c, repeating, after_mark);
         }
         let n = c.count.max(1);
         match (c.prefix, c.key) {
@@ -416,15 +433,26 @@ impl Editor {
     }
 
     pub(crate) fn remember(&mut self, command: Command) {
-        self.repeat = Some(Repeat {
+        self.remember_sized(command, None);
+    }
+
+    pub(crate) fn remember_sized(&mut self, command: Command, size: Option<Size>) {
+        let repeat = Repeat {
             command,
             keys: Vec::new(),
             line: self.line.clone(),
-            size: None,
-        });
+            size,
+        };
+        self.old_repeat = self.repeat.replace(repeat);
     }
 
     fn repeat_last(&mut self, count: usize) {
+        let old = self.back.is_some_and(|b| b.steady);
+        if old && self.old_repeat.is_some() {
+            std::mem::swap(&mut self.repeat, &mut self.old_repeat);
+        } else if old {
+            return self.fail();
+        }
         let Some(mut last) = self.repeat.clone() else {
             return self.fail();
         };
@@ -449,7 +477,7 @@ impl Editor {
 
     // --- operators ---
 
-    fn operate(&mut self, c: Command, repeating: bool) {
+    fn operate(&mut self, c: Command, repeating: bool, after_mark: bool) {
         let Some(mut operator) = c.operator else {
             return;
         };
@@ -465,15 +493,12 @@ impl Editor {
             return;
         }
         if operator == 'd' && c.prefix.is_none() && matches!(c.key, Key::Char('o' | 'p')) {
+            // dp and do carry changes between two windows.
             return self.error("There is nothing to compare with");
         }
-        let trims = operator == 'z';
-        if trims {
+        if matches!(operator, 'y' | 'z') {
+            self.trims = operator == 'z';
             operator = 'y';
-        }
-        if operator == 'd' && c.prefix.is_none() && matches!(c.key, Key::Char('p' | 'o')) {
-            // dp and do carry changes between two windows.
-            return self.error("The text is not part of a diff");
         }
         let old_want = self.want;
         let from = self.cursor;
@@ -486,8 +511,10 @@ impl Editor {
         };
 
         let Some(mut moved) = moved else {
+            self.after_mark = c.key == Key::Char('`') && c.prefix.is_none();
             return self.fail();
         };
+        moved.big |= after_mark;
         // A line after : may have changed the text around the place.
         let mut from = moved.start.unwrap_or(from);
         from.line = from.line.min(self.last());
@@ -521,6 +548,17 @@ impl Editor {
             });
         }
         self.cursor = start;
+        let span = self.span(&c, operator, moved, start, end);
+        self.apply(operator, c.register, span, 1);
+        self.last_shape = span.shape;
+        if span.shape == Shape::Lines && !span.adjusted && matches!(operator, 'd' | '<' | '>') {
+            self.go_to_column(old_want);
+        }
+        self.want_cursor = true;
+    }
+
+    /// What an operator takes of the text that a motion went over. The cursor is at its start.
+    fn span(&mut self, c: &Command, operator: char, moved: Moved, start: Pos, end: Pos) -> Span {
         let mut span = Span {
             start,
             end,
@@ -530,7 +568,6 @@ impl Editor {
             ..Span::default()
         };
         span.forced = c.force.is_some();
-        span.trims = trims;
         let last = self.line(end.line);
         span.empty = span.shape != Shape::Lines
             && start == end
@@ -584,12 +621,7 @@ impl Editor {
                 span.shape = Shape::Lines;
             }
         }
-        self.apply(operator, c.register, span, 1);
-        self.last_shape = span.shape;
-        if span.shape == Shape::Lines && !span.adjusted && matches!(operator, 'd' | '<' | '>') {
-            self.go_to_column(old_want);
-        }
-        self.want_cursor = true;
+        span
     }
 
     /// gn and gN select a match.
@@ -627,8 +659,9 @@ impl Editor {
                 .map(|l| crate::text::columns(self.line(l), MAX).1);
             span.right = ends.max().unwrap_or(0);
         }
-        span.end.col = at_column(self.line(span.end.line), span.right, true);
-        span.start.col = at_column(self.line(span.start.line), span.left, true);
+        self.edges = (span.left, span.right);
+        span.end.col = self.find_column(span.end.line, span.right, true);
+        span.start.col = self.find_column(span.start.line, span.left, true);
         self.cursor = span.start;
     }
 
@@ -695,6 +728,9 @@ impl Editor {
             });
         }
         self.save_cursor_line();
+        if new == '\x03' && !c.literal {
+            return; // that is a step of undo all the same
+        }
         if matches!(new, '\r' | '\n') && !c.literal {
             let at = self.cursor;
             self.splice(at, end - at.col, "");
@@ -724,7 +760,7 @@ impl Editor {
         self.cursor.col = before(self.line(self.cursor.line), self.cursor.col);
         self.marks.end = self.cursor;
         self.want_cursor = true;
-        let quote = (c.literal && new == '\r').then_some(Key::Ctrl('v'));
+        let quote = (new < ' ').then_some(Key::Ctrl('v'));
         let keys: Vec<Key> = quote.into_iter().chain([Key::Char(new)]).collect();
         self.registers.set_inserted(&keys);
     }

@@ -2,7 +2,8 @@
 
 use crate::command::char_of;
 use crate::insert::special_name;
-use crate::text::{Pos, at_column, before, char_at, columns, len_at, width};
+use crate::macros::keys_of;
+use crate::text::{KEY_BYTE, Pos, at_column, before, char_at, columns, len_at, width};
 use crate::{EACH, Editor, Key};
 use std::collections::BTreeMap;
 
@@ -307,7 +308,12 @@ impl Editor {
             col: last.len().saturating_add_signed(-cut),
         };
         self.marks.end = Pos {
-            col: before(last, last.len()).saturating_add_signed(-cut),
+            // As in Neovim, gp leaves it on the last byte, or behind a single one.
+            col: if how.cursor_after && end.col > 0 {
+                (end.col - 1).max(1)
+            } else {
+                before(last, last.len()).saturating_add_signed(-cut)
+            },
             ..end
         };
         self.cursor = if how.cursor_after { end } else { first };
@@ -460,18 +466,32 @@ impl Editor {
         }
     }
 
-    /// The text of a register as it is typed by CTRL-R, or None if there is none.
-    pub(crate) fn typed_register(&self, name: char) -> Option<Vec<Key>> {
+    /// The text of a register as it is typed by CTRL-R, or None if there is none. The keys in a macro do what they do, unless it is literal.
+    pub(crate) fn typed_register(&self, name: char, literal: bool) -> Option<Vec<Key>> {
         let register = self.registers.get(Some(name))?;
         let mut keys = Vec::new();
         for (i, text) in register.lines.iter().enumerate() {
-            keys.extend(text.chars().map(key_of));
+            if text.contains(KEY_BYTE) {
+                if literal {
+                    keys.extend(text.chars().map(|c| key_of(byte_to_char(c))));
+                } else {
+                    // This is how Neovim shows the bytes that name no key.
+                    keys.extend(keys_of(&text.replace("\u{10ff80}\u{10fffd}", "<t_ý>")));
+                }
+            } else {
+                keys.extend(text.chars().map(key_of));
+            }
             if register.kind == RegisterKind::Lines || i + 1 < register.lines.len() {
                 keys.push(Key::NewLine);
             }
         }
         Some(keys)
     }
+}
+
+/// A byte of a key becomes the character with its number when it is typed.
+pub(crate) fn byte_to_char(c: char) -> char {
+    if c >= KEY_BYTE { c as u8 as char } else { c }
 }
 
 /// The key that types a character.

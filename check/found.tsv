@@ -1,0 +1,96 @@
+# text, keys. What fresh cases found since phase 6, in its shortest form. Escapes as in PROTOCOL.md. make record ONLY=found asks Neovim.
+\n	ox<Esc>dr.
+ab\n	xd@.
+{\n\x09'\n}\n	viBdu
+{\n\x09'\n}\n	jv$du
+\x09f\n	Vg~gv<Esc>
+\x09\n	vG<Esc>
+\x09c\n	~v0<C-v>yy
+\n\n\x09\n	<CR>vdu
+\x09\x09b\n	lvG<Esc>
+a\nb\n	qafbxq0i<C-r>a
+ab\nb\n	qa<Right><BS><Up>q0i<C-r>a
+a\nb\n	qafbxq/<C-r>a
+\n	$V@a
+\n	$vi<Right>
+\n	ibar<C-o>l
+abcde\n	obar<C-o>k
+a\n	2obar<C-o>k
+a\na\n	:%s/a/X/<CR>U
+ab\nc\n	x:s/b/\r/<CR>U
+ab ab\nc\n	:s/b/X/g<CR>UU
+xy\nab\n	/\n<CR>dgn
+x\x09\n	?\n<CR>dgn
+x\na\n	yegp
+2\n	V$Xgv''
+  \n\n	<C-v>2jzygvd
+\n-3\n	2G018lqa<C-v>fnyvkAx<Esc>q@a
+ t\n	v$AX<Esc>vF ygvy.
+b) foo\n	gU5|.
+\x09)\n	a<Left><Esc>
+\x09)\n	v>i<C-Left>
+\x09\n	I<C-o>0
+ab\ncd\nef\ngh\n	3Gvgg$y
+ab\n\n\n	2Gv$kyj
+abcdef\ncd\n	l<C-v>j$#
+x\n x \n	2G/x.*/e+1<CR>n
+ab\n	rxl2r<C-c>.
+abc\n	i<C-o><C-c>x
+abc\n	i<C-o>f<C-c>x
+abc\n	i<C-o>v<C-c>x
+abc\n	i<C-r><C-c>x<Esc>
+abc\n	r<C-a>
+abc\n	2r<C-v><Tab>
+ab\ncd\n	apa<C-o><C-v>jAk<Esc>z
+ab\ncd\n	apa<C-o>vIk<Esc>z
+\n	gn
+\n	gi<C-r>.
+\n🙂\n	yegp
+\naé\n	yegp
+a b\n	$V@<Esc>
+a\nb\nc\n	2GVk@<Esc>
+a\nb\nc\n	2GVk@<C-c>
+  -\n	gUgM.
+ab cd\n	y`bx
+ab cd\n	d`bdw
+y\n	d`.c<Right><Esc>u
+ab\n	ylvgP
+ab\n	yyVgP
+ab\n	ylvzP
+ab\n	qad<C-c>xq
+ab\n	qa<C-c>q@a
+a\n	Q
+a\n	@@
+a b\n	$V@<C-c>
+ca^\nb^\n	:%s/\v\_s^b/[&]/g<CR>
+ca^\nb^\n	:%s/\v\_.^b/[&]/g<CR>
+ca^\nb^\n	:%s/\v(\n)^b/[&]/g<CR>
+ca^\nb^\n	:%s/\v^^b/[&]/g<CR>
+ca^\nb^\n	:%s/\va*^/[&]/g<CR>
+ca^\nb^\n	:%s/\v\s*^b/[&]/g<CR>
+ca^\nb^\n	:%s/\v\zs^b/[&]/g<CR>
+ca^\nb^\n	:%s/\va^$/[&]/g<CR>
+.éca_1c\n	:%s/\v(\S{-1,2}\x{-1,2}\h{1,2}){,1}\_w{,2}^/[&]/<CR>
+ab\n	/\n<CR>gnp
+a\n	?\n<CR>gnp.
+\x09\n\x09\n	jvk*
+\x09a\n	lVh*
+I\x09\n	/I/e+1<CR>/<CR>
+a\x09b\n	/\t<CR>?<CR>
+abcdefghij\n	xix<C-o>.<Esc>
+abcdefghij\n	xi<C-o>.<Esc>
+abcdefghij\n	xia<Right>b<C-o>.<Esc>
+abcdefghij\n	xix<C-o>.<Esc>.
+abcdefghij\n	xix<C-o>.<C-o>.<Esc>.
+abcdefghij\n	xix<C-o>3.<Esc>
+abcdefghij\n	ix<C-o>.<Esc>.
+abcdefghij\n	rqRxy<C-o>.<Esc>
+abcdefghij\n	xix<Esc>i<C-o>.<Esc>
+abcdefghij\n	vldiy<C-o>.<Esc>
+abcdefghij\n	xcwy<C-o>.<Esc>.
+a\n	A<C-o>b
+ab cd\n	A<C-o>yl
+a\n\nb\n\n	V3ap
+a\n\n	V3ip
+a\n	v$oldn
+a\n	v$old/<CR>

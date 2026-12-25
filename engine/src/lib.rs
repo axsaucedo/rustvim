@@ -64,7 +64,8 @@ pub use text::cells;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     /// A character. A control character is the key that sends it: `\r` is Enter, `\n` NewLine, `\t` Tab, U+001B Esc, NUL CTRL-@ and U+0001
-    /// CTRL-A. So a text can be typed as its characters, but an Esc in it ends insert mode.
+    /// CTRL-A. So a text can be typed as its characters, but an Esc in it ends insert mode, and the indent
+    /// that a new line gets by itself comes on top of the text's own.
     Char(char),
     /// CTRL and a letter, large or small, or one of @ [ \ ] ^ _. CTRL-M is Enter, CTRL-I is Tab, CTRL-J is NewLine and CTRL-[ is Esc.
     Ctrl(char),
@@ -122,8 +123,9 @@ pub struct Editor {
     want: usize,
     /// Whether the wanted column is wherever the cursor is.
     want_cursor: bool,
-    /// A cursor and the column that Neovim still has for it after an undo.
-    old_column: Option<(Pos, usize)>,
+    /// The column that Neovim worked out for a cursor. It goes on with that until the cursor moves or the text in front of it changes, also if
+    /// a tab counts otherwise by then.
+    seen_column: Option<(Pos, usize)>,
     /// Where CTRL-O and CTRL-I go, the oldest first, and the place in it, which is behind the end after a new jump.
     jumps: Vec<Pos>,
     jump_at: usize,
@@ -154,8 +156,16 @@ pub struct Editor {
     visual: Option<(char, Pos)>,
     /// How much was selected last, for a count in front of v.
     last_size: Option<visual::Size>,
+    /// The screen columns where the last selection that an operator took began and ended. It is not worked out again after $ and for .
+    edges: (usize, usize),
+    /// Blocks go to a register without the blanks at the end of each line. zy starts it, and in Neovim it lasts until the next y.
+    trims: bool,
+    /// An operator failed at a mark that is not set. Then the next delete goes to the numbered registers.
+    after_mark: bool,
     find: Option<Find>,
     repeat: Option<Repeat>,
+    /// The change before that one.
+    old_repeat: Option<Repeat>,
     /// While a line is typed after : / or ?
     cmdline: Option<cmdline::CmdLine>,
     /// That line once it is done, for the command that wanted it.
@@ -188,7 +198,7 @@ impl Editor {
             cursor: first,
             want: 0,
             want_cursor: true,
-            old_column: None,
+            seen_column: None,
             jumps: Vec::new(),
             jump_at: 0,
             last_shape: motion::Shape::Chars,
@@ -211,8 +221,12 @@ impl Editor {
             returns: false,
             visual: None,
             last_size: None,
+            edges: (0, 0),
+            trims: false,
+            after_mark: false,
             find: None,
             repeat: None,
+            old_repeat: None,
             cmdline: None,
             line: String::new(),
             search: search::Search::default(),
@@ -255,8 +269,7 @@ impl Editor {
                 key
             } else if self.macros.lines.is_empty() {
                 self.macros.runs = false;
-                // What was seen of the column counts only while the cursor stays there.
-                self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
+                self.seen_column = Some((self.cursor, self.cursor_column()));
                 break;
             } else {
                 self.end_line();
@@ -345,19 +358,28 @@ impl Editor {
 
     /// The command failed, so what was to come after it does not.
     fn fail(&mut self) {
+        if !self.pushed.is_empty()
+            && let Some(insert) = &mut self.insert
+        {
+            // The lost keys end with an Escape. Neovim then wants one Escape from the person for each time that is left, we want three at most.
+            insert.count = insert.count.min(3);
+        }
         self.pushed.clear();
         self.macros.playing.clear();
     }
 
     fn error(&mut self, message: &str) {
         self.message = Some(message.into());
+        // A message brings a cursor back that a failed command left behind the line.
+        self.check_cursor();
         self.fail();
     }
 
     /// The whole text, with its final newline if it has one.
     ///
     /// A recorded macro can hold bytes that are not UTF-8, as in Neovim, and it can be pasted. Each such byte is one character here, U+10FF80
-    /// for 80 and so on up to U+10FFFF for FF. A host that writes bytes turns them back.
+    /// for 80 and so on up to U+10FFFF for FF. A host that writes bytes turns them back. A real U+10FF80 in a text cannot be told from such a
+    /// byte.
     pub fn text(&self) -> String {
         let mut text = self.lines.join("\n");
         if self.final_newline && !self.empty {
@@ -514,13 +536,17 @@ impl Editor {
     /// for the engine, so the host itself says that it does not know one.
     ///
     /// A macro waits behind the line until the host calls [`Editor::host_done`], so that :w saves the text as it is now. The next typed key
-    /// stands for `host_done(true)`, and what the macro does then comes before the key.
+    /// stands for `host_done(true)`, and what the macro does then comes before the key. A host that closes on :q need not answer.
+    ///
+    /// This is the only sign that the engine waits: [`Editor::mode`] says `n` and [`Editor::pending`] is false meanwhile.
     pub fn host_line(&self) -> Option<&str> {
         self.host.as_deref()
     }
 
     /// Says whether the host line worked, and plays on. If it did not, the rest of the macro is dropped, or on selected lines its rest in
-    /// that line. There can be another host line after this.
+    /// that line. There can be another host line after this. Without a line that waits it does nothing.
+    ///
+    /// After `host_done(false)` the host shows its own error, since [`Editor::message`] stays empty.
     pub fn host_done(&mut self, worked: bool) {
         if self.host.take().is_none() {
             return;
@@ -550,13 +576,13 @@ impl Editor {
     /// While a pattern is typed Neovim sees the cursor at the start of a tab, and it goes on with that until the cursor moves.
     fn see_column(&mut self) {
         let column = columns(self.line(self.cursor.line), self.cursor.col).0;
-        self.old_column = Some((self.cursor, column));
+        self.seen_column = Some((self.cursor, column));
         self.want_cursor = true;
     }
 
     /// The screen column of the cursor. On a tab it is the last one, but the first while typing or selecting.
     fn cursor_column(&self) -> usize {
-        if let Some((at, column)) = self.old_column
+        if let Some((at, column)) = self.seen_column
             && at == self.cursor
         {
             return column;

@@ -185,6 +185,7 @@ impl Reader<'_> {
             '^' => {
                 let special = self.magic >= Magic::Little
                     && (self.at_start
+                        || self.magic == Magic::Very
                         || after("(|&n")
                         || (last.is_some_and(|(c, _)| c == '(')
                             && self.before_last == Some(('%', true))));
@@ -847,6 +848,7 @@ impl Run<'_> {
                 p.col += other.len_utf8();
             }
             if line < to.line {
+                *used += STEP;
                 if p.col < self.line(p).len() || p.line > self.lines.len() {
                     return None;
                 }

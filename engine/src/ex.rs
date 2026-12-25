@@ -267,7 +267,7 @@ impl Editor {
             old
         };
         let joins = pattern == "\\n" && replacement.is_empty() && matches!(rest, "" | "g");
-        let flags = self.flags(&mut rest)?;
+        let flags = self.flags(&mut rest);
         rest = rest.trim_start_matches(is_blank);
         if let Some((count, tail)) = number(rest) {
             if count == 0 {
@@ -298,7 +298,7 @@ impl Editor {
         self.substitute_lines(&compiled, &replacement, first, last, flags, to_end)
     }
 
-    fn flags(&mut self, rest: &mut &str) -> Option<Flags> {
+    fn flags(&mut self, rest: &mut &str) -> Flags {
         let mut flags = Flags::default();
         if let Some(tail) = rest.strip_prefix('&') {
             flags = self.substitute.flags;
@@ -315,7 +315,7 @@ impl Editor {
             }
             *rest = &rest[1..];
         }
-        Some(flags)
+        flags
     }
 
     /// Puts the last replacement in place of each ~, and remembers what comes out.
@@ -373,10 +373,11 @@ impl Editor {
     ) -> Option<()> {
         let old_cursor = self.cursor;
         let mut matched = false;
+        let mut kept = false;
         let mut done = false;
         let mut stopped = false;
         let mut all = flags.all;
-        let mut first_changed = 0;
+        let mut changed = None;
         let mut line = first;
         while line <= last && !stopped {
             let Some(found) = self.find_match(pattern, line, 0, flags.ignore_case) else {
@@ -455,18 +456,12 @@ impl Editor {
                         done = true;
                         let (tail, breaks) = parts.split_last()?;
                         if let [first, more @ ..] = breaks {
-                            // All at once, since each line that goes in moves those below it.
                             text.push_str(first);
                             let mut above = vec![std::mem::take(text)];
                             above.extend_from_slice(more);
                             let count = above.len();
-                            self.save_lines(line - 1, line, Some(line + count));
-                            self.charge((self.last() - line) / 8);
-                            self.lines.splice(line - 1..line - 1, above);
-                            self.move_marks(line + 1, MAX, Some(count as isize), 0);
-                            if first_changed == 0 {
-                                first_changed = line;
-                            }
+                            self.add_lines_above(line, above);
+                            changed.get_or_insert(line);
                             line += count;
                             last += count;
                             self.cursor.line = line;
@@ -495,22 +490,14 @@ impl Editor {
                     text.push_str(&old[copied..]);
                     let left = old.len() - from;
                     let last_left = last_from.map(|l| old.len().saturating_sub(l));
-                    self.save_lines(line - 1, line + 1, Some(line + 1));
-                    self.charge(text.len());
-                    self.set_line(line, text.clone());
-                    if joined > 0 {
-                        let below = line + 1;
-                        let after = if joined == self.last() { 2 } else { below };
-                        self.save_lines(line, below + joined, Some(after));
-                        // The lines below move down, as in add_line.
-                        stopped |= !self.charge((self.last() - line) / 8);
-                        self.lines.drain(line..line + joined);
-                        self.move_marks(below, line + joined, None, -(joined as isize));
-                        last = last.saturating_sub(joined);
+                    if !kept {
+                        // U takes back the first line that a substitute changed.
+                        self.keep_line(line);
+                        kept = true;
                     }
-                    if first_changed == 0 {
-                        first_changed = line;
-                    }
+                    stopped |= !self.put_joined(line, &text, joined);
+                    last = last.saturating_sub(joined);
+                    changed.get_or_insert(line);
                     old = text;
                     from = old.len() - left;
                     last_from = last_left.map(|l| old.len() - l);
@@ -533,18 +520,15 @@ impl Editor {
             }
             line += 1;
         }
-        if first_changed > 0 {
-            self.changed(first_changed, 0);
+        if let Some(line) = changed {
+            self.changed(line, 0);
         }
         if flags.only_count {
             self.cursor = old_cursor;
         }
         if done {
-            self.marks.start = Pos {
-                line: first,
-                col: 0,
-            };
-            self.marks.end = Pos { line: last, col: 0 };
+            (self.marks.start.line, self.marks.start.col) = (first, 0);
+            (self.marks.end.line, self.marks.end.col) = (last, 0);
             if to_end {
                 self.go_to_column(MAX);
             } else {
@@ -561,6 +545,33 @@ impl Editor {
             return None;
         }
         Some(())
+    }
+
+    /// Puts whole lines above a line. All at once, since each line that goes in moves those below it.
+    fn add_lines_above(&mut self, line: usize, above: Vec<String>) {
+        let count = above.len();
+        self.save_lines(line - 1, line, Some(line + count));
+        self.charge((self.last() - line) / 8);
+        self.lines.splice(line - 1..line - 1, above);
+        self.move_marks(line + 1, MAX, Some(count as isize), 0);
+    }
+
+    /// Puts a new text in a line and takes out the lines below that went into it. False if that is too much work.
+    fn put_joined(&mut self, line: usize, text: &str, joined: usize) -> bool {
+        self.save_lines(line - 1, line + 1, Some(line + 1));
+        self.charge(text.len());
+        self.set_line(line, text.to_string());
+        if joined == 0 {
+            return true;
+        }
+        let below = line + 1;
+        let after = if joined == self.last() { 2 } else { below };
+        self.save_lines(line, below + joined, Some(after));
+        // The lines below move down, as in add_line.
+        let enough = self.charge((self.last() - line) / 8);
+        self.lines.drain(line..line + joined);
+        self.move_marks(below, line + joined, None, -(joined as isize));
+        enough
     }
 
     /// The text for one match, in parts with a line break between them.
@@ -597,21 +608,14 @@ impl Editor {
                         out.line_break();
                         continue;
                     }
-                    // A line end in a line is kept as a NUL.
-                    Some('n') => {
-                        out.push('\0');
-                        continue;
-                    }
-                    Some('t') => {
-                        out.push('\t');
-                        continue;
-                    }
-                    Some('b') => {
-                        out.push('\x08');
-                        continue;
-                    }
                     other => {
-                        out.push(other.unwrap_or('\\'));
+                        out.push(match other {
+                            // A line end in a line is kept as a NUL.
+                            Some('n') => '\0',
+                            Some('t') => '\t',
+                            Some('b') => '\x08',
+                            other => other.unwrap_or('\\'),
+                        });
                         continue;
                     }
                 },

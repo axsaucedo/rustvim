@@ -64,7 +64,7 @@ const NOTHING: &str = "\u{10ff80}\u{10fffd}5";
 const NUL: &str = "\u{10ff80}\u{10ffff}X";
 
 /// The keys that a text in a register stands for.
-fn keys_of(text: &str) -> Vec<Key> {
+pub(crate) fn keys_of(text: &str) -> Vec<Key> {
     let mut keys = Vec::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
@@ -97,7 +97,12 @@ impl Editor {
         self.macros.waited = self.macros.after_char;
         self.record_nothing();
         self.macros.after_char = is_char;
+        let quoted = matches!(self.typed.last(), Some(Key::Ctrl('v' | 'q')));
         if let Some((_, text)) = &mut self.macros.recording {
+            // Neovim records a CTRL-C that interrupts twice.
+            if key == Key::Ctrl('c') && self.cmdline.is_none() && !quoted && !is_char {
+                text.push('\x03');
+            }
             match char_of(key) {
                 // As everywhere in a text, a NUL stands for a line end.
                 Some('\n') => text.push('\0'),
@@ -149,7 +154,9 @@ impl Editor {
         } else {
             name
         };
-        let Some(name) = name else { return self.fail() };
+        let Some(name) = name else {
+            return self.error("No previously used register");
+        };
         let keys = match (name, self.registers.get(Some(name))) {
             ('.', _) => self.registers.inserted.clone(),
             (':', Some(line)) => Some(keys_of(&format!(":{}\r", line.lines.concat()))),
@@ -177,10 +184,15 @@ impl Editor {
     pub(crate) fn play_on_lines(&mut self, name: Option<char>, start: Pos) {
         self.typed.clear();
         self.leave_visual();
+        self.want_cursor = true;
         let (first, last) = (start.min(self.cursor).line, start.max(self.cursor).line);
         // The mapping of Neovim types a line. ESC ends that, and its <CR> is a command then.
         if name == Some('\x1b') {
+            self.cursor = Pos { line: last, col: 0 };
             self.push_keys(&[Key::Enter], 1);
+            return;
+        }
+        if name == Some('\x03') {
             return;
         }
         let lines = OnLines {
@@ -228,7 +240,7 @@ impl Editor {
     pub(crate) fn play_recorded(&mut self, count: usize) {
         match self.macros.recorded {
             Some(name) => self.play(Some(name), count),
-            None => self.fail(),
+            None => self.error("No recorded register"),
         }
     }
 }

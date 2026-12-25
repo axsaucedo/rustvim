@@ -61,6 +61,27 @@ pub(crate) enum Step {
     Stop,
 }
 
+/// From one quote of 'x' or '\x' to the other one. The quote of jon's stays where it is.
+fn past_quoted_char(line: &str, col: usize, forward: bool) -> usize {
+    let bytes = line.as_bytes();
+    let byte = |i: usize| bytes.get(i).copied().unwrap_or(0);
+    if forward {
+        if byte(col + 1) == b'\\' && byte(col + 2) != 0 && byte(col + 3) == b'\'' {
+            col + 3
+        } else if byte(col + 1) != 0 && byte(col + 2) == b'\'' {
+            col + 2
+        } else {
+            col
+        }
+    } else if col > 1 && byte(col - 2) == b'\'' {
+        col - 2
+    } else if col > 2 && byte(col - 2) == b'\\' && byte(col - 3) == b'\'' {
+        col - 3
+    } else {
+        col
+    }
+}
+
 impl Editor {
     // --- helpers ---
 
@@ -68,12 +89,27 @@ impl Editor {
     pub(crate) fn settle_wanted_column(&mut self) {
         if self.want_cursor {
             self.want = self.cursor_column();
+            self.seen_column = Some((self.cursor, self.want));
             self.want_cursor = false;
         }
     }
 
     pub(crate) fn go_to_column(&mut self, column: usize) {
-        self.cursor.col = at_column(self.line(self.cursor.line), column, self.past_end());
+        self.cursor.col = self.find_column(self.cursor.line, column, self.past_end());
+    }
+
+    /// Where a screen column is in a line. As in Neovim, what it knows of the cursor's own column goes wrong here if there is no tab.
+    pub(crate) fn find_column(&mut self, line: usize, column: usize, past_end: bool) -> usize {
+        let text = self.line(line);
+        let col = at_column(text, column, past_end);
+        if column >= MAX || columns(text, col).0 != column {
+            self.seen_column = None;
+        } else if char_at(text, col) != '\t'
+            && let Some((_, seen)) = &mut self.seen_column
+        {
+            *seen = column;
+        }
+        col
     }
 
     pub(crate) fn go_to_wanted_column(&mut self) {
@@ -234,8 +270,8 @@ impl Editor {
     pub(crate) fn motion(&mut self, c: &Command, repeating: bool) -> Option<Moved> {
         let n = c.count.max(1);
         let operator = c.operator.is_some();
-        if let (Some(which @ ('i' | 'a')), Key::Char(kind)) = (c.prefix, c.key) {
-            let moved = self.object(kind, which == 'a', n)?;
+        if let Some(which @ ('i' | 'a')) = c.prefix {
+            let moved = self.object(c.key, which == 'a', n)?;
             self.last_shape = moved.shape;
             if moved.shape != Shape::Lines {
                 self.last_inclusive = moved.inclusive;
@@ -313,6 +349,7 @@ impl Editor {
                 self.want_cursor = false;
                 self.cursor.col = 0;
                 self.go_to_wanted_column();
+                self.seen_column = None;
                 Some(CHARS)
             }
             (Some('g'), 'M') => {
@@ -322,7 +359,7 @@ impl Editor {
                 } else {
                     all / 2
                 });
-                self.want_cursor = true;
+                (self.want_cursor, self.seen_column) = (true, None);
                 Some(CHARS)
             }
             (Some('g'), 'o') => {
@@ -962,31 +999,17 @@ impl Editor {
         let mut in_quotes = false;
         let mut started_in_quotes: Option<bool> = None;
         loop {
-            let mut line = self.line(p.line);
-            if forward && p.col >= line.len() {
-                if p.line == self.last() {
-                    return None;
-                }
-                p = Pos {
-                    line: p.line + 1,
-                    col: 0,
-                };
-                (line, quotes) = (self.line(p.line), None);
-            } else if forward {
-                p.col += len_at(line, p.col);
-            } else if p.col == 0 {
-                if p.line == 1 {
-                    return None;
-                }
-                line = self.line(p.line - 1);
-                p = Pos {
-                    line: p.line - 1,
-                    col: line.len(),
-                };
-                quotes = None;
+            let step = if forward {
+                self.step(&mut p)
             } else {
-                p.col = before(line, p.col);
+                self.step_back(&mut p)
+            };
+            match step {
+                Step::Stop => return None,
+                Step::NextLine => quotes = None,
+                _ => {}
             }
+            let line = self.line(p.line);
             let bytes = line.as_bytes();
             let use_quotes = *quotes.get_or_insert_with(|| {
                 let (mut count, mut before_here, mut i) = (0, 0, 0);
@@ -1032,7 +1055,6 @@ impl Editor {
                 even
             });
             let started = *started_in_quotes.get_or_insert(false);
-            let byte = |i: usize| bytes.get(i).copied().unwrap_or(0);
             match char_at(line, p.col) {
                 '"' | '\'' if !with_quotes => {}
                 _ if p.col >= line.len() && !line.ends_with('\\') => {
@@ -1044,22 +1066,7 @@ impl Editor {
                     started_in_quotes = Some(false);
                 }
                 // A character in single quotes is skipped, but not the quote of jon's.
-                '\'' if !forward && p.col > 1 && byte(p.col - 2) == b'\'' => p.col -= 2,
-                '\'' if !forward
-                    && p.col > 2
-                    && byte(p.col - 2) == b'\\'
-                    && byte(p.col - 3) == b'\'' =>
-                {
-                    p.col -= 3
-                }
-                '\'' if forward
-                    && byte(p.col + 1) == b'\\'
-                    && byte(p.col + 2) != 0
-                    && byte(p.col + 3) == b'\'' =>
-                {
-                    p.col += 3
-                }
-                '\'' if forward && byte(p.col + 1) != 0 && byte(p.col + 2) == b'\'' => p.col += 2,
+                '\'' => p.col = past_quoted_char(line, p.col, forward),
                 c if (c == same || c == wanted)
                     && (!with_quotes || !in_quotes || started)
                     && escaped(line, p.col) == escaped_too =>

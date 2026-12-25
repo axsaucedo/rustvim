@@ -69,9 +69,9 @@ class Timeout(Exception): pass
 QUIET = "set cmdheight=3 messagesopt=wait:0,history:500 noshowmode"
 # The built-in mappings of two and more keys (gc, gra, ]d) are not in version 1, and with them a g or ] is not taken before the next key.
 # The first key of a command that leaves the editor or the window does nothing, for text that runs as commands after a failed change.
-# on_key counts the typed keys and forgets the error of the key before. SafeState comes just before Neovim waits, and not while a macro plays.
+# on_key counts the typed keys and forgets the error of the key before, unless it shows that an empty pattern was not empty (see OLD). SafeState comes just before Neovim waits, and not while a macro plays.
 WATCH = r"""
-local ch = ...
+local ch, old = ...
 local taken = 0
 for _, m in ipairs(vim.fn.maplist()) do
   if vim.fn.strchars(m.lhs) > 1 and not m.lhs:match('^<[^<>]+>$') then
@@ -79,7 +79,11 @@ for _, m in ipairs(vim.fn.maplist()) do
   end
 end
 for _, k in ipairs({'Z', 'K', '!', '<C-z>', '<C-w>', '<C-]>', '<C-^>'}) do vim.keymap.set({'n', 'x'}, k, '<Ignore>') end
-vim.on_key(function(_, typed) if typed ~= '' then taken = taken + 1 vim.v.errmsg = '' vim.rpcnotify(ch, 'key', taken) end end)
+vim.on_key(function(_, typed) 
+  if typed == '' then return end
+  if vim.v.errmsg:find(old, 1, true) then Leaked = old end
+  taken = taken + 1 vim.v.errmsg = '' vim.rpcnotify(ch, 'key', taken)
+end)
 vim.api.nvim_create_autocmd('SafeState', {callback = function() vim.rpcnotify(ch, 'safe', taken, vim.api.nvim_get_mode().mode) end})
 """
 READ = r"""
@@ -97,6 +101,7 @@ end
 local m = f.mode()
 if m == 'v' or m == 'V' or m == '\22' then s.visual = m .. ' ' .. pos('v') .. ' ' .. pos('.') end
 s.recording, s.cmdline, s.err, s.seq = f.reg_recording(), f.getcmdtype() .. f.getcmdline(), vim.v.errmsg, f.undotree().seq_cur
+s.leaked = Leaked
 return s
 """
 
@@ -115,7 +120,7 @@ local f = vim.fn
 for r in ('0123456789-abcdefghijklmnopqrstuvwxyz"'):gmatch('.') do f.setreg(r, '', 'v') f.setreg(r, {}, 'v') end  -- an emptied register still remembers that it was linewise
 f.setreg('z', 'i' .. old .. '\27', 'v')
 f.setreg('/', old)
-vim.v.searchforward = 1
+vim.v.searchforward, Leaked = 1, nil
 f.setcharsearch({char = '', forward = 1, ['until'] = 1})
 f.histdel(':') f.histdel('/')
 vim.cmd('silent! only | silent! %bwipeout! | delmarks A-Z0-9')
@@ -124,8 +129,9 @@ vim.cmd('clearjumps') f.visualmode(1)
 """
 # The jump mark on an indented first line depends on how Neovim was started.
 START = "call cursor(1, 1) | call setpos(\"''\", [0, 1, 1, 0])"
-# A count before v uses the size of the last visual area, which cannot be marked. What . repeats from the case before is marked, but u takes the mark away.
-NEEDS_NEW = re.compile(r"\d([vV]|<C-v>)|\..*[uU]")
+# A count before v uses the size of the last visual area, which cannot be marked. What . repeats from the case before is marked, but u takes the mark away. gn without a pattern looks for OLD and
+# does not say that it finds none. Q without a recording plays what PRIME recorded, and u takes that away too.
+NEEDS_NEW = re.compile(r"\d([vV]|<C-v>)|\..*[uU]|g[nN]|Q.*[uU]")
 
 
 # Keys that usually wait for more in normal mode. Neovim is asked about them at once, which halves the time of a case.
@@ -166,7 +172,7 @@ class Nvim:
         self.call("nvim_ui_attach", 80, 24, {"ext_linegrid": True}, limit=60)
         self.call("nvim_command", "source " + HERE + "/options.vim", limit=60)
         self.call("nvim_command", QUIET)
-        self.lua(WATCH, self.call("nvim_get_chan_info", 0)["id"])
+        self.lua(WATCH, self.call("nvim_get_chan_info", 0)["id"], OLD)
 
     def close(self):
         if not self.p: return
@@ -257,6 +263,7 @@ class Nvim:
         if r["recording"]: s["recording"] = r["recording"]
         if r["cmdline"]: s["cmdline"] = esc(r["cmdline"])
         if r["err"]: s["message"] = esc(r["err"])
+        if "leaked" in r: s["leaked"] = r["leaked"]
         if not self.fresh:
             for k, v in LEFT.items():
                 if s.get(k) == v: del s[k]
