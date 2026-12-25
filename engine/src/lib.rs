@@ -64,7 +64,8 @@ pub use text::cells;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     /// A character. A control character is the key that sends it: `\r` is Enter, `\n` NewLine, `\t` Tab, U+001B Esc, NUL CTRL-@ and U+0001
-    /// CTRL-A. So a text can be typed as its characters, but an Esc in it ends insert mode.
+    /// CTRL-A. So a text can be typed as its characters, but an Esc in it ends insert mode, and the indent
+    /// that a new line gets by itself comes on top of the text's own.
     Char(char),
     /// CTRL and a letter, large or small, or one of @ [ \ ] ^ _. CTRL-M is Enter, CTRL-I is Tab, CTRL-J is NewLine and CTRL-[ is Esc.
     Ctrl(char),
@@ -369,7 +370,8 @@ impl Editor {
     /// The whole text, with its final newline if it has one.
     ///
     /// A recorded macro can hold bytes that are not UTF-8, as in Neovim, and it can be pasted. Each such byte is one character here, U+10FF80
-    /// for 80 and so on up to U+10FFFF for FF. A host that writes bytes turns them back.
+    /// for 80 and so on up to U+10FFFF for FF. A host that writes bytes turns them back. A real U+10FF80 in a text cannot be told from such a
+    /// byte.
     pub fn text(&self) -> String {
         let mut text = self.lines.join("\n");
         if self.final_newline && !self.empty {
@@ -526,13 +528,17 @@ impl Editor {
     /// for the engine, so the host itself says that it does not know one.
     ///
     /// A macro waits behind the line until the host calls [`Editor::host_done`], so that :w saves the text as it is now. The next typed key
-    /// stands for `host_done(true)`, and what the macro does then comes before the key.
+    /// stands for `host_done(true)`, and what the macro does then comes before the key. A host that closes on :q need not answer.
+    ///
+    /// This is the only sign that the engine waits: [`Editor::mode`] says `n` and [`Editor::pending`] is false meanwhile.
     pub fn host_line(&self) -> Option<&str> {
         self.host.as_deref()
     }
 
     /// Says whether the host line worked, and plays on. If it did not, the rest of the macro is dropped, or on selected lines its rest in
-    /// that line. There can be another host line after this.
+    /// that line. There can be another host line after this. Without a line that waits it does nothing.
+    ///
+    /// After `host_done(false)` the host shows its own error, since [`Editor::message`] stays empty.
     pub fn host_done(&mut self, worked: bool) {
         if self.host.take().is_none() {
             return;
