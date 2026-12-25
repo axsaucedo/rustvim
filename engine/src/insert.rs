@@ -316,7 +316,10 @@ impl Editor {
         } else if insert.count == 1 {
             self.want_cursor = true;
         }
-        self.settle_wanted_column();
+        // A character does not need the column, and finding it for each of many in a long line is slow.
+        if !matches!(self.typed[0], Key::Char(_)) {
+            self.settle_wanted_column();
+        }
         // With a count the first j or k still goes by the column from before the insert.
         let settle_late = !insert_moved && self.insert.as_ref().is_some_and(|i| i.count > 1);
         let keys = self.typed.clone();

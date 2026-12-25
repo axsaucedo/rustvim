@@ -494,33 +494,36 @@ impl Editor {
         let mut end = forward(self, start)?;
         let mut whole_lines = false;
         self.cursor = end;
-        while !around {
-            self.step_char(&mut start);
-            whole_lines = end.col == 0;
-            let mut p = end;
-            self.step_char_back(&mut p);
-            self.cursor = p;
-            while open == '{' && self.in_blanks() {
-                whole_lines = true;
-                if self.cursor_back() != Step::Inside {
+        // Inside: without the brackets, and further out if that is what is selected already.
+        if !around {
+            loop {
+                self.step_char(&mut start);
+                whole_lines = end.col == 0;
+                let mut p = end;
+                self.step_char_back(&mut p);
+                self.cursor = p;
+                while open == '{' && self.in_blanks() {
+                    whole_lines = true;
+                    if self.cursor_back() != Step::Inside {
+                        break;
+                    }
+                }
+                if self.visual.is_none() {
                     break;
                 }
+                if start == end {
+                    return None;
+                }
+                if start < old_start || old_end < self.cursor {
+                    break;
+                }
+                // Nothing was gained, so it is the next bracket further out.
+                let mut p = old_start;
+                self.step_char_back(&mut p);
+                start = back(self, p)?;
+                end = forward(self, start)?;
+                self.cursor = end;
             }
-            if self.visual.is_none() {
-                break;
-            }
-            if start == end {
-                return None;
-            }
-            if start < old_start || old_end < self.cursor {
-                break;
-            }
-            // Nothing was gained, so it is the next bracket further out.
-            let mut p = old_start;
-            self.step_char_back(&mut p);
-            start = back(self, p)?;
-            end = forward(self, start)?;
-            self.cursor = end;
         }
         if self.visual.is_some() {
             if whole_lines && !self.at_line_end() {
