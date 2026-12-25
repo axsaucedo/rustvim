@@ -2,6 +2,7 @@
 
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use engine::cells;
+use signal_hook::{consts::SIGHUP, consts::SIGTERM, iterator::Signals};
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -139,6 +140,14 @@ impl Screen {
             put_back();
             print(panic);
         }));
+        let mut signals = Signals::new([SIGTERM, SIGHUP])?;
+        std::thread::spawn(move || {
+            if signals.forever().next().is_some() {
+                let _no_more_pictures = io::stdout().lock();
+                put_back();
+                std::process::exit(0);
+            }
+        });
         enable_raw_mode()?;
         TAKEN.store(true, Ordering::SeqCst);
         let screen = Screen {

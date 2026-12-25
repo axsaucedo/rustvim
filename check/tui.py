@@ -233,6 +233,9 @@ def leaving():
     yield ":x saves what changed", after("x:x<CR>")[0] == 0 and read(f) == b"ne\ntwo\n"
     path("leave", b"one")
     yield ":wq always writes", after(":wq<CR>")[0] == 0 and read(f) == b"one\n"
+    for name in ("SIGTERM", "SIGHUP"):
+        path("leave", b"one\n"); m = Modal(f); m.ready(); m.type("xi"); m.p.send_signal(getattr(signal, name)); code = m.end()
+        yield name + " puts the terminal back, saves nothing and ends with 0", code == 0 and m.put_back() and read(f) == b"one\n"
     # The program has no known way to panic from outside, so an example that uses its screen does. A hidden switch in the program would be worse.
     m = Modal(argv=PANICS); code = m.end()
     yield "a panic puts the terminal back and then says what happened", code == 101 and m.put_back() and m.raw.rfind(b"on purpose") > m.raw.rfind(b"\x1b[?1049l") > 0
