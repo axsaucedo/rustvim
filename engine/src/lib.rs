@@ -68,6 +68,8 @@ pub struct Selection {
 const STEPS: usize = 30_000_000;
 /// What a line and a key cost beside their bytes.
 const EACH: usize = 50;
+/// What a line for the host costs. It may write a file, so a macro without an end must not come to millions of them.
+const HOST: usize = STEPS / 10_000;
 
 /// An editor that holds one text.
 pub struct Editor {
@@ -181,12 +183,15 @@ impl Editor {
 
     /// Types one key.
     pub fn key(&mut self, key: Key) {
+        // A host that does not answer has nothing against it.
+        while self.host.is_some() {
+            self.host_done(true);
+        }
         // A step of undo ends when a person types the next command, so that all that one key sets off is one step.
         if self.insert.as_ref().is_none_or(|i| i.moved) {
             self.close_step();
         }
         self.message = None;
-        self.host = None;
         self.text_changed = false;
         self.steps = STEPS;
         self.by_hand = true;
@@ -195,27 +200,31 @@ impl Editor {
         self.take(key);
         self.by_hand = false;
         self.play_waiting();
-        self.macros.runs = false;
-        // What was seen of the column counts only while the cursor stays there.
-        self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
     }
 
-    /// Types the keys that wait.
+    /// Types the keys that wait, up to a line for the host.
     fn play_waiting(&mut self) {
-        loop {
+        while self.host.is_none() {
             let key = if let Some(key) = self.pushed.pop_front() {
                 self.macros.mapped = false;
                 key
             } else if let Some(key) = self.macros.playing.pop_front() {
                 (self.macros.runs, self.macros.mapped) = (true, true);
                 key
-            } else {
+            } else if self.macros.lines.is_empty() {
+                self.macros.runs = false;
+                // What was seen of the column counts only while the cursor stays there.
+                self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
                 break;
+            } else {
+                self.end_line();
+                self.play_next_line();
+                continue;
             };
             // Most keys walk over their line once.
             if !self.charge(EACH + self.line(self.cursor.line).len() / 8) {
                 self.stop();
-                break;
+                continue;
             }
             self.take(key);
         }
@@ -233,6 +242,7 @@ impl Editor {
     fn stop(&mut self) {
         self.typed.clear();
         self.fail();
+        self.macros.lines.clear();
         if self.insert.is_some() {
             self.plain_key(Key::Ctrl('c'));
         }
@@ -272,6 +282,11 @@ impl Editor {
         } else {
             self.command_key();
         }
+        self.end_command();
+    }
+
+    /// Looks whether a command is over, and with it the leave that CTRL-O gave.
+    fn end_command(&mut self) {
         if self.insert.is_none() && self.typed.is_empty() {
             self.check_jump();
         }
@@ -436,9 +451,22 @@ impl Editor {
         Some(format!("{}{}", line.kind, line.text))
     }
 
-    /// A line typed after : that the engine does not know, such as w or q, without the colon. It is there until the next key.
+    /// A line typed after : that the engine does not know, such as w or q, without the colon. A macro waits behind it until the host
+    /// calls [`Editor::host_done`] or types the next key.
     pub fn host_line(&self) -> Option<&str> {
         self.host.as_deref()
+    }
+
+    /// Says whether the host line worked, and plays on. If it did not, the rest of the macro is dropped, or on selected lines its rest in
+    /// that line. There can be another host line after this.
+    pub fn host_done(&mut self, worked: bool) {
+        if self.host.take().is_none() {
+            return;
+        }
+        if !worked {
+            self.fail();
+        }
+        self.play_waiting();
     }
 
     /// Whether the last typed key changed the text, also if it reads the same again.

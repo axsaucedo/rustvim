@@ -147,10 +147,19 @@ def our_rules():
                   ("the pattern item in %s is out, so :s is an error and changes nothing" % p, refused("xab ab\n", ":s/" + patterns.keys(p) + "/X/<CR>"))]
     rules += [("%s is an error and changes nothing" % k, refused("ab\nab\nab\n", patterns.keys(k) + "<CR>")) for k in (r":s/a/\=1/", ":s/a/b/c", ":3,1s/a/b/", ":s/a/b/x", ":9s/a/b/", r":s/\(a/b/")]
     host = after("ab\nab\n", ":w<CR>")
+    # The macro is typed while it records, so its text stands in the first line once already.
+    four, says = "a\nb\nc\nd\n", "qaA!<Esc>:w<CR>:q<CR>A?<Esc>q$x"
     rules += [("a line for the host is handed over", host.get("host") == "w" and "message" not in host),
               ("a line for the host keeps its range", after("ab\n", ":1,$w out<CR>").get("host") == "1,$w out"),
               ("a line for the host does not stop what follows", after("ab\n", ":w<CR>x").get("text") == "b\\n"),
               ("the host sees a line once", "host" not in after("ab\n", ":w<CR>x")),
+              ("a macro hands over each of its lines", after(four, says + "@a").get("host") == "w\nq"),
+              ("so does a count of a macro", after(four, says + "2@a").get("host") == "w\nq\nw\nq"),
+              ("so does a macro on selected lines", after(four, says + "Vj@a").get("host") == "w\nq\nw\nq"),
+              ("so does a macro on selected lines inside another", after(four, says + "qbVj@aqGk@b").get("host") == "w\nq\nw\nq"),
+              ("what stands behind a line for the host is played", after(four, says + "jVj@a").get("text") == "a!\\nb!?\\nc!?\\nd\\n"),
+              ("a macro that calls itself around a line for the host ends", "message" in after("ab\n", "qaq" + "qaA!<Esc>:w<CR>@aq@a")),
+              *[("all that %s with lines for the host does is one step of undo" % k, ENG.ask(four, says + "j" + k, [1, 1])[2].get("text") == "a!\\nb\\nc\\nd\\n") for k in ("@a", "2@a", "Vj@a")],
               ("a slow pattern ends in time", "broken" not in after("a" * 40 + "\n", r"/\(a*\)*b<CR>") and refused("a" * 40 + "\n", r"/\(a*\)*b<CR>"))]
     known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
     print("stress: %d fresh cases, seed %s" % (count, seed))

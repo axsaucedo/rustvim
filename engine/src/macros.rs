@@ -1,7 +1,7 @@
 //! Recording what is typed, and typing it again.
 
 use crate::command::char_of;
-use crate::insert::special_name;
+use crate::insert::{Back, special_name};
 use crate::register::key_of;
 use crate::text::Pos;
 use crate::{Editor, Key};
@@ -40,14 +40,22 @@ pub(crate) struct Macros {
     pub runs: bool,
     /// Whether the default mappings of Neovim see the key at hand: it is typed by hand or by a macro.
     pub mapped: bool,
-    /// How many macros on lines run inside each other.
-    depth: usize,
+    /// The macros on selected lines that run, each inside the one before.
+    pub lines: Vec<OnLines>,
     pub recorded: Option<char>,
     played: Option<char>,
 }
 
-/// How deep macros on lines may go, far enough from the end of the stack.
-const DEPTH: usize = 50;
+/// A macro that is played in each selected line. It is kept here and not on the stack, so that it can wait for the host.
+pub(crate) struct OnLines {
+    name: Option<char>,
+    next: usize,
+    last: usize,
+    /// What waits behind all of the lines.
+    pushed: VecDeque<Key>,
+    playing: VecDeque<Key>,
+    back: Option<Back>,
+}
 
 /// Neovim records this in front of the key that comes after the character of f, F, t, T and r. Played, it does nothing.
 const NOTHING: &str = "\u{10ff80}\u{10fffd}5";
@@ -175,35 +183,45 @@ impl Editor {
             self.push_keys(&[Key::Enter], 1);
             return;
         }
-        // A macro can hold the same command again.
-        if self.macros.depth == DEPTH {
-            return self.stop();
+        let lines = OnLines {
+            name,
+            next: first,
+            last,
+            pushed: std::mem::take(&mut self.pushed),
+            playing: std::mem::take(&mut self.macros.playing),
+            back: self.back.take(),
+        };
+        self.macros.lines.push(lines);
+        self.play_next_line();
+    }
+
+    /// What the macro leaves unfinished ends with the line.
+    pub(crate) fn end_line(&mut self) {
+        self.typed.clear();
+        self.cmdline = None;
+        if self.insert.is_some() {
+            self.plain_key(Key::Esc);
         }
-        self.macros.depth += 1;
-        let pushed = std::mem::take(&mut self.pushed);
-        let playing = std::mem::take(&mut self.macros.playing);
-        let by_hand = std::mem::replace(&mut self.by_hand, false);
-        let back = self.back.take();
-        for line in first..=last {
+    }
+
+    /// Starts the macro in the next selected line, or goes on with what waits behind them all.
+    pub(crate) fn play_next_line(&mut self) {
+        let Some(lines) = self.macros.lines.last_mut() else {
+            return;
+        };
+        if lines.next <= lines.last {
+            let (name, line) = (lines.name, lines.next);
+            lines.next += 1;
             self.cursor = Pos { line, col: 0 };
             self.check_cursor();
             self.play(name, 1);
-            self.play_waiting();
-            // What the macro leaves unfinished ends with the line.
-            self.typed.clear();
-            self.cmdline = None;
-            if self.insert.is_some() {
-                self.plain_key(Key::Esc);
-            }
-            if self.steps == 0 {
-                break;
-            }
+        } else if let Some(lines) = self.macros.lines.pop() {
+            self.pushed = lines.pushed;
+            self.macros.playing = lines.playing;
+            self.back = lines.back;
+            self.returns = self.back.is_some();
+            self.end_command();
         }
-        self.by_hand = by_hand;
-        self.back = back;
-        self.pushed = pushed;
-        self.macros.playing = playing;
-        self.macros.depth -= 1;
     }
 
     /// Q types the last recorded macro again.

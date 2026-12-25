@@ -3,7 +3,7 @@
 use crate::pattern::{Match, Pattern};
 use crate::search::{User, number, read_until};
 use crate::text::{MAX, Pos, is_blank, len_at};
-use crate::{Editor, fold_case};
+use crate::{Editor, HOST, fold_case};
 
 /// What the last substitute did, for those that repeat it.
 #[derive(Default)]
@@ -86,6 +86,10 @@ impl Editor {
             self.see_column();
         }
         if !command.is_empty() && substitute.is_none() {
+            if !self.charge(HOST) {
+                self.stop();
+                return None;
+            }
             self.host = Some(line.to_string());
             return Some(());
         }
