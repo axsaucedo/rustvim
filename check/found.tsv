@@ -34,3 +34,12 @@ ab\ncd\nef\ngh\n	3Gvgg$y
 ab\n\n\n	2Gv$kyj
 abcdef\ncd\n	l<C-v>j$#
 x\n x \n	2G/x.*/e+1<CR>n
+ab\n	rxl2r<C-c>.
+abc\n	i<C-o><C-c>x
+abc\n	i<C-o>f<C-c>x
+abc\n	i<C-o>v<C-c>x
+abc\n	i<C-r><C-c>x<Esc>
+abc\n	r<C-a>
+abc\n	2r<C-v><Tab>
+ab\ncd\n	apa<C-o><C-v>jAk<Esc>z
+ab\ncd\n	apa<C-o>vIk<Esc>z
