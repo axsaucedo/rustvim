@@ -271,6 +271,27 @@ def saving():
     m.type(":q!<CR>"); m.end()
 
 
+def macros():
+    def play(macro, keys, lines=b"one\ntwo\n", spoil=False):
+        """Takes the macro from the first line of the file into register a and types the keys on the second."""
+        f = path("macro", macro + b"\n" + lines); m = Modal(f); m.ready(); m.type("0\"ay$j0")
+        if spoil: path("macro", b"other\n")
+        m.type(keys); return m, f
+    m, f = play(b"x:w\r:q\r", "@a")
+    yield "a macro with :w and :q saves and then leaves", m.end() == 0 and read(f) == b"x:w\r:q\r\nne\ntwo\n"
+    m, f = play(b"x:w\rx", "@a"); m.says("saved"); m.type(":q<CR>"); held = m.says("not saved"); m.type(":q!<CR>"); m.end()
+    yield ":w in a macro saves the text as it is at that moment, and the macro goes on", held and read(f) == b"x:w\rx\nne\ntwo\n"
+    m, f = play(b"x:w\rx", "@a", spoil=True)
+    yield "a :w that fails ends the macro", m.says("changed on disk") and m.term.row(1) == "ne" and read(f) == b"other\n"
+    m.type("u"); yield "and u takes back what it did", m.until(lambda: m.term.row(1) == "one")
+    m.type(":q!<CR>"); m.end()
+    m, f = play(b"x:nope\rx", "3@a")
+    yield "a line that nobody knows ends a macro with a count", m.says("nope") and m.term.row(1) == "ne"
+    m.type(":q!<CR>"); m.end()
+    m, f = play(b"x:w\rx", "Vj@a"); m.says("saved"); m.type(":q!<CR>"); m.end()
+    yield "a macro on selected lines saves in each of them", read(f) == b"x:w\rx\ne\nwo\n"
+
+
 def screen():
     wide = "日本語" * 20
     f = path("screen", ("a\tb\x01\x85\n" + "x" * 100 + "end\n" + wide + "\n" + "".join("line %d\n" % n for n in range(4, 101))).encode())
@@ -415,7 +436,7 @@ def selection():
     m.type(":q!<CR>"); m.end()
 
 
-RULES = [opening, leaving, saving, screen, early, size, colours, motion, selection]
+RULES = [opening, leaving, saving, macros, screen, early, size, colours, motion, selection]
 
 
 def results():

@@ -119,9 +119,15 @@ impl Session {
         self.message = None;
         self.editor.key(key);
         self.stale |= self.editor.text_changed();
-        if let Some(line) = self.editor.host_line() {
+        // A macro can hold more than one, and goes on when it hears how the last one went.
+        while let Some(line) = self.editor.host_line() {
             let line = line.trim().to_string();
-            self.command(&line);
+            let worked = self.command(&line);
+            if self.done {
+                return;
+            }
+            self.editor.host_done(worked);
+            self.stale |= self.editor.text_changed();
         }
     }
 
@@ -133,20 +139,25 @@ impl Session {
         self.changed
     }
 
-    fn command(&mut self, line: &str) {
+    /// Whether it worked.
+    fn command(&mut self, line: &str) -> bool {
         match line {
-            "w" => _ = self.save(false),
-            "w!" => _ = self.save(true),
-            "q" if self.changed() => self.error("not saved, :w saves and :q! drops the changes"),
+            "w" => return self.save(false),
+            "w!" => return self.save(true),
+            "q" if self.changed() => {
+                return self.error("not saved, :w saves and :q! drops the changes");
+            }
             "q" | "q!" => self.done = true,
             "wq" => self.done = self.save(false),
             "x" => self.done = !self.changed() || self.save(false),
-            _ => self.error(&format!("no such command here: {line}")),
+            _ => return self.error(&format!("no such command here: {line}")),
         }
+        self.done
     }
 
-    fn error(&mut self, text: &str) {
+    fn error(&mut self, text: &str) -> bool {
         self.message = Some(Message::Error(text.into()));
+        false
     }
 
     fn save(&mut self, over_all: bool) -> bool {
@@ -157,10 +168,7 @@ impl Session {
                 self.message = Some(Message::Info(format!("saved, {bytes} bytes")));
                 true
             }
-            Err(why) => {
-                self.error(&why);
-                false
-            }
+            Err(why) => self.error(&why),
         }
     }
 }
