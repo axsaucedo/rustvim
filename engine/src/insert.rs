@@ -671,8 +671,12 @@ impl Editor {
             return;
         };
         if name == '.' {
-            let typed = self.registers.inserted.clone().unwrap_or_default();
-            self.push_keys(&typed, 1);
+            match self.registers.inserted.clone() {
+                Some(typed) => {
+                    self.push_keys(&typed, 1);
+                }
+                None => self.error("No inserted text yet"),
+            }
             return;
         }
         let inline = matches!(how, Key::Ctrl('o' | 'p'));

@@ -43,3 +43,5 @@ abc\n	r<C-a>
 abc\n	2r<C-v><Tab>
 ab\ncd\n	apa<C-o><C-v>jAk<Esc>z
 ab\ncd\n	apa<C-o>vIk<Esc>z
+\n	gn
+\n	gi<C-r>.
