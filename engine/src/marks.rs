@@ -11,6 +11,7 @@ impl Editor {
         let here = self.cursor;
         match name {
             Some(c @ 'a'..='z') => self.marks.named[c as usize - 'a' as usize] = here,
+            Some(c @ 'A'..='Z') => self.marks.kept[c as usize - 'A' as usize] = here,
             Some('\'' | '`') => {
                 self.set_jump();
                 // It counts although the cursor has not moved.

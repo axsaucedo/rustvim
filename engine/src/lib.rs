@@ -364,6 +364,7 @@ impl Editor {
     pub fn marks(&self) -> Vec<(char, (usize, usize))> {
         let m = &self.marks;
         let mut marks: Vec<(char, Pos)> = ('a'..='z').zip(m.named).collect();
+        marks.extend(('A'..='Z').zip(m.kept));
         marks.extend([
             ('^', m.insert),
             ('.', m.change),
