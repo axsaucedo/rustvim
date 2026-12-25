@@ -557,9 +557,7 @@ impl Editor {
     /// to the far end of the match behind it.
     pub(crate) fn next_match(&mut self, forward: bool, count: usize) -> Option<(Pos, Pos)> {
         let last = self.search.last as usize;
-        let Some(text) = self.search.patterns[last].clone() else {
-            return None;
-        };
+        let text = self.search.patterns[last].clone()?;
         let pattern = match Pattern::new(&text, self.search.replacement.as_deref()) {
             Ok(pattern) => pattern,
             Err(why) => {
