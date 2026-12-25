@@ -1,6 +1,6 @@
 //! Commands of normal mode: reading them from keys, running them, and running the last one again.
 
-use crate::motion::Shape;
+use crate::motion::{Moved, Shape};
 use crate::operator::Span;
 use crate::register::{Paste, is_register};
 use crate::text::{MAX, Pos, before, char_at, head, is_blank, len_at};
@@ -521,6 +521,17 @@ impl Editor {
             });
         }
         self.cursor = start;
+        let span = self.span(&c, operator, moved, start, end);
+        self.apply(operator, c.register, span, 1);
+        self.last_shape = span.shape;
+        if span.shape == Shape::Lines && !span.adjusted && matches!(operator, 'd' | '<' | '>') {
+            self.go_to_column(old_want);
+        }
+        self.want_cursor = true;
+    }
+
+    /// What an operator takes of the text that a motion went over. The cursor is at its start.
+    fn span(&mut self, c: &Command, operator: char, moved: Moved, start: Pos, end: Pos) -> Span {
         let mut span = Span {
             start,
             end,
@@ -583,12 +594,7 @@ impl Editor {
                 span.shape = Shape::Lines;
             }
         }
-        self.apply(operator, c.register, span, 1);
-        self.last_shape = span.shape;
-        if span.shape == Shape::Lines && !span.adjusted && matches!(operator, 'd' | '<' | '>') {
-            self.go_to_column(old_want);
-        }
-        self.want_cursor = true;
+        span
     }
 
     /// gn and gN select a match.
