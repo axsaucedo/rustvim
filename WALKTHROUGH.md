@@ -30,24 +30,24 @@ mkdir -p tmp
 
 - `git clone` takes a few seconds. The history is about 3 MB. We measured 0.3 s from a copy on this Mac and not over the network.
 - `make setup` takes under a second. It installs nothing. It prints where the four tools are, or which one is missing.
-- `make build` takes about 13 s on this Mac while other work runs beside it. The two crates that `modal` uses are already downloaded here. A Mac without them needs the network and some seconds more.
+- `make build` prints nothing when it works. It takes about 13 s on this Mac while other work runs beside it. The two crates that `modal` uses are already downloaded here. A Mac without them needs the network and some seconds more.
 - `mkdir -p tmp` makes the folder for the files of the tour.
 
 Then `make run FILE=notes.txt` edits a file, and `make look` opens a sample.
 
 ## Feature tour
 
-Stay in the folder of the clone. Every step makes its own small file in `tmp/`, which git ignores, and opens it with the cursor on the first character. Then type the keys. A new line in the block of keys is only a pause to look: the picture shows the screen before the first line and after each one. Do not press Enter between them.
+Stay in the folder of the clone. Every step makes its own small file in `tmp/`, which git ignores, and opens it with the cursor on the first character. Then type the keys. A new line in the block of keys is only a pause to look: from step 2 on the picture shows the screen before the first line and after each one. Do not press Enter between them.
 
 `<Esc>` is Escape, `<CR>` is Enter, `<C-v>` is Ctrl and v together. Leave each step with `<Esc>:q!<CR>`.
 
-The pictures use a small terminal, so yours shows more rows and maybe more of a line. Apart from the second picture of step 1 they have the colours that `modal` sends in a ph pane.
+The pictures use a small terminal, so yours shows more rows and maybe more of a line. Apart from the second picture of step 1 they have the colours that `modal` sends in a ph pane, a pane of phactory. Its shader, which makes the neon glow, is not in them.
 
 The keys of steps 2 to 13 also ran in Neovim, and it ends in the same state each time.
 
 ### 1. See the look
 
-This opens a copy of a sample file, `tmp/look.txt`, so change what you like. The keys go to the table and select its four lines. Your status line shows the full path of the file, cut on the left, where the pictures show only `tmp/look.txt`.
+This opens a copy of a sample file, `tmp/look.txt`, so change what you like. The keys go to the table and select its four lines. Your status line shows the full path of the file, cut on the left, where the pictures show only `tmp/look.txt`. A long path can also push out the number of lines.
 
 ```sh
 make look
@@ -67,8 +67,8 @@ Type:
 
 *`make look` in a terminal of 80x24. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
 
-- **Right:** The selection covers four whole lines and the mode says `V-LINE`. In a ph pane the program sends the colours of the first picture and the light comes on top. In another terminal it looks like the second. When you type `i`, `v`, `V` or `<Esc>`, the piece with the mode slides to its new width.
-- **Broken:** The selection stops short of a line, letters on purple are hard to read, a coloured fringe stands around the neon, or the table columns do not line up.
+- **Right:** The selection covers four whole lines and the mode says `V-LINE`. In a ph pane the program sends the colours of the first picture and the light comes on top. In another terminal it looks like the second. `430000` stands further right than the other numbers, since `Switzerland` is longer than a tab stop. Outside ph the piece with the mode fades to its new colour when you type `i`, `v` or `<Esc>`. In a ph pane its word changes at once.
+- **Broken:** The selection stops short of a line, letters on purple are hard to read, a coloured fringe stands around the neon, or the first three lines of the table do not line up.
 
 ### 2. Change a word and repeat it with a dot
 
@@ -216,7 +216,7 @@ q
 
 ### 8. Move, and join a motion to an operator
 
-`%` jumps to the matching bracket, `>i{` indents what is inside it, `gUw` makes a word upper case, `d2w` deletes two words.
+`%` jumps to the matching bracket, `>i{` indents what is inside it, `gUw` makes a word upper case, `d2w` deletes two words, and a comma counts as one.
 
 ```sh
 printf 'fn area(w: u32, h: u32) {\nlet a = w * h;\nprint(a);\n}\n' > tmp/motions.txt
@@ -237,7 +237,7 @@ ggwgUw
 *`make run FILE=tmp/motions.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
 
 - **Right:** The two inner lines move by one tab and the braces stay. `d2w` removes `u32, ` and the cursor stands on `h`.
-- **Broken:** The line of a brace moves too, `gUw` changes more than the `w`, or `d2w` deletes one word or three.
+- **Broken:** The line of a brace moves too, `gUw` changes more than the `w`, or `d2w` leaves the comma or takes the `h` too.
 
 ### 9. Jump to a character on the line
 
@@ -362,7 +362,7 @@ yiwoI like black
 
 ### 14. Save, and be refused when the file changed
 
-The line that starts with `$` is for a second pane, in the same folder. It adds a line to the file behind the back of the program.
+The line that starts with `$` is for a second pane, in the same folder. Type it there without the `$`. It adds a line to the file behind the back of the program.
 
 ```sh
 printf 'milk\nbread\n' > tmp/save.txt
@@ -382,7 +382,7 @@ jA, sliced<Esc>:w<CR>
 
 *`make run FILE=tmp/save.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
 
-- **Right:** The first `:w` says `saved, 23 bytes`. The second is refused in red and `[+]` stays. `:w!` saves over the file, so `eggs` is gone: `cat tmp/save.txt` shows the two lines on the screen.
+- **Right:** The first `:w` says `saved, 23 bytes`. The second is refused in red and `[+]` stays. `:w!` saves over the file, so `eggs` is gone: `cat tmp/save.txt` in the second pane shows the two lines on the screen.
 - **Broken:** The second `:w` says `saved`. Then the program throws away what somebody else wrote, without a word.
 
 ### 15. Leave with unsaved changes
@@ -472,6 +472,8 @@ make parity
 - **Right:** The cases are new each time, so your numbers differ a little. Most families are at 100%, one to three single misses in all are normal, and the last line says more than 99%.
 - **Broken:** Several misses in one family, or a last line under 99%. A family with few cases falls far with one miss, so look at the count and not only at the percentage.
 
+Above the part in the picture stands a long list by command. With 800 cases each command has only one or two, so one miss shows there as 50%. Ignore the list in a short run.
+
 `make parity COUNT=100` is quicker, but it does not reach every family. It names those without a case.
 
 ## Try it on your own things
@@ -492,16 +494,20 @@ diff README.md tmp/mine.md
 Only your edits should be there. The next step is a file in a git repository with nothing uncommitted: `git diff` shows what `modal` did, and `git restore FILE` undoes it.
 
 - **What it reads:** the one file you name, and nothing else. No configuration, and not your Neovim setup.
+- **What it refuses:** a file that is not UTF-8, with a message and without touching it. `make` then adds an error line of its own.
+- **Mind the name:** a file that does not exist opens as an empty one, without a word. A wrong name looks like an empty file.
 - **What it writes:** the same file, only at `:w`, `:w!`, `:wq` and `:x`. No swap file, no backup, no undo file. A file whose last line has no line end gets one, as in Neovim.
 - **How to undo it:** `u` while it is open. After you leave, only your copy or git brings the old text back.
 
 ## What is not there
 
-We tried each of these keys, and they do nothing unless the line says otherwise.
+**Take care with three missing commands, since the keys after them still count and can change your text.** `=` is ignored, so `=ip` inserts a `p` and stays in `INSERT`. `gq` is ignored too, so `gqip` pastes. `CTRL-W s` deletes a character and starts to insert. `u` takes it back.
+
+The other keys here do nothing unless the line says otherwise.
 
 - **Scrolling.** `CTRL-D`, `CTRL-U`, `CTRL-F`, `CTRL-B`, `CTRL-E`, `CTRL-Y`, `zz`, `zt`, `zb`, `H`, `M` and `L`. The view follows the cursor. You will miss this first.
 - **Numbers and layout.** `CTRL-A`, `CTRL-X`, `gq` and `=`.
-- **Windows and more than one file.** No `:e`, no `:split`. Take care with `CTRL-W` and a letter: `CTRL-W` is ignored and the letter counts, so `CTRL-W s` deletes a character and starts to insert.
+- **Windows and more than one file.** No `:e`, no `:split`, no `CTRL-W`.
 - **Most lines after `:`.** There are `:s` with its repeats, a line number, `:w`, `:w!`, `:q`, `:q!`, `:wq` and `:x`. The rest, such as `:g`, `:d`, `:sort`, `:set`, `:noh` and `:!`, says `no such command here`.
 - **The system clipboard.** `"+` and `"*` are ordinary registers inside the program, so nothing reaches other programs.
 - **Other habits.** `ZZ`, `CTRL-Z`, folds, completion with `CTRL-N`, spelling and `gf`.
@@ -519,7 +525,7 @@ Only you can judge these:
 
 ## If something looks wrong
 
-`make test` is the one command. It takes about 75 seconds and does not need Neovim. It ends with a table and two accepted misses, `pattern 26` and `pattern 73`. Anything else that misses is a fault.
+`make test` is the one command. It takes about 75 to 90 seconds and does not need Neovim. It ends with a table in which only the patterns are not complete, 438 of 440. The line above the table names the two, `pattern 26` and `pattern 73`, which are accepted. Anything else that misses is a fault.
 
 To ask Neovim about the exact thing you saw, give it the text and the keys:
 
