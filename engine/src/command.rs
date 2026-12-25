@@ -254,6 +254,10 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
             || c.prefix.is_none() && matches!(k, 'f' | 'F' | 't' | 'T' | 'r' | 'm' | '@')
             || k == 'q' && names && c.operator.is_none()
         {
+            // These take no operator, so they do not wait for their character then.
+            if c.operator.is_some() && matches!(k, 'r' | 'm' | '@') {
+                return Parsed::Wrong;
+            }
             let Some(arg) = keys.get(at) else {
                 return Parsed::Waiting(Waiting {
                     operator: c.force.or(c.operator).or((k == 'r').then_some(k)),
