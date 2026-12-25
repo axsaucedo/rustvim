@@ -11,4 +11,6 @@
 - 2026-12-25. A long run is bound to the hash of the engine that it judges, so work on the engine throws it away. A clone of the branch with its own build folder lets the run go on while the engine changes.
 - 2026-12-25. Vim 9.1 is a weak second opinion for blame. It agrees with Neovim nearly everywhere we differ, so a difference is ours until shown otherwise.
 - 2026-12-25. `<C-r>%` cannot be asked: it types the name of the file, and that differs between the two programs.
+- 2026-12-25. With 20 cases a row falls under 90% at three misses, so two accepted differences that meet in one row by chance are enough. A limit for each row needs more cases, or several seeds together.
+- 2026-12-25. A budget that counts characters lets a text of empty lines through for nothing. Every step over a line has to cost something. Only the long stress run found it.
 - 2026-12-25. "No line says FAILS" is also true when the build broke. A script that reads the output of a check must look for the count that passed.
