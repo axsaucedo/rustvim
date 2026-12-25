@@ -835,13 +835,14 @@ impl Run<'_> {
     }
 
     /// The place behind the text of a group, if that is here again.
-    fn step_same(&self, from: Pos, to: Pos, mut p: Pos) -> Option<Pos> {
+    fn step_same(&self, from: Pos, to: Pos, mut p: Pos, used: &mut usize) -> Option<Pos> {
         for line in from.line..=to.line {
             let text = self.line(Pos { line, col: 0 });
             let start = if line == from.line { from.col } else { 0 };
             let end = if line == to.line { to.col } else { text.len() };
             let mut here = self.line(p)[p.col..].chars();
             for c in text.get(start..end)?.chars() {
+                *used += 1;
                 let other = here.next().filter(|o| same(c, *o, self.ignore_case))?;
                 p.col += other.len_utf8();
             }
@@ -950,7 +951,11 @@ impl Run<'_> {
                 }
                 Node::Same(n) => match (kept[2 * n], kept[2 * n + 1]) {
                     (from, to) if from.line > 0 && to.line > 0 => {
-                        self.step_same(from, to, p).map(|p| (at + 1, p))
+                        // A long group costs as much as it has characters.
+                        let mut used = 0;
+                        let next = self.step_same(from, to, p, &mut used);
+                        *self.steps = self.steps.saturating_sub(used);
+                        next.map(|p| (at + 1, p))
                     }
                     _ => go(true),
                 },
