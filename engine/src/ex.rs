@@ -369,6 +369,7 @@ impl Editor {
     ) -> Option<()> {
         let old_cursor = self.cursor;
         let mut matched = false;
+        let mut kept = false;
         let mut done = false;
         let mut stopped = false;
         let mut all = flags.all;
@@ -491,6 +492,11 @@ impl Editor {
                     text.push_str(&old[copied..]);
                     let left = old.len() - from;
                     let last_left = last_from.map(|l| old.len().saturating_sub(l));
+                    if !kept {
+                        // U takes back the first line that a substitute changed.
+                        self.keep_line(line);
+                        kept = true;
+                    }
                     self.save_lines(line - 1, line + 1, Some(line + 1));
                     self.charge(text.len());
                     self.set_line(line, text.clone());

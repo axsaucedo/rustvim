@@ -202,14 +202,15 @@ impl Editor {
 
     /// Saves the lines between top and bottom, which are about to change, also for U if it is one line.
     pub(crate) fn save(&mut self, top: usize, bottom: usize) {
-        if top + 2 == bottom
-            && self
-                .undo
-                .line
-                .as_ref()
-                .is_none_or(|(line, ..)| *line != bottom - 1)
-        {
-            let line = bottom - 1;
+        if top + 2 == bottom {
+            self.keep_line(bottom - 1);
+        }
+        self.save_lines(top, bottom, None);
+    }
+
+    /// Keeps a line for U, unless it is the one that is kept already.
+    pub(crate) fn keep_line(&mut self, line: usize) {
+        if self.undo.line.as_ref().is_none_or(|(old, ..)| *old != line) {
             let col = if self.cursor.line == line {
                 self.cursor.col
             } else {
@@ -217,7 +218,6 @@ impl Editor {
             };
             self.undo.line = Some((line, col, self.line(line).to_string()));
         }
-        self.save_lines(top, bottom, None);
     }
 
     pub(crate) fn save_cursor_line(&mut self) {
