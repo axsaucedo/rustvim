@@ -357,6 +357,15 @@ impl Editor {
             end += 1;
         }
         end -= 1;
+        // On one line that is selected already it goes on with the next.
+        let one_line = if blank {
+            start == end
+        } else {
+            start == last || self.paragraph_ends(start)
+        };
+        if one_line && self.visual.is_some_and(|(mode, _)| mode == 'V') {
+            return self.more_paragraphs(count, around);
+        }
         let mut left = count - usize::from(!around && blank);
         while left > 0 {
             left -= 1;
@@ -381,10 +390,6 @@ impl Editor {
             while start > 1 && self.blank_line(start - 1) {
                 start -= 1;
             }
-        }
-        // ip again on one selected line goes on with the next.
-        if start == end && self.visual.is_some_and(|(mode, _)| mode == 'V') {
-            return self.more_paragraphs(count, around);
         }
         self.cursor = Pos { line: end, col: 0 };
         let start = Pos {
@@ -501,7 +506,7 @@ impl Editor {
                 let mut p = end;
                 self.step_char_back(&mut p);
                 self.cursor = p;
-                while open == '{' && self.in_blanks() {
+                while self.in_blanks() {
                     whole_lines = true;
                     if self.cursor_back() != Step::Inside {
                         break;
@@ -513,7 +518,8 @@ impl Editor {
                 if start == end {
                     return None;
                 }
-                if start < old_start || old_end < self.cursor {
+                // One character is enough, also if it was selected before.
+                if start < old_start || old_end < self.cursor || start == self.cursor {
                     break;
                 }
                 // Nothing was gained, so it is the next bracket further out.
