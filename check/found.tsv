@@ -62,3 +62,12 @@ ab\n	qa<C-c>q@a
 a\n	Q
 a\n	@@
 a b\n	$V@<C-c>
+ca^\nb^\n	:%s/\v\_s^b/[&]/g<CR>
+ca^\nb^\n	:%s/\v\_.^b/[&]/g<CR>
+ca^\nb^\n	:%s/\v(\n)^b/[&]/g<CR>
+ca^\nb^\n	:%s/\v^^b/[&]/g<CR>
+ca^\nb^\n	:%s/\va*^/[&]/g<CR>
+ca^\nb^\n	:%s/\v\s*^b/[&]/g<CR>
+ca^\nb^\n	:%s/\v\zs^b/[&]/g<CR>
+ca^\nb^\n	:%s/\va^$/[&]/g<CR>
+.éca_1c\n	:%s/\v(\S{-1,2}\x{-1,2}\h{1,2}){,1}\_w{,2}^/[&]/<CR>
