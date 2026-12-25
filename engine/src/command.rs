@@ -468,15 +468,12 @@ impl Editor {
             return;
         }
         if operator == 'd' && c.prefix.is_none() && matches!(c.key, Key::Char('o' | 'p')) {
+            // dp and do carry changes between two windows.
             return self.error("There is nothing to compare with");
         }
         if matches!(operator, 'y' | 'z') {
             self.trims = operator == 'z';
             operator = 'y';
-        }
-        if operator == 'd' && c.prefix.is_none() && matches!(c.key, Key::Char('p' | 'o')) {
-            // dp and do carry changes between two windows.
-            return self.error("The text is not part of a diff");
         }
         let old_want = self.want;
         let from = self.cursor;
