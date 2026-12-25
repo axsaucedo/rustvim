@@ -203,7 +203,7 @@ impl Editor {
             resumed: true,
             ..Insert::default()
         });
-        if fresh {
+        if fresh && col == start.col {
             // A tab counts from its first column again.
             (self.want_cursor, self.seen_column) = (true, None);
         }
