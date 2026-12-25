@@ -472,7 +472,7 @@ make parity
 - **Right:** The cases are new each time, so your numbers differ a little. Most families are at 100%, one to three single misses in all are normal, and the last line says more than 99%.
 - **Broken:** Several misses in one family, or a last line under 99%. A family with few cases falls far with one miss, so look at the count and not only at the percentage.
 
-Do not use a much smaller `COUNT`. With `make parity COUNT=100` a family can get no case at all, and the program then stops with a `ZeroDivisionError` where the total should be. That is a fault in the check and not in the engine.
+`make parity COUNT=100` is quicker, but it does not reach every family. It names those without a case.
 
 ## Try it on your own things
 

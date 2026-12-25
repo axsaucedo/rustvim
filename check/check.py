@@ -333,6 +333,9 @@ def parity(o):
         for (text, keys), (row, d) in sorted(found.items(), key=lambda x: (x[1][0][2], len(x[0][1]))): print("  %s\ttext %s\tkeys %s\t%s" % (row[2], esc(text), keys, d))
         pool.close(); pool.join()
     print("\nAgreement by family")
+    none = [f for f in fams if f not in fam]  # a small COUNT does not reach every family
+    if none: print("  no case: " + ", ".join(none))
+    fams = [f for f in fams if f in fam]
     for f in fams: print("  %s %5d of %-5d %s" % (pct(*fam[f]), *fam[f], f))
     a, b = (sum(x[i] for x in fam.values()) for i in (0, 1))
     qa, qb = (sum(x[i] for x in quiet.values()) for i in (0, 1))
