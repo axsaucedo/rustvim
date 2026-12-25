@@ -45,3 +45,20 @@ ab\ncd\n	apa<C-o><C-v>jAk<Esc>z
 ab\ncd\n	apa<C-o>vIk<Esc>z
 \n	gn
 \n	gi<C-r>.
+\n🙂\n	yegp
+\naé\n	yegp
+a b\n	$V@<Esc>
+a\nb\nc\n	2GVk@<Esc>
+a\nb\nc\n	2GVk@<C-c>
+  -\n	gUgM.
+ab cd\n	y`bx
+ab cd\n	d`bdw
+y\n	d`.c<Right><Esc>u
+ab\n	ylvgP
+ab\n	yyVgP
+ab\n	ylvzP
+ab\n	qad<C-c>xq
+ab\n	qa<C-c>q@a
+a\n	Q
+a\n	@@
+a b\n	$V@<C-c>
