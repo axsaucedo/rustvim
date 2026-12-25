@@ -269,6 +269,7 @@ impl Editor {
         let Some(insert) = &mut self.insert else {
             return;
         };
+        let steady = insert.count == 1 && !insert.moved;
         if !insert.moved {
             insert.count -= 1;
             let (one, more, opened) = (insert.replaced_one, insert.count > 0, insert.opened);
@@ -292,7 +293,8 @@ impl Editor {
             }
             self.stop_insert(self.cursor, true);
         }
-        if col == self.cursor.col {
+        // CTRL-O behind the end of the line steps back onto it, but j and k still aim for where it was.
+        if col == self.cursor.col && (back.is_none() || !steady) {
             self.want_cursor = true;
         }
         self.marks.insert = self.cursor;
