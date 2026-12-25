@@ -158,6 +158,10 @@ impl Editor {
             (Some('g'), Key::Char('v')) => self.select_again(),
             (None, Key::Char('m')) => self.set_mark(c.arg),
             (None, Key::Char('q')) => self.record_macro(c.arg),
+            (None, Key::Char('@')) if mode == 'V' => self.play_on_lines(c.arg, start),
+            (None, Key::Char('Q')) if mode == 'V' => {
+                self.play_on_lines(self.macros.recorded, start);
+            }
             (None, Key::Char('@')) => self.play(c.arg, c.count.max(1)),
             (None, Key::Char('Q')) => self.play_recorded(c.count.max(1)),
             (None, Key::Char(key @ ('*' | '#'))) => {

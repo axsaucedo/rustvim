@@ -3,6 +3,7 @@
 use crate::command::char_of;
 use crate::insert::special_name;
 use crate::register::key_of;
+use crate::text::Pos;
 use crate::{Editor, Key};
 use std::collections::VecDeque;
 
@@ -35,9 +36,14 @@ pub(crate) struct Macros {
     pub playing: VecDeque<Key>,
     /// Whether the key at hand is one of them.
     pub runs: bool,
-    recorded: Option<char>,
+    /// How many macros on lines run inside each other.
+    depth: usize,
+    pub recorded: Option<char>,
     played: Option<char>,
 }
+
+/// How deep macros on lines may go, far enough from the end of the stack.
+const DEPTH: usize = 50;
 
 /// Neovim records this in front of the key that comes after the character of f, F, t, T and r. Played, it does nothing.
 const NOTHING: &str = "\u{10ff80}\u{10fffd}5";
@@ -97,7 +103,10 @@ impl Editor {
         };
         // The q that ends it is no part of it.
         text.pop();
-        let text = text.strip_suffix(NOTHING).unwrap_or(&text);
+        let mut text = text.strip_suffix(NOTHING).unwrap_or(&text);
+        if self.back.is_some() {
+            text = text.strip_suffix('\x0f').unwrap_or(text);
+        }
         self.registers.record(name, text.into());
         self.macros.recorded = Some(name.to_ascii_lowercase());
     }
@@ -131,6 +140,42 @@ impl Editor {
                 self.macros.playing.push_front(*key);
             }
         }
+    }
+
+    /// @ and Q on whole selected lines play the macro in each line. A line where it fails does not end the others.
+    pub(crate) fn play_on_lines(&mut self, name: Option<char>, start: Pos) {
+        self.typed.clear();
+        self.leave_visual();
+        let (first, last) = (start.min(self.cursor).line, start.max(self.cursor).line);
+        // A macro can hold the same command again.
+        if self.macros.depth == DEPTH {
+            return self.stop();
+        }
+        self.macros.depth += 1;
+        let pushed = std::mem::take(&mut self.pushed);
+        let playing = std::mem::take(&mut self.macros.playing);
+        let by_hand = std::mem::replace(&mut self.by_hand, false);
+        let back = self.back.take();
+        for line in first..=last {
+            self.cursor = Pos { line, col: 0 };
+            self.check_cursor();
+            self.play(name, 1);
+            self.play_waiting();
+            // What the macro leaves unfinished ends with the line.
+            self.typed.clear();
+            self.cmdline = None;
+            if self.insert.is_some() {
+                self.plain_key(Key::Esc);
+            }
+            if self.steps == 0 {
+                break;
+            }
+        }
+        self.by_hand = by_hand;
+        self.back = back;
+        self.pushed = pushed;
+        self.macros.playing = playing;
+        self.macros.depth -= 1;
     }
 
     /// Q types the last recorded macro again.

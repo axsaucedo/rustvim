@@ -192,6 +192,14 @@ impl Editor {
         self.record_key(key);
         self.take(key);
         self.by_hand = false;
+        self.play_waiting();
+        self.macros.runs = false;
+        // What was seen of the column counts only while the cursor stays there.
+        self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
+    }
+
+    /// Types the keys that wait.
+    fn play_waiting(&mut self) {
         loop {
             let key = if let Some(key) = self.pushed.pop_front() {
                 key
@@ -208,9 +216,6 @@ impl Editor {
             }
             self.take(key);
         }
-        self.macros.runs = false;
-        // What was seen of the column counts only while the cursor stays there.
-        self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
     }
 
     /// Takes work off what the typed key may set off. False if that is used up. Called before anything is written, and the answer matters
@@ -406,6 +411,11 @@ impl Editor {
     /// The keys of the command that is not finished, such as "2d for a register, a count and an operator. Empty if none is.
     pub fn unfinished_command(&self) -> String {
         self.typed.iter().map(|key| insert::name_of(*key)).collect()
+    }
+
+    /// The register that a macro is recorded to.
+    pub fn recording(&self) -> Option<char> {
+        Some(self.macros.recording.as_ref()?.0)
     }
 
     /// The line that is being typed, with the : / or ? in front of it.
