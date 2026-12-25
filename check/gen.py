@@ -42,6 +42,7 @@ def line(r, kind):
 
 def text(r, kind=None):
     if r.random() < 0.03: return r.choice(["", "\n", " \n", "\n\n", "a"])
+    if not kind and r.random() < 0.15: return made(r, r.choice("({[<t\"'pswW"))[0]
     out = []
     for _ in range(r.randint(1, 9)):
         k = r.random()
@@ -50,6 +51,58 @@ def text(r, kind=None):
         elif k < 0.21 and out: out.append(out[-1])
         else: out.append(line(r, kind or r.choice(["prose", "code", "table", "mixed", "mixed"])) + r.choice([""] * 9 + ["  "]))
     return "\n".join(out) + ("" if r.random() < 0.12 else "\n")
+
+
+# --- texts made for one object: brackets in brackets, quotes with escapes, tags in tags, paragraphs, blanks ---
+def nest(r, o, c, deep=2):
+    """A pair of brackets with more inside, on one line or over several."""
+    other = r.choice([p for p in ("()", "[]", "{}", "<>") if p[0] != o])
+    parts = [r.choice([lambda: words(r, 3), lambda: nest(r, o, c, deep - 1) if deep else o + c, lambda: other[0] + words(r, 2) + other[1], lambda: "'%s'" % r.choice([o, c, o + c]), lambda: ""])() for _ in range(r.randint(1, 3))]
+    if r.random() < 0.65: return o + r.choice([" ", ", ", ""]).join(parts) + c
+    pad = r.choice(["\t", "  ", ""]) * (3 - deep)
+    return o + r.choice(["", "", " "]) + "\n" + "\n".join(pad + p for p in parts) + "\n" + pad[:len(pad) * (2 - deep) // (3 - deep)] + c
+
+
+def tag(r, deep=2):
+    name = r.choice("b i p div a ul li x-y h1".split())
+    inside = [r.choice([lambda: words(r, 3), lambda: tag(r, deep - 1) if deep else "x", lambda: tag(r, deep - 1) if deep else "", lambda: r.choice(["<br/>", "<br>", "<hr />", "a < b", "<!-- x -->"])])() for _ in range(r.randint(1, 3))]
+    end = r.choice(["", "", " ", "\n", "\n\t"])
+    return "<%s%s>%s%s%s</%s>" % (name, r.choice(["", "", ' class="x"', " id='a b'", ' href="a>b"', "\n  lang=é", ' a="1" b']), end, r.choice([" ", "", end]).join(inside), end, name if r.random() < 0.95 else name.upper())
+
+
+def quoted(r, q):
+    s = lambda: q + r.choice([words(r, 3), words(r, 2) + "\\" + q + words(r, 1), "", " ", " %s " % words(r, 1), "\\\\"]) + q
+    return r.choice(["", "x = ", "\t"]) + r.choice([" ", ", ", " + ", "  "]).join(s() if r.random() < 0.7 else words(r, 2) for _ in range(r.randint(1, 4))) + r.choice(["", ";", "  "])
+
+
+def blocks(r): return r.choice(["", "", "\n", " \n"]) + "".join("\n".join(line(r, r.choice(["prose", "code"])) or "x" for _ in range(r.randint(1, 3))) + r.choice(["\n\n", "\n\n", "\n\n\n", "\n \n", "\n\t\n\n"]) for _ in range(r.randint(2, 4)))
+def sentences(r): return "".join(words(r, 4) + r.choice([". ", ".  ", "! ", "? ", ".\n", ".) ", '." ', ".')\n", "\n", ".\n\n", ". \n  "]) for _ in range(r.randint(2, 6)))
+def blanks(r): return "".join(r.choice([r.choice(WORDS), "", "a.b", "--", "(x)"]) + r.choice([" ", " ", "  ", "   ", "\t", " \t ", "\n", "\n  "]) for _ in range(r.randint(3, 10)))
+
+
+def made(r, k):
+    """(text, place of the cursor) with the object of the key k, or None if k names none."""
+    pair = next((p for p, ks in {"()": "()b", "{}": "{}B", "[]": "[]", "<>": "<>"}.items() if k in ks), None)
+    a = r.choice(["", "", words(r, 2) + r.choice([" ", ""]), "\t", "f", line(r, "prose") + "\n"])
+    if pair: o = nest(r, *pair)
+    elif k == "t": o = tag(r)
+    elif k in "\"'`": o = quoted(r, k)
+    elif k in "psS": o = blocks(r) if k == "p" else sentences(r)
+    elif k in "wW": o = blanks(r)
+    else: return None
+    if k in "ps" and r.random() < 0.5: a = ""
+    z = r.choice(["", "", " " + words(r, 2), ";", " " + (nest(r, *pair) if pair else tag(r) if k == "t" else words(r, 1)), "\n" + line(r, "code")])
+    # Mostly inside, where the object is, and now and then in front of it, behind it or on its first or last character.
+    at = r.choice([0, len(a), len(a) + len(o) - 1, len(a) + len(o)] + [len(a) + r.randrange(len(o)) for _ in range(12)])
+    t = a + o + z
+    return t + ("" if r.random() < 0.1 or t.endswith("\n") else "\n"), min(at, len(t) - 1)
+
+
+def place(t, at):
+    """Keys that go to the character at this offset."""
+    head = t[:at].split("\n")
+    n = sum(ord(c) < 0x300 or ord(c) > 0x36F for c in head[-1])
+    return opt("%dG" % len(head)) + (opt("0" + (str(n) if n > 1 else "") + "l") if n else opt("0"))
 
 
 # --- commands. Each function returns marked keys that start and end in normal mode ---
@@ -79,8 +132,7 @@ def goto(r, t, want=None):
     ls = t.split("\n")[:-1] if t.endswith("\n") else t.split("\n")
     at = [(i, j) for i, l in enumerate(ls) for j, c in enumerate(l) if (c in want if want else c > " ")]
     i, j = r.choice(at) if at else (0, 0)
-    n = sum(0x300 > ord(c) or ord(c) > 0x36F for c in ls[i][:j])
-    return opt("%dG" % (i + 1)) + (opt("0" + (str(n) if n > 1 else "") + "l") if n else opt("0"))
+    return place(t, sum(len(l) + 1 for l in ls[:i]) + j)
 
 
 def motion(r, t, ph):
@@ -187,6 +239,8 @@ def focus(r, t, row, ph):
         if k in ("CTRL-Q", "CTRL-V"): keys += r.choice(["065", "<Tab>"])
         if k == "CTRL-O": keys += r.choice(["x", "dw", "0", "D", "2l", "p", "~", "$", "b"])
         if k == "^ CTRL-D": keys += "<CR>"
+        # It only shows in how many steps of undo there are, with text on both sides of a cursor key.
+        if k == "CTRL-G U": return pre + OPEN + cnt(r) + r.choice("iaAoI") + r.choice(TYPED), keys, r.choice(["<Left>", "<Left>", "<Right>"]) + r.choice(TYPED) + typed(r, 2) + "<Esc>" + SHUT
         enter = r.choice("iaAoI") if k not in ("CTRL-D", "CTRL-T", "0 CTRL-D", "^ CTRL-D") else r.choice("Aoia")
         # The entry holds the rest together: it and its Escape go or stay as one.
         pre += OPEN + cnt(r) + enter + "".join(opt(x) for x in ([r.choice(TYPED)] if r.random() < 0.7 else []))
@@ -281,12 +335,15 @@ NEAR = {"(": "()", ")": "()", "b": "()", "{": "{}", "}": "{}", "B": "{}", "[": "
 
 def case(seed, i, row, phase):
     """{row, text, before, focus, after}. The surrounding commands come from phases up to the given one."""
-    r = random.Random("%s/%d" % (seed, i))
+    r = random.Random("%s/%s" % (seed, i))
     mode, k, family, ph = row
     ph = max(ph, phase)
-    t = text(r, "mixed" if family == "text-object" and r.random() < 0.8 else None)
-    before = "".join(opt(any_of(r, t, ph)) for _ in range(r.choice([0, 0, 1, 1, 2])))
-    before += goto(r, t, NEAR.get(k[-1]) if family == "text-object" and r.random() < 0.7 else "()[]{}" if family == "motion-block" and r.random() < 0.6 else None)
+    # What the command looks for. A bracket or a mark's name stands for a sentence or a paragraph where it moves by those.
+    thing = k[-1] if family == "text-object" or mode == "bracket" else {"(": "s", ")": "s", "{": "p", "}": "p", "%": r.choice("([{")}.get(k[-1]) if family == "motion-block" or k[0] in "'`" else None
+    found = made(r, thing) if thing and family in ("text-object", "motion-block", "mark") and r.random() < 0.7 else None
+    t = found[0] if found else text(r, "mixed" if family == "text-object" and r.random() < 0.8 else None)
+    before = "".join(opt(any_of(r, t, ph)) for _ in range(r.choice([0] * 8 + [1, 2] if found else [0, 0, 1, 1, 2])))
+    before += place(*found) if found else goto(r, t, NEAR.get(k[-1]) if family == "text-object" and r.random() < 0.7 else "()[]{}" if family == "motion-block" and r.random() < 0.6 else None)
     pre, keys, after = focus(r, t, row, ph)
     if r.random() < 0.08:  # stop in the middle, or just behind the command, where nothing hides the mode
         n = len(tokens(plain(keys)))
