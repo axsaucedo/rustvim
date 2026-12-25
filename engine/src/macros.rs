@@ -56,7 +56,7 @@ const NOTHING: &str = "\u{10ff80}\u{10fffd}5";
 const NUL: &str = "\u{10ff80}\u{10ffff}X";
 
 /// The keys that a text in a register stands for.
-fn keys_of(text: &str) -> Vec<Key> {
+pub(crate) fn keys_of(text: &str) -> Vec<Key> {
     let mut keys = Vec::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {

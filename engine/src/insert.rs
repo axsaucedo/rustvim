@@ -694,12 +694,13 @@ impl Editor {
             self.push_keys(&[Key::NewLine], ends);
             return;
         }
-        let Some(typed) = self.typed_register(name) else {
+        let literal = how == Key::Ctrl('r');
+        let Some(typed) = self.typed_register(name, literal) else {
             return;
         };
         let mut keys = Vec::with_capacity(typed.len());
         for key in typed {
-            if how == Key::Ctrl('r') && matches!(key, Key::Ctrl(_) | Key::Esc | Key::Enter) {
+            if literal && matches!(key, Key::Ctrl(_) | Key::Esc | Key::Enter) {
                 keys.push(Key::Ctrl('v'));
             }
             keys.push(key);

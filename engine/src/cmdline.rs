@@ -2,7 +2,7 @@
 
 use crate::command::{Command, char_of, literal};
 use crate::insert::typed_name;
-use crate::register::{is_register, key_of};
+use crate::register::{byte_to_char, is_register, key_of};
 use crate::text::{before, char_at, class, is_blank, len_at};
 use crate::{Editor, Key};
 
@@ -140,7 +140,7 @@ impl Editor {
             if matches!(c, '\x1b' | '\x03' | '\r' | '\n' | '\x0c') {
                 keys.push(Key::Ctrl('v'));
             }
-            keys.push(key_of(c));
+            keys.push(key_of(byte_to_char(c)));
         }
         self.push_keys(&keys, 1);
     }
