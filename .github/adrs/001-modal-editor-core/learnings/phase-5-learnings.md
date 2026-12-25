@@ -16,3 +16,6 @@
 - 2026-12-25. A line for the host costs far more than its bytes, since it may write a file. A macro that calls itself around `:w` would have saved a hundred thousand times within the budget of one key. It costs a ten-thousandth of the budget now.
 - 2026-12-25. Characters that stand for stray bytes are characters of Unicode too. A file that holds them itself would be changed by a save, so the terminal program refuses it.
 - 2026-12-25. A longer stress run with a new seed found a count of `(` that ran for minutes. It was on main and had passed every gate. A minute of random keys at each gate is little.
+- 2026-12-25. An outside program, written from the documentation alone by someone who had not read the engine, found two faults that 99.6% agreement with Neovim could not show. A macro with `:w` and `:q` lost the save. Neovim cannot be asked about the border to a host, so nothing had looked there.
+- 2026-12-25. The holdout check that failed was wrong and the engine right. Sending it back to its writer took ten minutes, and the writer then added a check that was stricter than the one before. Had the builder or the orchestrator edited it, nobody could tell that from weakening it.
+- 2026-12-25. A two-line gap in the documentation cost the outside program more than any missing function: what the cursor means behind the last character in visual mode.
