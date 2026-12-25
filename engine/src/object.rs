@@ -358,11 +358,12 @@ impl Editor {
         }
         end -= 1;
         // On one line that is selected already it goes on with the next.
-        let one_line = if blank {
-            start == end
-        } else {
-            start == last || self.paragraph_ends(start)
-        };
+        let one_line = start < last
+            && if blank {
+                start == end
+            } else {
+                self.paragraph_ends(start)
+            };
         if one_line && self.visual.is_some_and(|(mode, _)| mode == 'V') {
             return self.more_paragraphs(count, around);
         }
