@@ -8,3 +8,21 @@ ab\n	xd@.
 \x09c\n	~v0<C-v>yy
 \n\n\x09\n	<CR>vdu
 \x09\x09b\n	lvG<Esc>
+a\nb\n	qafbxq0i<C-r>a
+ab\nb\n	qa<Right><BS><Up>q0i<C-r>a
+a\nb\n	qafbxq/<C-r>a
+\n	$V@a
+\n	$vi<Right>
+\n	ibar<C-o>l
+abcde\n	obar<C-o>k
+a\n	2obar<C-o>k
+a\na\n	:%s/a/X/<CR>U
+ab\nc\n	x:s/b/\r/<CR>U
+ab ab\nc\n	:s/b/X/g<CR>UU
+xy\nab\n	/\n<CR>dgn
+x\x09\n	?\n<CR>dgn
+x\na\n	yegp
+2\n	V$Xgv''
+  \n\n	<C-v>2jzygvd
+\n-3\n	2G018lqa<C-v>fnyvkAx<Esc>q@a
+ t\n	v$AX<Esc>vF ygvy.
