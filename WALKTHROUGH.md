@@ -238,3 +238,124 @@ ggwgUw
 
 - **Right:** The two inner lines move by one tab and the braces stay. `d2w` removes `u32, ` and the cursor stands on `h`.
 - **Broken:** The line of a brace moves too, `gUw` changes more than the `w`, or `d2w` deletes one word or three.
+
+### 9. Jump to a character on the line
+
+`f,` goes to a comma, `;` to the next one, `,` back. `dt,` deletes up to the next comma and leaves it.
+
+```sh
+printf 'one, two, three, four\n' > tmp/find.txt
+make run FILE=tmp/find.txt
+```
+
+Type:
+
+```keys
+f,;
+,
+dt,
+```
+
+![Four screens: the cursor on the second comma, back on the first, then the word two is gone.](docs/walkthrough/11-find.svg)
+
+*`make run FILE=tmp/find.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** The line reads `one, three, four`.
+- **Broken:** Two commas in a row are left, or none.
+
+### 10. Keep two texts in registers
+
+The first line is yanked into register `a`. The second is deleted, which must not touch `a`.
+
+```sh
+printf 'first\nsecond\nthird\n' > tmp/registers.txt
+make run FILE=tmp/registers.txt
+```
+
+Type:
+
+```keys
+"ayyjdd
+"ap
+p
+```
+
+![Four screens: the second line deleted, then the line first pasted from register a, then the line second pasted.](docs/walkthrough/12-registers.svg)
+
+*`make run FILE=tmp/registers.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** `"ap` gives `first` and plain `p` gives `second`.
+- **Broken:** Both pastes give the same line, or the text lands in the middle of a line instead of below it.
+
+### 11. Undo and redo in Vim's steps
+
+Two changes, so two undos: everything typed in one insert is one step. Watch `[+]`, the sign for unsaved changes.
+
+```sh
+printf 'one two three\n' > tmp/undo.txt
+make run FILE=tmp/undo.txt
+```
+
+Type:
+
+```keys
+dwA and four<Esc>
+u
+u
+<C-r><C-r>
+```
+
+![Five screens: two changes, the first undo removes the typed text, the second brings back the deleted word and the plus sign is gone, two redos bring both changes back.](docs/walkthrough/13-undo.svg)
+
+*`make run FILE=tmp/undo.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** The first `u` removes ` and four` as a whole. After the second `u` the `[+]` is gone, since the text is what is on disk again. Two `<C-r>` bring both changes back.
+- **Broken:** `u` takes away single letters or both changes at once, or `[+]` stays when the text is the old one.
+
+### 12. Set a mark and come back
+
+`ma` marks the place, `G` leaves it, `` `a `` returns to the exact character. ``d'a`` deletes from here to the line of the mark.
+
+```sh
+printf 'keep one\ndrop two\ndrop three\ndrop four\nkeep five\n' > tmp/marks.txt
+make run FILE=tmp/marks.txt
+```
+
+Type:
+
+```keys
+jwmaG
+`a
+jjd'a
+```
+
+![Four screens: the cursor at the end of the file, back on the marked word, then the three marked lines are gone.](docs/walkthrough/14-marks.svg)
+
+*`make run FILE=tmp/marks.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** `` `a `` lands on the `t` of `two`, and only the two `keep` lines are left.
+- **Broken:** You land at the start of the line, or a `keep` line is deleted or a `drop` line stays.
+
+### 13. Correct yourself while typing
+
+While you type, `<C-w>` deletes the word before the cursor and `<C-r>"` puts in what was last yanked, here `green`.
+
+```sh
+printf 'green tea\n' > tmp/insert.txt
+make run FILE=tmp/insert.txt
+```
+
+Type:
+
+```keys
+yiwoI like black
+<C-w>
+<C-r>" tea<Esc>
+```
+
+![Four screens: I like black is typed, black is taken away, and green tea stands there instead.](docs/walkthrough/15-insert.svg)
+
+*`make run FILE=tmp/insert.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** The new line reads `I like green tea`, and you never left `INSERT` to fix it.
+- **Broken:** `<C-w>` takes the whole line, or `<C-r>"` types a quote.
