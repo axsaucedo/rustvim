@@ -294,6 +294,12 @@ impl Editor {
 
     /// The command failed, so what was to come after it does not.
     fn fail(&mut self) {
+        if !self.pushed.is_empty()
+            && let Some(insert) = &mut self.insert
+        {
+            // The lost keys end with an Escape. Neovim then wants one Escape from the person for each time that is left, we want three at most.
+            insert.count = insert.count.min(3);
+        }
         self.pushed.clear();
         self.macros.playing.clear();
     }

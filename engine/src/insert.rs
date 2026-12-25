@@ -32,7 +32,7 @@ pub(crate) struct Insert {
     /// The line has an indent that nobody typed, which goes away if nothing follows.
     pub auto_indent: bool,
     /// How often the text is typed in the end.
-    count: usize,
+    pub count: usize,
     /// The count is being worked off, so nothing is recorded.
     again: bool,
     /// The command that started it is o or O, which repeat with a new line.
