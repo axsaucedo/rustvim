@@ -1,0 +1,27 @@
+# A sample to judge the look by. make look opens a copy of it, so change what you like.
+
+fn main() {
+	let names = ["Ada", "Grace", "Edsger"];
+	for (i, name) in names.iter().enumerate() {
+		println!("{i}: hello, {name}!"); // two tabs in front
+	}
+}
+
+Prose is most of what people write. Put the cursor on a word and type ciw, then a new one, then Esc. Go to another word and type a dot. This line is longer than most windows, so the view moves sideways when you follow it with w or go to its end with $.
+
+Nothing here blinks. The mode leads the line at the bottom: watch it when you type i, R, v, V, CTRL-V and Esc.
+
+A table, made with tabs:
+
+city	country	people
+Berlin	Germany	3700000
+Kyoto	Japan	1450000
+Zürich	Switzerland	430000
+
+Wide characters take two columns: 日本語 テスト 한국어 and 🙂 🚀 too.
+Accents take none of their own: café, naïve, é.
+Control characters are spelled:   
+
+- Select these lines with V and j.
+- Then type d, and u to have them back.
+- Record a macro with qa, and see it said below.

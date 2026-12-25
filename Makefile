@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build debug run test stress parity patterns record prove holdout lint count
+.PHONY: help setup build debug run look pictures test stress parity patterns record prove holdout lint count
 COUNT ?= 800
 SECONDS ?= 60
 CHECK := python3 $(CURDIR)/check/check.py
@@ -11,11 +11,17 @@ help: ## list the targets
 setup: ## look for the tools that the other targets need
 	@for t in cargo python3 git /opt/homebrew/bin/nvim; do command -v $$t || { echo "missing: $$t"; exit 1; }; done
 
-build: ## build the engine and its replay program
+build: ## build the engine, its replay program and the terminal program
 	@$(CARGO) build --release --quiet --bins --examples
 
-run: ## the terminal program, which comes with phase 5
-	@echo "The terminal program comes with phase 5. Until then there is only the engine: make test, make parity."
+run: build ## edit a file in the terminal program: FILE=...
+	@$(CURDIR)/target/release/modal $(if $(FILE),'$(FILE)')
+
+look: build ## open a copy of a sample file, to judge the look by
+	@mkdir -p $(CURDIR)/tmp && cp $(CURDIR)/tui/sample.txt $(CURDIR)/tmp/look.txt && $(CURDIR)/target/release/modal $(CURDIR)/tmp/look.txt
+
+pictures: build ## draw the terminal program into ./tmp/pictures, without a person
+	@python3 $(CURDIR)/check/pictures.py
 
 debug:
 	@$(CARGO) build --quiet

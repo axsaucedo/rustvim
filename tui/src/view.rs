@@ -200,7 +200,10 @@ impl View {
         }
         x = grid.text(y, x..right, 0, changed, |_, _| look.of(Part::Changed));
         x = grid.text(y, x..right, 0, &recording, |_, _| look.of(Part::Recording));
-        let lines = format!("  {} lines", editor.lines().len());
+        let lines = match editor.lines().len() {
+            1 => "  1 line".to_string(),
+            n => format!("  {n} lines"),
+        };
         if x + lines.len() < right && command.is_empty() {
             let from = right - lines.len();
             grid.text(y, from..right, 0, &lines, |_, _| look.of(Part::Less));
