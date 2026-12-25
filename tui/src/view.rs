@@ -32,6 +32,8 @@ pub struct View {
     /// The first line and the first column that are seen, from 0.
     top: usize,
     left: usize,
+    /// Both from before a line after a colon, since a :s shows its match elsewhere while it is typed.
+    before: Option<(usize, usize)>,
     width: usize,
     mode: &'static str,
     /// The width and the colour of its piece: at the start of the motion, now, and at its end.
@@ -53,6 +55,7 @@ impl View {
             since: Instant::now(),
             top: 0,
             left: 0,
+            before: None,
             width: 0,
             mode: "NORMAL",
         }
@@ -113,6 +116,10 @@ impl View {
         let at_end =
             text[byte..].starts_with('\t') && !matches!(self.mode, "INSERT" | "REPLACE") && ahead;
         let column = if at_end { first + size - 1 } else { first };
+        (self.top, self.left) = self.before.take().unwrap_or((self.top, self.left));
+        if editor.command_line().is_some() {
+            self.before = Some((self.top, self.left));
+        }
         if self.top.abs_diff(line - 1) >= 2 * rows {
             self.top = (line - 1).saturating_sub(rows / 2); // after a jump the lines around are of use
         }
