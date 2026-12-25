@@ -141,3 +141,100 @@ A, fresh<Esc>
 
 - **Right:** After `<Esc>` the text is on all four lines, right behind each word.
 - **Broken:** Only the first line changes, or the added text stands in one straight column with blanks before it.
+
+### 5. Search, change a match, repeat on the next
+
+`cgn` changes the match. `n` goes to the next one and `nn` skips one, so you decide which cats become dogs.
+
+```sh
+printf 'the cat sat\na cat ran and a cat hid\none more cat\n' > tmp/search.txt
+make run FILE=tmp/search.txt
+```
+
+Type:
+
+```keys
+/cat
+<CR>cgndog<Esc>
+nn.
+```
+
+![Four screens: the search is typed, the first cat becomes dog, and after nn. the third cat is a dog while the second is still a cat.](docs/walkthrough/07-search.svg)
+
+*`make run FILE=tmp/search.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** The first and the third cat are dogs, the second and the fourth are still cats.
+- **Broken:** The second cat changes, or the dot types `dog` in the middle of a word.
+
+### 6. Substitute with groups and a change of case
+
+Swap first name and surname on every line, with the surname in capitals. The cursor waits behind the command until you press `<CR>`. `u` takes all of it back.
+
+```sh
+printf 'Ada Lovelace\nGrace Hopper\nEdsger Dijkstra\n' > tmp/names.txt
+make run FILE=tmp/names.txt
+```
+
+Type:
+
+```keys
+:%s/\v(\w+) (\w+)/\U\2\E, \1/
+<CR>
+u
+```
+
+![Four screens: the command in the last row, then LOVELACE, Ada and the other two names swapped, then the old text again.](docs/walkthrough/08-substitute.svg)
+
+*`make run FILE=tmp/names.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** Three lines like `LOVELACE, Ada`, and a single `u` brings all three back.
+- **Broken:** The first name is in capitals too, `\U` stands in the text, or `u` restores only one line.
+
+### 7. Record a macro and play it three times
+
+`qa` starts to record, `q` ends it. The macro puts one line in quotes and goes down a line.
+
+```sh
+printf 'red\ngreen\nblue\nwhite\n' > tmp/macro.txt
+make run FILE=tmp/macro.txt
+```
+
+Type:
+
+```keys
+qaI"<Esc>A",<Esc>j
+q
+3@a
+```
+
+![Four screens: the first line in quotes with "recording @a" in the status line, the end of the recording, then all four lines in quotes.](docs/walkthrough/09-macro.svg)
+
+*`make run FILE=tmp/macro.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** `recording @a` shows until you press `q`. After `3@a` all four lines are in quotes, each with one comma.
+- **Broken:** A line has doubled quotes, one line is left out, or `recording @a` stays.
+
+### 8. Move, and join a motion to an operator
+
+`%` jumps to the matching bracket, `>i{` indents what is inside it, `gUw` makes a word upper case, `d2w` deletes two words.
+
+```sh
+printf 'fn area(w: u32, h: u32) {\nlet a = w * h;\nprint(a);\n}\n' > tmp/motions.txt
+make run FILE=tmp/motions.txt
+```
+
+Type:
+
+```keys
+$%
+>i{
+ggwgUw
+2wd2w
+```
+
+![Five screens: the jump to the closing brace, the two inner lines indented, the parameter in capitals, and two words deleted.](docs/walkthrough/10-operators.svg)
+
+*`make run FILE=tmp/motions.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** The two inner lines move by one tab and the braces stay. `d2w` removes `u32, ` and the cursor stands on `h`.
+- **Broken:** The line of a brace moves too, `gUw` changes more than the `w`, or `d2w` deletes one word or three.
