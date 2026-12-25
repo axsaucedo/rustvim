@@ -1,5 +1,5 @@
 """The commands behind make test, parity and record. See PROTOCOL.md and ADR-001."""
-import argparse, collections, glob, json, multiprocessing, os, random, re, subprocess, sys, time
+import argparse, collections, glob, hashlib, json, multiprocessing, os, random, re, subprocess, sys, time
 import gen, nvim, patterns, stress, tui
 from compare import Engine, compare, differ, digest, show
 from nvim import HERE, ROOT, ask, esc, tokens, unesc
@@ -192,7 +192,13 @@ def judge(c):
     return "does" if does else "nothing", diff is None, diff and diff[1]
 
 
-def one_case(a): seed, i, row, phase = a; return row, a, judge(gen.case(seed, i, row, phase))
+def one_case(a):
+    """The case and, as long as Neovim says that the command does nothing in it, others of the same row, TRIES in all. All of them are compared."""
+    seed, i, row, phase = a; out = []
+    for n in range(TRIES):
+        b = (seed, "%d.%d" % (i, n), row, phase); out.append((b, judge(gen.case(*b))))
+        if out[-1][1][0] != "nothing": break
+    return out
 
 
 def one_shrink(a):
@@ -234,25 +240,54 @@ def fresh_patterns(o):
 def pct(a, b): return "%6.2f%%" % (100 * a / b) if b else "      -"
 
 
+FULL = 20  # cases of a row that did something, before its number says much
+TRIES = 6
+CHUNK = 540  # seconds after which a long run stops, to go on when the same command is given again
+
+
+def lap(seed, n, rows, res):
+    """The next cases, from the kind of those before: each row until FULL of its cases did something in Neovim, then any row."""
+    r, did = random.Random("%s/lap/%d" % (seed, n)), collections.Counter(row for tries in res for (_, _, row, _), (kind, _, _) in tries if kind == "does")
+    short = [[row for row in rows if did[row] < i] for i in range(FULL, 0, -1)]
+    if not short[0]: return [r.choice([x for x in rows if x[2] == f]) for f in r.choices(sorted({x[2] for x in rows}), k=100)]
+    return [row for part in reversed(short) for row in r.sample(part, len(part))]
+
+
+def answers(pool, seed, rows, phase, count):
+    """The judged cases, or None if the time is up. What is done is kept in a file that belongs to this engine and this generator."""
+    todo, res, start = [], [], time.time()
+    what = hashlib.sha256(b"".join(open(f, "rb").read() for f in (ENG.argv[0], gen.__file__, nvim.__file__)) + repr((seed, rows, phase)).encode()).hexdigest()[:16]
+    os.makedirs(ROOT + "/tmp/parity", exist_ok=True)
+    with open("%s/tmp/parity/%s-%s" % (ROOT, seed, what), "a+") as f:
+        f.seek(0); res = [[((a[0], a[1], tuple(a[2]), a[3]), x) for a, x in tries] for tries in map(json.loads, f)]
+        while len(todo) < count:
+            todo += [(seed, len(todo) + i, row, phase) for i, row in enumerate(lap(seed, len(todo), rows, res[:len(todo)]))]
+            for tries in pool.imap(one_case, todo[len(res):count], 4):
+                res.append(tries); f.write(json.dumps(tries) + "\n")
+                if time.time() > start + CHUNK: return print("%d of %d cases are done. Give the same command again to go on." % (len(res), count))
+    return [(a[2], a, x) for tries in res[:count] for a, x in tries]
+
+
 def parity(o):
     phase = o.phase or (NOT_BUILT[0] if NOT_BUILT else 4)
     fams = o.family.split(",") if o.family else [f for f, p in gen.PHASE.items() if p <= phase]
     if set(fams) - set(gen.PHASE): sys.exit("no such family. There are: " + " ".join(gen.PHASE))
     seed = o.seed or "%08x" % random.SystemRandom().getrandbits(32)
     by = {f: [r for r in gen.rows() if r[2] == f and (o.family or r[3] <= phase) and (not o.row or r[1] == o.row)] for f in fams}
-    by = {f: random.Random(seed + f).sample(rs, len(rs)) for f, rs in by.items() if rs}
+    by = {f: rs for f, rs in by.items() if rs}
     if not by: sys.exit("no row fits")
     print("seed %s. The same cases again: make parity SEED=%s COUNT=%d PHASE=%d%s%s" % (seed, seed, o.count, phase, " FAMILY=" + o.family if o.family else "", " ROW='%s'" % o.row if o.row else ""), flush=True)
     fams = list(by); start = time.time()
-    todo = [(seed, i, by[f][i // len(fams) % len(by[f])], phase) for i in range(o.count) for f in [fams[i % len(fams)]]]
     with multiprocessing.Pool(JOBS) as pool:
+        res = answers(pool, seed, [r for rs in by.values() for r in rs], phase, o.count)
+        if not res: return 3
         if not o.family and not o.row:
             steps = pool.map(one_step, sessions(range(2, phase + 1)), 1)
             print("\nReal sessions, step by step: %d of %d steps agree" % (sum(not d for _, d in steps), len(steps)))
             seen = set()
             for i, d in steps:
                 if d and i.split(",")[0] not in seen: seen.add(i.split(",")[0]); print("  first difference in %s: %s" % (i, d))
-        res = pool.map(one_case, todo, 4)
+        did = collections.Counter(row for row, _, (kind, _, _) in res if kind == "does")
         rows, fam, quiet, run, bad = (collections.defaultdict(lambda: [0, 0]) for _ in range(5))
         failed, endless = collections.defaultdict(list), []
         for row, a, (kind, ok, names) in res:
@@ -262,9 +297,11 @@ def parity(o):
                 for d, k in ((rows, row), (fam, row[2])): d[k][0] += ok; d[k][1] += 1
             if not ok: failed[row].append((a, names))
         print("\nAgreement by row, the worst first")
-        for row, (a, b) in sorted(rows.items(), key=lambda x: (x[1][0] / x[1][1], x[0])): print("  %s %4d of %-4d %-17s %-13s %s" % (pct(a, b), a, b, row[0], row[2], row[1]))
-        never = [r for rs in by.values() for r in rs if r not in rows]
-        print("\nRows never tried, or only where they do nothing: %d%s" % (len(never), "".join("\n  %-17s %-13s %s" % (r[0], r[2], r[1]) for r in never)))
+        for row, (a, b) in sorted(rows.items(), key=lambda x: (x[1][0] / x[1][1], x[0])):
+            if a < b: print("  %s %4d of %-4d %-17s %-13s %s" % (pct(a, b), a, b, row[0], row[2], row[1]))
+        print("  and %d rows without a difference" % sum(a == b for a, b in rows.values()))
+        few = sorted((did[r], r) for rs in by.values() for r in rs if did[r] < FULL)
+        print("\nRows with fewer than %d cases that did something: %d of %d%s" % (FULL, len(few), sum(map(len, by.values())), "".join("\n  %4d %-17s %-13s %s" % (n, r[0], r[2], r[1]) for n, r in few[:30])))
         pick = [x for n in range(o.shrink) for fs in failed.values() for x in fs[n:n + 1]][:o.shrink]
         found = {}
         for row, text, keys, d in pool.imap_unordered(one_shrink, pick): found.setdefault((text, keys), (row, d))
@@ -278,6 +315,8 @@ def parity(o):
     print("\nCommands that do nothing in Neovim, such as fx without an x: %d of %d agree. The others are in the numbers above too." % (qa, qb))
     print("Cases that never end: %d. They count nowhere. The engine reported %d of them." % (run[0][1], run[0][0]))
     for e in endless: x = gen.case(*e); print("  text %s\tkeys %s" % (esc(x["text"]), gen.plain(x["before"] + x["focus"] + x["after"])))
+    # A family with many rows has many cases, so the number over all says little about a small one such as macros.
+    print("Each family counted alike: %s" % pct(sum(x / y for x, y in fam.values()), len(fam)).strip())
     print("OVERALL %s, %d of %d cases, %d s" % (pct(a, b).strip(), a, b, time.time() - start))
     if NOT_BUILT: print("NOT BUILT: phase %s" % ", ".join(map(str, NOT_BUILT)))
 
