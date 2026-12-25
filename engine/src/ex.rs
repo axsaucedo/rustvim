@@ -267,7 +267,7 @@ impl Editor {
             old
         };
         let joins = pattern == "\\n" && replacement.is_empty() && matches!(rest, "" | "g");
-        let flags = self.flags(&mut rest)?;
+        let flags = self.flags(&mut rest);
         rest = rest.trim_start_matches(is_blank);
         if let Some((count, tail)) = number(rest) {
             if count == 0 {
@@ -298,7 +298,7 @@ impl Editor {
         self.substitute_lines(&compiled, &replacement, first, last, flags, to_end)
     }
 
-    fn flags(&mut self, rest: &mut &str) -> Option<Flags> {
+    fn flags(&mut self, rest: &mut &str) -> Flags {
         let mut flags = Flags::default();
         if let Some(tail) = rest.strip_prefix('&') {
             flags = self.substitute.flags;
@@ -315,7 +315,7 @@ impl Editor {
             }
             *rest = &rest[1..];
         }
-        Some(flags)
+        flags
     }
 
     /// Puts the last replacement in place of each ~, and remembers what comes out.
