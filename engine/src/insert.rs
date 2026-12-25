@@ -63,7 +63,7 @@ enum Reach {
     Line,
 }
 
-/// The way ". spells a key without a character.
+/// The way ". and a macro spell a key without a character: as Neovim does, with U+10FF00 added to each byte over 127.
 pub(crate) fn special_name(key: Key) -> &'static str {
     match key {
         Key::Backspace => "\u{10ff80}kb",
@@ -77,11 +77,10 @@ pub(crate) fn special_name(key: Key) -> &'static str {
         Key::End => "\u{10ff80}@7",
         Key::ShiftLeft => "\u{10ff80}#4",
         Key::ShiftRight => "\u{10ff80}%i",
-        // Neovim has bytes here that are no characters.
-        Key::CtrlLeft => "\u{10ff80}cl",
-        Key::CtrlRight => "\u{10ff80}cr",
-        Key::CtrlHome => "\u{10ff80}ch",
-        Key::CtrlEnd => "\u{10ff80}ce",
+        Key::CtrlLeft => "\u{10ff80}\u{10fffd}U",
+        Key::CtrlRight => "\u{10ff80}\u{10fffd}V",
+        Key::CtrlHome => "\u{10ff80}\u{10fffd}W",
+        Key::CtrlEnd => "\u{10ff80}\u{10fffd}X",
         _ => "",
     }
 }

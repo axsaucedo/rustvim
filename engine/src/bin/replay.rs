@@ -50,7 +50,7 @@ fn state(editor: &Editor) -> String {
         let _ = writeln!(out, "mark {name} {line} {column}");
     }
     for (name, kind, lines) in editor.registers() {
-        let mut text = escape(&lines.join("\n")).replace(SPECIAL, "\\x80");
+        let mut text = escape(&lines.join("\n"));
         if kind == RegisterKind::Lines {
             text.push_str("\\n");
         }
@@ -84,9 +84,6 @@ fn state(editor: &Editor) -> String {
     out.push_str("end\n");
     out
 }
-
-/// The engine has this in place of the byte 80 that starts a key in the register of the typed text.
-const SPECIAL: char = '\u{10ff80}';
 
 fn control(mode: String) -> String {
     mode.replace('\x16', "^V")
@@ -140,6 +137,10 @@ fn escape(text: &str) -> String {
             '\n' => out.push_str("\\n"),
             c if c.is_ascii_control() => {
                 let _ = write!(out, "\\x{:02x}", c as u32);
+            }
+            // The engine has these for the bytes that spell a key in a register.
+            '\u{10ff80}'..='\u{10ffff}' => {
+                let _ = write!(out, "\\x{:02x}", c as u32 & 0xff);
             }
             c => out.push(c),
         }

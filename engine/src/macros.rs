@@ -27,8 +27,10 @@ const NAMED: [Key; 15] = [
 
 #[derive(Default)]
 pub(crate) struct Macros {
-    /// The register that is recorded to and the keys so far
-    pub recording: Option<(char, Vec<Key>)>,
+    /// The register that is recorded to and the text so far
+    pub recording: Option<(char, String)>,
+    /// Whether the last key was the character of an f, F, t, T or r.
+    after_char: bool,
     /// Keys that wait to be typed again. What a command puts in comes before them.
     pub playing: VecDeque<Key>,
     /// Whether the key at hand is one of them.
@@ -37,11 +39,18 @@ pub(crate) struct Macros {
     played: Option<char>,
 }
 
+/// Neovim records this in front of the key that comes after the character of f, F, t, T and r. Played, it does nothing.
+const NOTHING: &str = "\u{10ff80}\u{10fffd}5";
+
 /// The keys that a text in a register stands for.
 fn keys_of(text: &str) -> Vec<Key> {
     let mut keys = Vec::with_capacity(text.len());
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
+        if let Some(tail) = rest.strip_prefix(NOTHING) {
+            rest = tail;
+            continue;
+        }
         let named = NAMED.iter().find(|k| rest.starts_with(special_name(**k)));
         let (key, len) = match named {
             Some(key) => (*key, special_name(*key).len()),
@@ -54,22 +63,42 @@ fn keys_of(text: &str) -> Vec<Key> {
 }
 
 impl Editor {
+    /// Adds a typed key to the macro, before the key does anything.
+    pub(crate) fn record_key(&mut self, key: Key) {
+        let is_command = self.insert.is_none() && self.cmdline.is_none();
+        let waits = matches!(
+            self.typed.last(),
+            Some(Key::Char('f' | 'F' | 't' | 'T' | 'r'))
+        );
+        let is_char = is_command && waits && self.pending();
+        let after_char = std::mem::replace(&mut self.macros.after_char, is_char);
+        if let Some((_, text)) = &mut self.macros.recording {
+            if after_char {
+                text.push_str(NOTHING);
+            }
+            match char_of(key) {
+                Some(c) => text.push(c),
+                None => text.push_str(special_name(key)),
+            }
+        }
+    }
+
     /// q starts to record, and ends it. While a macro runs it does nothing.
     pub(crate) fn record_macro(&mut self, name: Option<char>) {
         if self.macros.runs {
             return;
         }
-        let Some((name, keys)) = self.macros.recording.take() else {
+        let Some((name, mut text)) = self.macros.recording.take() else {
             match name.filter(|n| n.is_ascii_alphanumeric() || *n == '"') {
-                Some(name) => self.macros.recording = Some((name, Vec::new())),
+                Some(name) => self.macros.recording = Some((name, String::new())),
                 None => self.fail(),
             }
             return;
         };
         // The q that ends it is no part of it.
-        let keys = keys[..keys.len() - 1].iter();
-        let text = keys.map(|k| char_of(*k).map_or(special_name(*k).into(), String::from));
-        self.registers.record(name, text.collect());
+        text.pop();
+        let text = text.strip_suffix(NOTHING).unwrap_or(&text);
+        self.registers.record(name, text.into());
         self.macros.recorded = Some(name.to_ascii_lowercase());
     }
 

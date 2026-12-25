@@ -189,9 +189,7 @@ impl Editor {
         self.text_changed = false;
         self.steps = STEPS;
         self.by_hand = true;
-        if let Some((_, keys)) = &mut self.macros.recording {
-            keys.push(key);
-        }
+        self.record_key(key);
         self.take(key);
         self.by_hand = false;
         loop {
