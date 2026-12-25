@@ -156,6 +156,17 @@ impl Editor {
             (None, Key::Char(new @ ('v' | 'V'))) => self.change_mode(mode, new, start),
             (None, Key::Ctrl('v' | 'q')) => self.change_mode(mode, '\x16', start),
             (Some('g'), Key::Char('v')) => self.select_again(),
+            (None, Key::Char('m')) => self.set_mark(c.arg),
+            (None, Key::Char('q')) => self.record_macro(c.arg),
+            (None, Key::Char('@')) if mode == 'V' => self.play_on_lines(c.arg, start),
+            (None, Key::Char('Q')) if mode == 'V' => {
+                self.play_on_lines(self.macros.recorded, start);
+            }
+            (None, Key::Char('@')) => self.play(c.arg, c.count.max(1)),
+            (None, Key::Char('Q')) => self.play_recorded(c.count.max(1)),
+            (None, Key::Char(key @ ('*' | '#'))) => {
+                self.search_selected(key == '*', c.count.max(1), mode, start);
+            }
             (None | Some('g' | 'z' | '[' | ']'), Key::Char('p' | 'P')) => {
                 self.paste_over(c, mode);
             }
@@ -227,6 +238,7 @@ impl Editor {
                 command: c,
                 keys: Vec::new(),
                 size: Some(size),
+                line: String::new(),
             });
         }
         self.run_on(c, operator, span, to, old_want);
@@ -241,6 +253,7 @@ impl Editor {
             command: c,
             keys: Vec::new(),
             size: Some(size),
+            line: String::new(),
         });
         self.visual = Some((size.mode, from));
         self.cursor.line = (from.line + size.lines - 1).min(self.last());
@@ -263,7 +276,13 @@ impl Editor {
     }
 
     /// The span of a selection between two places. columns is the width of a block that . takes again.
-    fn selected(&mut self, mode: char, from: Pos, to: Pos, columns: Option<usize>) -> Span {
+    pub(crate) fn selected(
+        &mut self,
+        mode: char,
+        from: Pos,
+        to: Pos,
+        columns: Option<usize>,
+    ) -> Span {
         let mut span = Span {
             start: from,
             end: to,

@@ -151,7 +151,7 @@ impl Editor {
     }
 
     /// The text of a span as a register holds it.
-    fn copy(&self, span: &Span) -> Register {
+    pub(crate) fn copy(&self, span: &Span) -> Register {
         let (start, end) = (span.start, span.end);
         let lines = &self.lines[start.line - 1..end.line];
         match span.shape {

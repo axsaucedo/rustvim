@@ -93,6 +93,44 @@ impl Registers {
         }
     }
 
+    /// Sets a register that nobody can write to by hand.
+    pub fn set(&mut self, name: char, text: String) {
+        self.named.insert(
+            name,
+            Register {
+                kind: RegisterKind::Chars,
+                lines: vec![text],
+            },
+        );
+    }
+
+    /// Writes a macro, which "" does not follow. Recorded to " it goes to 0. It goes on behind the last line of whole lines.
+    pub fn record(&mut self, name: char, text: String) {
+        let name = if name == '"' { '0' } else { name };
+        if name.is_ascii_uppercase()
+            && let Some(old) = self.named.get_mut(&name.to_ascii_lowercase())
+            && let Some(line) = old.lines.last_mut()
+        {
+            return line.push_str(&text);
+        }
+        let (kind, last) = (RegisterKind::Chars, self.last);
+        let lines = vec![text];
+        self.write(name, Register { kind, lines });
+        self.last = last;
+    }
+
+    /// The text of a register with its line ends.
+    pub fn text(&self, name: char) -> String {
+        self.get(Some(name)).map_or(String::new(), |r| {
+            let end = if r.kind == RegisterKind::Lines {
+                "\n"
+            } else {
+                ""
+            };
+            r.lines.join("\n") + end
+        })
+    }
+
     pub fn get(&self, name: Option<char>) -> Option<&Register> {
         let name = name.filter(|n| *n != '"').or(self.last).unwrap_or('0');
         self.named.get(&name.to_ascii_lowercase())

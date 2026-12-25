@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build debug run test stress parity record prove holdout lint count
+.PHONY: help setup build debug run test stress parity patterns record prove holdout lint count
 COUNT ?= 800
 SECONDS ?= 60
 CHECK := python3 $(CURDIR)/check/check.py
@@ -28,6 +28,9 @@ test: build debug ## replay the recorded answers, without Neovim, and a short st
 
 parity: build ## fresh cases against live Neovim: COUNT=800 FAMILY=motion,insert ROW=dd SEED=... PHASE=2 SHRINK=40
 	@$(CHECK) parity --count $(COUNT) $(if $(FAMILY),--family '$(FAMILY)') $(if $(ROW),--row '$(ROW)') $(if $(SEED),--seed '$(SEED)') $(if $(PHASE),--phase $(PHASE)) $(if $(SHRINK),--shrink $(SHRINK))
+
+patterns: build ## fresh patterns with texts against live Neovim: COUNT=800 SEED=... SHRINK=40
+	@$(CHECK) patterns --count $(COUNT) $(if $(SEED),--seed '$(SEED)') $(if $(SHRINK),--shrink $(SHRINK))
 
 record: ## ask Neovim again for the recorded answers
 	@$(CHECK) record

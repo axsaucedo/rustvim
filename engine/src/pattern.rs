@@ -1,0 +1,1067 @@
+//! Patterns: reading one, and finding it in the lines of a text. A backtracking matcher that remembers where it failed.
+
+use crate::fold_case;
+use crate::text::{Pos, before, char_at, class, combining, is_blank, len_at};
+use std::collections::HashSet;
+
+/// How many nodes a pattern may have, since a count on a group copies the group.
+const MOST_NODES: usize = 20_000;
+/// How deep groups may be in each other.
+const MOST_DEEP: usize = 50;
+/// What one step costs, and one place to come back to, in the units of the budget for a key.
+const STEP: usize = 2;
+/// Where the start of each loop is kept, behind the starts and ends of the match and of nine groups.
+const LOOPS: usize = 20;
+
+#[derive(Clone, Debug)]
+enum Item {
+    Range(char, char),
+    Named(&'static str),
+}
+
+/// What one character must be.
+#[derive(Clone, Debug)]
+enum Kind {
+    /// A character, with the marks that belong to it if the pattern has any
+    Literal(String),
+    Any,
+    /// Only a line end will do.
+    Nothing,
+    /// The letter of \s, \D and the like
+    Class(char),
+    Set(bool, Vec<Item>),
+}
+
+#[derive(Clone, Debug)]
+struct Cell {
+    kind: Kind,
+    /// Whether a line end will do too.
+    line_end: bool,
+}
+
+/// A step of the matcher. Jumps count from where they stand, so that a group can be copied.
+#[derive(Clone, Debug)]
+enum Node {
+    One(Cell),
+    /// One character several times
+    Many {
+        cell: Cell,
+        least: usize,
+        most: usize,
+        greedy: bool,
+    },
+    LineStart,
+    LineEnd,
+    WordStart,
+    WordEnd,
+    /// Keeps the place, for the ends of groups and of the match.
+    Save(usize),
+    /// The text of a group again
+    Same(usize),
+    /// Goes on in the first place, and in the second if that fails.
+    Split(isize, isize),
+    Jump(isize),
+    /// The end of a round of a loop. It leaves the loop if that did not move since the place that was saved.
+    Moved(usize),
+    /// Looks ahead with the nodes up to the Found at that distance. False if they must not match.
+    Look(bool, usize),
+    Found,
+}
+
+pub(crate) struct Pattern {
+    nodes: Vec<Node>,
+    /// What \c and \C say.
+    ignore_case: Option<bool>,
+    /// A group that is matched again makes a failure depend on more than the place.
+    has_same: bool,
+    loops: usize,
+}
+
+pub(crate) struct Match {
+    pub start: Pos,
+    pub end: Pos,
+    /// The groups from 1 to 9
+    pub groups: Vec<Option<(Pos, Pos)>>,
+}
+
+/// The budget is used up.
+pub(crate) struct TooLong;
+
+// --- reading a pattern ---
+
+/// A character of the pattern and whether it means something special there.
+type Token = (char, bool);
+
+/// How much is special without a backslash, from \V to \v.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Magic {
+    None,
+    Little,
+    Normal,
+    Very,
+}
+
+struct Reader<'a> {
+    text: Vec<char>,
+    at: usize,
+    magic: Magic,
+    /// Where ^ is special and * is not.
+    at_start: bool,
+    was_at_start: bool,
+    last: Option<Token>,
+    before_last: Option<Token>,
+    now: Option<Option<Token>>,
+    ignore_case: Option<bool>,
+    groups: usize,
+    closed: Vec<usize>,
+    loops: usize,
+    has_same: bool,
+    /// What ~ stands for.
+    replacement: Option<&'a str>,
+}
+
+type Nodes = Result<Vec<Node>, String>;
+
+fn unsupported(item: &str) -> String {
+    format!("The pattern item {item} is not supported")
+}
+
+impl Pattern {
+    pub fn new(text: &str, replacement: Option<&str>) -> Result<Pattern, String> {
+        let mut r = Reader {
+            text: text.chars().collect(),
+            at: 0,
+            magic: Magic::Normal,
+            at_start: true,
+            was_at_start: false,
+            last: None,
+            before_last: None,
+            now: None,
+            ignore_case: None,
+            groups: 0,
+            closed: Vec::new(),
+            loops: 0,
+            has_same: false,
+            replacement,
+        };
+        let mut nodes = r.alternatives(0)?;
+        if r.peek().is_some() {
+            return Err("Unmatched ) in the pattern".into());
+        }
+        nodes.push(Node::Found);
+        Ok(Pattern {
+            nodes,
+            ignore_case: r.ignore_case,
+            has_same: r.has_same,
+            loops: r.loops,
+        })
+    }
+}
+
+impl Reader<'_> {
+    fn peek(&mut self) -> Option<Token> {
+        if self.now.is_none() {
+            self.now = Some(self.read(self.at, false));
+        }
+        self.now?
+    }
+
+    /// Which characters are special depends on \v and its kind, on a backslash and on what stands around them.
+    fn read(&mut self, at: usize, after_backslash: bool) -> Option<Token> {
+        let c = *self.text.get(at)?;
+        let last = self.last;
+        let after = |all: &str| last.is_some_and(|(c, special)| special && all.contains(c));
+        let special = match c {
+            '.' | '[' | '~' => self.magic >= Magic::Normal,
+            '(' | ')' | '{' | '%' | '+' | '=' | '?' | '@' | '&' | '|' | '<' | '>' => {
+                self.magic == Magic::Very
+            }
+            '*' => {
+                self.magic >= Magic::Normal
+                    && !self.at_start
+                    && !(self.was_at_start && after("^"))
+                    && (after_backslash || !after("(&|"))
+            }
+            '^' => {
+                let special = self.magic >= Magic::Little
+                    && (self.at_start
+                        || after("(|&n")
+                        || (last.is_some_and(|(c, _)| c == '(')
+                            && self.before_last == Some(('%', true))));
+                if special {
+                    (self.at_start, self.was_at_start) = (true, false);
+                }
+                special
+            }
+            '$' => self.magic >= Magic::Little && self.ends_branch(at + 1),
+            '\\' => {
+                let Some(next) = self.text.get(at + 1).copied() else {
+                    return Some(('\\', false));
+                };
+                if "%&()*+.123456789<=>?@ACDFHIKLMOPSUVWXZ[_acdfhiklmnopsuvwxz{|~".contains(next) {
+                    (self.was_at_start, self.at_start) = (self.at_start, false);
+                    let (c, special) = self.read(at + 1, true)?;
+                    return Some((c, !special));
+                }
+                return Some(match next {
+                    'r' => ('\r', false),
+                    't' => ('\t', false),
+                    'e' => ('\x1b', false),
+                    'b' => ('b', true),
+                    '$' | '^' => (next, self.magic == Magic::None),
+                    _ => (next, false),
+                });
+            }
+            _ => false,
+        };
+        Some((c, special))
+    }
+
+    fn ends_branch(&self, mut at: usize) -> bool {
+        let mut very = self.magic == Magic::Very;
+        if very {
+            return true;
+        }
+        let get = |i: usize| self.text.get(i).copied().unwrap_or('\0');
+        while get(at) == '\\' && "cCmMvVZ".contains(get(at + 1)) {
+            match get(at + 1) {
+                'v' => very = true,
+                'm' | 'M' | 'V' => very = false,
+                _ => {}
+            }
+            at += 2;
+        }
+        at >= self.text.len()
+            || (get(at) == '\\' && "|&)n".contains(get(at + 1)))
+            || (very && "|&)".contains(get(at)))
+    }
+
+    fn skip(&mut self) {
+        let two = self.text.get(self.at) == Some(&'\\') && self.at + 1 < self.text.len();
+        self.at += if two { 2 } else { 1 };
+        (self.was_at_start, self.at_start) = (self.at_start, false);
+        (self.before_last, self.last) = (self.last, self.now.take().flatten());
+    }
+
+    /// \c, \v and their kind do not count as what stands in front.
+    fn skip_setting(&mut self) {
+        let keep = (self.was_at_start, self.last, self.before_last);
+        self.skip();
+        (self.at_start, self.last, self.before_last) = keep;
+    }
+
+    fn next(&mut self) -> Option<Token> {
+        let token = self.peek();
+        self.skip();
+        token
+    }
+
+    /// A character as it stands, behind an item that has more to it.
+    fn raw(&mut self) -> Option<char> {
+        let c = self.text.get(self.at).copied();
+        self.at += 1;
+        self.now = None;
+        c
+    }
+
+    fn number(&mut self) -> Option<usize> {
+        let mut n = None;
+        while let Some(d) = self.text.get(self.at).and_then(|c| c.to_digit(10)) {
+            n = Some(
+                n.unwrap_or(0usize)
+                    .saturating_mul(10)
+                    .saturating_add(d as usize),
+            );
+            self.at += 1;
+        }
+        n
+    }
+
+    fn alternatives(&mut self, deep: usize) -> Nodes {
+        let first = self.branch(deep)?;
+        if self.peek() != Some(('|', true)) {
+            return Ok(first);
+        }
+        let mut branches = vec![first];
+        while self.peek() == Some(('|', true)) {
+            self.skip();
+            branches.push(self.branch(deep)?);
+        }
+        let mut all: Vec<Node> = Vec::new();
+        for mut nodes in branches.into_iter().rev() {
+            if !all.is_empty() {
+                nodes.push(Node::Jump(all.len() as isize + 1));
+                nodes.insert(0, Node::Split(1, nodes.len() as isize + 1));
+            } else if nodes.is_empty() {
+                nodes.push(Node::Jump(1));
+            }
+            nodes.append(&mut all);
+            all = nodes;
+        }
+        Ok(all)
+    }
+
+    fn branch(&mut self, deep: usize) -> Nodes {
+        let mut all = Vec::new();
+        loop {
+            match self.peek() {
+                None | Some(('|' | ')', true)) => return Ok(all),
+                Some(('&', true)) => return Err(unsupported("\\&")),
+                Some(('Z', true)) => return Err(unsupported("\\Z")),
+                // With both, \c counts.
+                Some(('c', true)) => self.ignore_case = Some(true),
+                Some(('C', true)) => {
+                    self.ignore_case.get_or_insert(false);
+                }
+                Some(('v', true)) => self.magic = Magic::Very,
+                Some(('m', true)) => self.magic = Magic::Normal,
+                Some(('M', true)) => self.magic = Magic::Little,
+                Some(('V', true)) => self.magic = Magic::None,
+                _ => {
+                    let atom = self.atom(deep)?;
+                    all.extend(self.repeated(atom)?);
+                    if all.len() > MOST_NODES {
+                        return Err("The pattern is too long".into());
+                    }
+                    continue;
+                }
+            }
+            self.skip_setting();
+        }
+    }
+
+    /// Reads how often an atom comes, and what \@ says about it.
+    fn repeated(&mut self, atom: Vec<Node>) -> Nodes {
+        let (mut least, mut most, mut greedy) = (0, usize::MAX, true);
+        match self.peek() {
+            Some(('*', true)) => self.skip(),
+            Some(('+', true)) => {
+                self.skip();
+                least = 1;
+            }
+            Some(('=' | '?', true)) => {
+                self.skip();
+                most = 1;
+            }
+            Some(('{', true)) => {
+                self.skip();
+                let minus = self.text.get(self.at) == Some(&'-');
+                self.at += usize::from(minus);
+                let first = self.number();
+                least = first.unwrap_or(0);
+                if self.text.get(self.at) == Some(&',') {
+                    self.at += 1;
+                    most = self.number().unwrap_or(usize::MAX);
+                } else if first.is_some() {
+                    most = least;
+                }
+                self.at += usize::from(self.text.get(self.at) == Some(&'\\'));
+                if self.raw() != Some('}') {
+                    return Err("Syntax error in \\{ of the pattern".into());
+                }
+                if least > most {
+                    (least, most) = (most, least);
+                }
+                greedy = !minus;
+            }
+            Some(('@', true)) => {
+                self.skip();
+                self.number();
+                let ahead = match self.raw() {
+                    Some('=') => true,
+                    Some('!') => false,
+                    Some('>') => return Err(unsupported("\\@>")),
+                    Some('<') => return Err(unsupported("\\@<=, which looks behind,")),
+                    _ => return Err("Invalid character after \\@ in the pattern".into()),
+                };
+                self.check_single()?;
+                let mut all = vec![Node::Look(ahead, atom.len() + 1)];
+                all.extend(atom);
+                all.push(Node::Found);
+                return Ok(all);
+            }
+            _ => return Ok(atom),
+        }
+        self.check_single()?;
+        if let [Node::One(cell)] = &atom[..] {
+            return Ok(vec![Node::Many {
+                cell: cell.clone(),
+                least,
+                most,
+                greedy,
+            }]);
+        }
+        let copies = if most == usize::MAX { least + 1 } else { most };
+        if (atom.len() + 3).saturating_mul(copies) > MOST_NODES {
+            return Err("The pattern is too long".into());
+        }
+        let split = |on: usize, out: usize| {
+            if greedy {
+                Node::Split(on as isize, out as isize)
+            } else {
+                Node::Split(out as isize, on as isize)
+            }
+        };
+        let mut all = Vec::new();
+        for _ in 0..least {
+            all.extend(atom.iter().cloned());
+        }
+        if most == usize::MAX {
+            let slot = LOOPS + self.loops;
+            self.loops += 1;
+            all.extend([split(1, atom.len() + 4), Node::Save(slot)]);
+            let back = -(atom.len() as isize + 3);
+            all.extend(atom);
+            all.extend([Node::Moved(slot), Node::Jump(back)]);
+        } else {
+            let one = atom.len() + 1;
+            for left in (1..=most - least).rev() {
+                all.push(split(1, one * left));
+                all.extend(atom.iter().cloned());
+            }
+        }
+        Ok(all)
+    }
+
+    fn check_single(&mut self) -> Result<(), String> {
+        match self.peek() {
+            Some(('*' | '+' | '=' | '?' | '{' | '@', true)) => {
+                Err("One count follows another in the pattern".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn atom(&mut self, deep: usize) -> Nodes {
+        let one = |kind, line_end| Ok(vec![Node::One(Cell { kind, line_end })]);
+        let Some((c, special)) = self.next() else {
+            return Ok(Vec::new());
+        };
+        if !special {
+            return self.literal(c);
+        }
+        match c {
+            '^' => Ok(vec![Node::LineStart]),
+            '$' => Ok(vec![Node::LineEnd]),
+            '<' => Ok(vec![Node::WordStart]),
+            '>' => Ok(vec![Node::WordEnd]),
+            'n' => one(Kind::Nothing, true),
+            '.' => one(Kind::Any, false),
+            '[' => match self.set(false)? {
+                Some(set) => Ok(vec![Node::One(set)]),
+                None => self.literal(c),
+            },
+            '_' => match self.next() {
+                Some(('^', _)) => Ok(vec![Node::LineStart]),
+                Some(('$', _)) => Ok(vec![Node::LineEnd]),
+                Some(('.', _)) => one(Kind::Any, true),
+                Some(('[', _)) => match self.set(true)? {
+                    Some(set) => Ok(vec![Node::One(set)]),
+                    None => Err("Missing ] in the pattern".into()),
+                },
+                Some((c, _)) if "sSdDwWaAlLuUxXoOhHkK".contains(c) => one(Kind::Class(c), true),
+                Some((c @ ('i' | 'I' | 'f' | 'F' | 'p' | 'P'), _)) => {
+                    Err(unsupported(&format!("\\_{c}")))
+                }
+                _ => Err("Invalid use of \\_ in the pattern".into()),
+            },
+            _ if "sSdDwWaAlLuUxXoOhHkK".contains(c) => one(Kind::Class(c), false),
+            '(' => {
+                self.groups += 1;
+                let n = self.groups;
+                if n > 9 {
+                    return Err("Too many groups in the pattern".into());
+                }
+                let mut all = vec![Node::Save(2 * n)];
+                all.extend(self.group(deep)?);
+                all.push(Node::Save(2 * n + 1));
+                self.closed.push(n);
+                Ok(all)
+            }
+            '%' => match self.next() {
+                Some(('(', _)) => self.group(deep),
+                Some((c, _)) => Err(unsupported(&format!("\\%{c}"))),
+                None => Err("Invalid character after \\% in the pattern".into()),
+            },
+            '1'..='9' => {
+                let n = c as usize - '0' as usize;
+                if !self.closed.contains(&n) {
+                    return Err("Illegal back reference in the pattern".into());
+                }
+                self.has_same = true;
+                Ok(vec![Node::Same(n)])
+            }
+            'z' => match self.next() {
+                Some(('s', _)) => Ok(vec![Node::Save(0)]),
+                Some(('e', _)) => Ok(vec![Node::Save(1)]),
+                _ => Err("Invalid character after \\z in the pattern".into()),
+            },
+            '~' => {
+                let Some(text) = self.replacement else {
+                    return Err("No previous substitute string".into());
+                };
+                let cell = |c: char| {
+                    Node::One(Cell {
+                        kind: Kind::Literal(c.into()),
+                        line_end: false,
+                    })
+                };
+                Ok(text.chars().map(cell).collect())
+            }
+            'i' | 'I' | 'f' | 'F' | 'p' | 'P' | 'b' => Err(unsupported(&format!("\\{c}"))),
+            '*' | '+' | '=' | '?' | '{' | '@' => Err(format!("{c} follows nothing in the pattern")),
+            _ => self.literal(c),
+        }
+    }
+
+    fn group(&mut self, deep: usize) -> Nodes {
+        if deep == MOST_DEEP {
+            return Err("Too many groups in each other in the pattern".into());
+        }
+        let nodes = self.alternatives(deep + 1)?;
+        if self.next() != Some((')', true)) {
+            return Err("Unmatched ( in the pattern".into());
+        }
+        Ok(nodes)
+    }
+
+    fn literal(&mut self, c: char) -> Nodes {
+        let mut text = String::from(c);
+        while let Some(mark) = self.text.get(self.at).filter(|c| combining(**c)) {
+            text.push(*mark);
+            self.at += 1;
+        }
+        self.now = None;
+        Ok(vec![Node::One(Cell {
+            kind: Kind::Literal(text),
+            line_end: false,
+        })])
+    }
+
+    /// Reads what stands behind a [. None if no ] ends it, which makes the [ a plain character.
+    fn set(&mut self, mut line_end: bool) -> Result<Option<Cell>, String> {
+        let Some(end) = set_end(&self.text, self.at) else {
+            return Ok(None);
+        };
+        let mut items = Vec::new();
+        let negated = self.text[self.at] == '^';
+        self.at += usize::from(negated);
+        // The character that a - behind it makes the start of a range.
+        let mut from: Option<char> = None;
+        let mut in_range = false;
+        while self.at < end {
+            let c = self.text[self.at];
+            if c == '['
+                && let Some((name, len)) = class_name(&self.text, self.at)
+            {
+                if name.is_empty() {
+                    return Err(unsupported("[=a=] or [.a.]"));
+                }
+                items.push(Item::Named(name));
+                self.at += len;
+                (from, in_range) = (None, false);
+                continue;
+            }
+            self.at += 1;
+            if c == '-' && from.is_some() && !in_range && self.at < end {
+                in_range = true;
+                continue;
+            }
+            let mut c = c;
+            let next = self.text[self.at];
+            if c == '\\' && "]^-n\\etrbdoxuU".contains(next) {
+                self.at += 1;
+                c = match next {
+                    'n' => {
+                        line_end |= !negated;
+                        from = None;
+                        continue;
+                    }
+                    'e' => '\x1b',
+                    't' => '\t',
+                    'r' => '\r',
+                    'b' => '\x08',
+                    'd' | 'o' | 'x' | 'u' | 'U' => match self.code(next) {
+                        Some(c) => c,
+                        None => {
+                            self.at -= 1;
+                            '\\'
+                        }
+                    },
+                    c => c,
+                };
+            }
+            match from.filter(|_| in_range) {
+                Some(first) if first > c => {
+                    return Err("Reverse range in a set of the pattern".into());
+                }
+                Some(first) => {
+                    items.push(Item::Range(first, c));
+                    (from, in_range) = (None, false);
+                }
+                None => {
+                    items.push(Item::Range(c, c));
+                    from = Some(c);
+                }
+            }
+        }
+        self.at = end + 1;
+        self.now = None;
+        Ok(Some(Cell {
+            kind: Kind::Set(negated, items),
+            line_end,
+        }))
+    }
+
+    /// The character that \d123 and its kind stand for in a set.
+    fn code(&mut self, how: char) -> Option<char> {
+        let (base, most) = match how {
+            'd' => (10, 10),
+            'o' => (8, 4),
+            'x' => (16, 2),
+            'u' => (16, 4),
+            _ => (16, 8),
+        };
+        let digits: Vec<u32> = self.text[self.at..]
+            .iter()
+            .map_while(|c| c.to_digit(base))
+            .take(most)
+            .collect();
+        if digits.is_empty() {
+            return None;
+        }
+        self.at += digits.len();
+        let value = digits
+            .iter()
+            .fold(0u32, |n, d| n.saturating_mul(base).saturating_add(*d));
+        Some(char::from_u32(value).unwrap_or('\u{fffd}'))
+    }
+}
+
+/// Where the ] of a set is.
+fn set_end(text: &[char], mut at: usize) -> Option<usize> {
+    let get = |i: usize| text.get(i).copied();
+    at += usize::from(get(at) == Some('^'));
+    at += usize::from(matches!(get(at), Some(']' | '-')));
+    loop {
+        at += match get(at)? {
+            ']' => return Some(at),
+            '-' if get(at + 1) != Some(']') => 2,
+            '\\' if get(at + 1).is_some_and(|c| "]^-n\\etrbdoxuU".contains(c)) => 2,
+            '[' => class_name(text, at).map_or(1, |(_, len)| len),
+            _ => 1,
+        };
+    }
+}
+
+/// The name in [:name:] and how long all of that is. The name is empty for [=a=] and [.a.].
+fn class_name(text: &[char], at: usize) -> Option<(&'static str, usize)> {
+    const NAMES: [&str; 18] = [
+        "alnum",
+        "alpha",
+        "blank",
+        "cntrl",
+        "digit",
+        "graph",
+        "lower",
+        "print",
+        "punct",
+        "space",
+        "upper",
+        "xdigit",
+        "tab",
+        "return",
+        "backspace",
+        "escape",
+        "keyword",
+        "ident",
+    ];
+    let kind = *text.get(at + 1)?;
+    if matches!(kind, '=' | '.') {
+        let rest = [*text.get(at + 3)?, *text.get(at + 4)?];
+        return (rest == [kind, ']']).then_some(("", 5));
+    }
+    NAMES.into_iter().find_map(|name| {
+        let whole = format!("[:{name}:]");
+        let len = whole.chars().count();
+        let here = text.get(at..at + len)?;
+        here.iter()
+            .copied()
+            .eq(whole.chars())
+            .then_some((name, len))
+    })
+}
+
+/// How many bytes a set has in front of its ], given what stands behind the [.
+pub(crate) fn set_len(text: &str) -> Option<usize> {
+    let chars: Vec<char> = text.chars().collect();
+    let end = set_end(&chars, 0)?;
+    Some(chars[..end].iter().map(|c| c.len_utf8()).sum())
+}
+
+// --- matching ---
+
+fn named(name: &str, c: char) -> bool {
+    match name {
+        "alnum" => c.is_ascii_alphanumeric(),
+        "alpha" => c.is_ascii_alphabetic(),
+        "blank" => is_blank(c),
+        "cntrl" => c.is_ascii_control(),
+        "digit" => c.is_ascii_digit(),
+        "graph" => c.is_ascii_graphic(),
+        "lower" => c.is_lowercase() && !matches!(c, 'ª' | 'º'),
+        "print" => !c.is_control(),
+        "punct" => c.is_ascii_punctuation(),
+        "space" => c == ' ' || ('\t'..='\r').contains(&c),
+        "upper" => c.is_uppercase(),
+        "xdigit" => c.is_ascii_hexdigit(),
+        "tab" => c == '\t',
+        "return" => c == '\r',
+        "backspace" => c == '\x08',
+        "escape" => c == '\x1b',
+        "ident" => c.is_ascii_alphanumeric() || c == '_' || ('À'..='ÿ').contains(&c),
+        _ => class(c) >= 2,
+    }
+}
+
+fn in_class(letter: char, c: char) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    match letter {
+        'k' => return class(c) >= 2,
+        'K' => return class(c) >= 2 && !c.is_ascii_digit(),
+        _ => {}
+    }
+    let is = match letter.to_ascii_lowercase() {
+        's' => is_blank(c),
+        'd' => c.is_ascii_digit(),
+        'w' => word(c),
+        'h' => word(c) && !c.is_ascii_digit(),
+        'a' => c.is_ascii_alphabetic(),
+        'l' => c.is_ascii_lowercase(),
+        'u' => c.is_ascii_uppercase(),
+        'x' => c.is_ascii_hexdigit(),
+        _ => ('0'..='7').contains(&c),
+    };
+    is != letter.is_ascii_uppercase()
+}
+
+fn same(a: char, b: char, ignore_case: bool) -> bool {
+    a == b || (ignore_case && fold_case(a, 'u') == fold_case(b, 'u'))
+}
+
+/// A place to go back to when the matcher fails.
+enum Later {
+    Try(usize, Pos),
+    /// A loop over one character may take one less, or one more, so many times.
+    Less(usize, Pos, usize),
+    More(usize, Pos, usize),
+    /// A place that was kept has to be as it was.
+    Keep(usize, Pos),
+}
+
+struct Run<'a> {
+    pattern: &'a Pattern,
+    lines: &'a [String],
+    ignore_case: bool,
+    steps: &'a mut usize,
+}
+
+/// Nodes and places from where nothing was found, or where the matcher is on its way.
+type Failed = HashSet<(usize, Pos)>;
+
+impl Run<'_> {
+    /// Behind the last line there is one more place, which a line end at the end of the text leads to.
+    fn line(&self, p: Pos) -> &str {
+        self.lines.get(p.line - 1).map_or("", |l| l)
+    }
+
+    /// The place behind a character, if it is the right one.
+    fn step(&self, cell: &Cell, p: Pos) -> Option<Pos> {
+        let line = self.line(p);
+        if p.col >= line.len() {
+            let next = Pos {
+                line: p.line + 1,
+                col: 0,
+            };
+            return (cell.line_end && p.line <= self.lines.len()).then_some(next);
+        }
+        let c = char_at(line, p.col);
+        let mut len = len_at(line, p.col);
+        let ignore = self.ignore_case;
+        let fits = match &cell.kind {
+            Kind::Nothing => false,
+            Kind::Any => true,
+            Kind::Class(letter) => in_class(*letter, c),
+            Kind::Set(negated, items) => {
+                let (low, high) = (fold_case(c, 'u'), fold_case(c, 'U'));
+                let is = items.iter().any(|i| match i {
+                    Item::Range(a, b) => {
+                        let has = |c: char| (*a..=*b).contains(&c);
+                        has(c) || (ignore && (has(low) || has(high)))
+                    }
+                    Item::Named(name) => named(name, c),
+                });
+                is != *negated
+            }
+            Kind::Literal(text) => {
+                let first = char_at(text, 0);
+                let marks = &text[first.len_utf8()..];
+                let here = &line[p.col + c.len_utf8()..p.col + len];
+                if combining(first) {
+                    // Marks alone match any character that has them.
+                    here == text
+                } else if marks.is_empty() {
+                    len = c.len_utf8();
+                    same(first, c, ignore)
+                } else {
+                    same(first, c, ignore) && here == marks
+                }
+            }
+        };
+        fits.then_some(Pos {
+            col: p.col + len,
+            ..p
+        })
+    }
+
+    fn step_back(&self, p: Pos) -> Pos {
+        if p.col > 0 {
+            let col = before(self.line(p), p.col);
+            return Pos { col, ..p };
+        }
+        let line = p.line - 1;
+        let col = self.lines[line - 1].len();
+        Pos { line, col }
+    }
+
+    /// The place behind the text of a group, if that is here again.
+    fn step_same(&self, from: Pos, to: Pos, mut p: Pos) -> Option<Pos> {
+        for line in from.line..=to.line {
+            let text = self.line(Pos { line, col: 0 });
+            let start = if line == from.line { from.col } else { 0 };
+            let end = if line == to.line { to.col } else { text.len() };
+            let mut here = self.line(p)[p.col..].chars();
+            for c in text.get(start..end)?.chars() {
+                let other = here.next().filter(|o| same(c, *o, self.ignore_case))?;
+                p.col += other.len_utf8();
+            }
+            if line < to.line {
+                if p.col < self.line(p).len() || p.line > self.lines.len() {
+                    return None;
+                }
+                p = Pos {
+                    line: p.line + 1,
+                    col: 0,
+                };
+            }
+        }
+        Some(p)
+    }
+
+    /// Whether the nodes from one on match from a place on. The kept places are those of the match then.
+    fn run(
+        &mut self,
+        mut at: usize,
+        mut p: Pos,
+        kept: &mut [Pos],
+        failed: &mut Failed,
+    ) -> Result<bool, TooLong> {
+        let pattern = self.pattern;
+        let mut later: Vec<Later> = Vec::new();
+        loop {
+            if *self.steps < 2 * STEP {
+                *self.steps = 0;
+                return Err(TooLong);
+            }
+            *self.steps -= STEP;
+            let go = |on: bool| on.then_some((at + 1, p));
+            let next = match &pattern.nodes[at] {
+                Node::Found
+                    if at + 1 == pattern.nodes.len()
+                        && p.col > 0
+                        && combining(char_at(self.line(p), p.col)) =>
+                {
+                    // A match does not end between a character and its marks.
+                    None
+                }
+                Node::Found => {
+                    if kept[1].line == 0 {
+                        kept[1] = p;
+                    }
+                    return Ok(true);
+                }
+                Node::LineStart => go(p.col == 0),
+                Node::LineEnd => go(p.col >= self.line(p).len()),
+                Node::WordStart | Node::WordEnd => {
+                    let line = self.line(p);
+                    let left = if p.col == 0 {
+                        0
+                    } else {
+                        class(char_at(line, before(line, p.col)))
+                    };
+                    let right = class(char_at(line, p.col));
+                    let word = if matches!(pattern.nodes[at], Node::WordStart) {
+                        right
+                    } else {
+                        left
+                    };
+                    go(word >= 2 && left != right)
+                }
+                Node::One(cell) => self.step(cell, p).map(|p| (at + 1, p)),
+                Node::Many {
+                    cell,
+                    least,
+                    most,
+                    greedy,
+                } => {
+                    // Whatever ends a run of characters was tried from the character before too.
+                    let known = !pattern.has_same && *greedy && *most == usize::MAX && {
+                        p.line <= self.lines.len() && p > (Pos { line: 1, col: 0 }) && {
+                            let left = self.step_back(p);
+                            failed.contains(&(at, left)) && self.step(cell, left) == Some(p)
+                        }
+                    };
+                    let mut end = p;
+                    let mut count = 0;
+                    let enough = if *greedy { *most } else { *least };
+                    while !known && count < enough {
+                        let Some(next) = self.step(cell, end) else {
+                            break;
+                        };
+                        end = next;
+                        count += 1;
+                        *self.steps = self.steps.saturating_sub(1);
+                    }
+                    if known || count < *least || (!pattern.has_same && !failed.insert((at, p))) {
+                        None
+                    } else {
+                        if *greedy && count > *least {
+                            later.push(Later::Less(at + 1, end, count - least));
+                        } else if !*greedy && most > least {
+                            later.push(Later::More(at, end, most - least));
+                        }
+                        Some((at + 1, end))
+                    }
+                }
+                Node::Save(slot) => {
+                    later.push(Later::Keep(*slot, kept[*slot]));
+                    kept[*slot] = p;
+                    go(true)
+                }
+                Node::Same(n) => match (kept[2 * n], kept[2 * n + 1]) {
+                    (from, to) if from.line > 0 && to.line > 0 => {
+                        self.step_same(from, to, p).map(|p| (at + 1, p))
+                    }
+                    _ => go(true),
+                },
+                Node::Split(first, second) => {
+                    if pattern.has_same || failed.insert((at, p)) {
+                        later.push(Later::Try(at.wrapping_add_signed(*second), p));
+                        Some((at.wrapping_add_signed(*first), p))
+                    } else {
+                        None
+                    }
+                }
+                Node::Jump(by) => Some((at.wrapping_add_signed(*by), p)),
+                // A round that matched nothing is the last one, and its groups count.
+                Node::Moved(slot) => Some((at + if kept[*slot] == p { 2 } else { 1 }, p)),
+                Node::Look(ahead, len) => {
+                    let mut inside = kept.to_vec();
+                    let end = std::mem::take(&mut inside[1]);
+                    let found = self.run(at + 1, p, &mut inside, &mut Failed::new())?;
+                    if found && *ahead {
+                        inside[1] = end;
+                        for (slot, new) in inside.into_iter().enumerate() {
+                            if kept[slot] != new {
+                                later.push(Later::Keep(slot, kept[slot]));
+                                kept[slot] = new;
+                            }
+                        }
+                    }
+                    (found == *ahead).then_some((at + 1 + len, p))
+                }
+            };
+            if let Some(next) = next {
+                (at, p) = next;
+                continue;
+            }
+            loop {
+                match later.pop() {
+                    None => return Ok(false),
+                    Some(Later::Keep(slot, old)) => {
+                        kept[slot] = old;
+                        continue;
+                    }
+                    Some(Later::Try(node, place)) => (at, p) = (node, place),
+                    Some(Later::Less(node, place, left)) => {
+                        (at, p) = (node, self.step_back(place));
+                        if left > 1 {
+                            later.push(Later::Less(node, p, left - 1));
+                        }
+                    }
+                    Some(Later::More(node, place, left)) => {
+                        let Node::Many { cell, .. } = &pattern.nodes[node] else {
+                            continue;
+                        };
+                        let Some(next) = self.step(cell, place) else {
+                            continue;
+                        };
+                        (at, p) = (node + 1, next);
+                        if left > 1 {
+                            later.push(Later::More(node, p, left - 1));
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+}
+
+impl Pattern {
+    /// Whether a line end can be a part of a match. As in the reference editor, one in a set does not count.
+    pub fn crosses_lines(&self) -> bool {
+        let crosses = |c: &Cell| c.line_end && !matches!(c.kind, Kind::Set(..));
+        self.nodes
+            .iter()
+            .any(|n| matches!(n, Node::One(cell) | Node::Many { cell, .. } if crosses(cell)))
+    }
+
+    /// The first match that starts in a line, from a byte on. It may end in a later line.
+    pub fn find(
+        &self,
+        lines: &[String],
+        line: usize,
+        from: usize,
+        ignore_case: bool,
+        steps: &mut usize,
+    ) -> Result<Option<Match>, TooLong> {
+        let mut run = Run {
+            pattern: self,
+            lines,
+            ignore_case: self.ignore_case.unwrap_or(ignore_case),
+            steps,
+        };
+        let text = lines.get(line - 1).map_or("", |l| l);
+        let mut failed = Failed::new();
+        let mut col = from;
+        while col <= text.len() {
+            let start = Pos { line, col };
+            let mut kept = vec![Pos::default(); LOOPS + self.loops];
+            kept[0] = start;
+            if run.run(0, start, &mut kept, &mut failed)? {
+                let end = kept[1].max(kept[0]);
+                let group = |n: usize| {
+                    Some((kept[2 * n], kept[2 * n + 1])).filter(|(a, b)| a.line > 0 && b.line > 0)
+                };
+                return Ok(Some(Match {
+                    start: kept[0],
+                    end,
+                    groups: (1..10).map(group).collect(),
+                }));
+            }
+            col += len_at(text, col).max(1);
+        }
+        Ok(None)
+    }
+}

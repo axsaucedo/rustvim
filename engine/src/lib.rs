@@ -2,12 +2,18 @@
 //!
 //! Make an [`Editor`] from a text, send it one [`Key`] at a time, and read what became of the text, the cursor and the rest after any of them.
 
+mod cmdline;
 mod command;
+mod ex;
 mod insert;
+mod macros;
+mod marks;
 mod motion;
 mod object;
 mod operator;
+mod pattern;
 mod register;
+mod search;
 mod text;
 mod undo;
 mod visual;
@@ -108,6 +114,15 @@ pub struct Editor {
     last_size: Option<visual::Size>,
     find: Option<Find>,
     repeat: Option<Repeat>,
+    /// While a line is typed after : / or ?
+    cmdline: Option<cmdline::CmdLine>,
+    /// That line once it is done, for the command that wanted it.
+    line: String,
+    search: search::Search,
+    macros: macros::Macros,
+    substitute: ex::Substitute,
+    /// A line for the host.
+    host: Option<String>,
     message: Option<String>,
 }
 
@@ -153,6 +168,12 @@ impl Editor {
             last_size: None,
             find: None,
             repeat: None,
+            cmdline: None,
+            line: String::new(),
+            search: search::Search::default(),
+            macros: macros::Macros::default(),
+            substitute: ex::Substitute::default(),
+            host: None,
             message: None,
         }
     }
@@ -164,12 +185,32 @@ impl Editor {
             self.close_step();
         }
         self.message = None;
+        self.host = None;
         self.text_changed = false;
         self.steps = STEPS;
         self.by_hand = true;
+        self.macros.mapped = true;
+        self.record_key(key);
         self.take(key);
         self.by_hand = false;
-        while let Some(key) = self.pushed.pop_front() {
+        self.play_waiting();
+        self.macros.runs = false;
+        // What was seen of the column counts only while the cursor stays there.
+        self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
+    }
+
+    /// Types the keys that wait.
+    fn play_waiting(&mut self) {
+        loop {
+            let key = if let Some(key) = self.pushed.pop_front() {
+                self.macros.mapped = false;
+                key
+            } else if let Some(key) = self.macros.playing.pop_front() {
+                (self.macros.runs, self.macros.mapped) = (true, true);
+                key
+            } else {
+                break;
+            };
             // Most keys walk over their line once.
             if !self.charge(EACH + self.line(self.cursor.line).len() / 8) {
                 self.stop();
@@ -177,8 +218,6 @@ impl Editor {
             }
             self.take(key);
         }
-        // What was seen of the column counts only while the cursor stays there.
-        self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
     }
 
     /// Takes work off what the typed key may set off. False if that is used up. Called before anything is written, and the answer matters
@@ -192,11 +231,12 @@ impl Editor {
     /// Ends everything as CTRL-C does, since the command takes too long.
     fn stop(&mut self) {
         self.typed.clear();
-        self.pushed.clear();
+        self.fail();
         if self.insert.is_some() {
             self.plain_key(Key::Ctrl('c'));
         }
         self.back = None;
+        self.cmdline = None;
         self.leave_visual();
         self.check_cursor();
         self.error("The command takes too long");
@@ -224,7 +264,9 @@ impl Editor {
             Key::Char(c) => key_of(c),
             key => key,
         });
-        if self.insert.is_some() {
+        if self.cmdline.is_some() {
+            self.cmdline_key();
+        } else if self.insert.is_some() {
             self.insert_key();
         } else {
             self.command_key();
@@ -246,6 +288,7 @@ impl Editor {
     /// The command failed, so what was to come after it does not.
     fn fail(&mut self) {
         self.pushed.clear();
+        self.macros.playing.clear();
     }
 
     fn error(&mut self, message: &str) {
@@ -264,6 +307,9 @@ impl Editor {
 
     /// The mode in the short form that Neovim uses, such as "n" for normal mode and "no" behind an operator. CTRL-V is U+0016 in it.
     pub fn mode(&self) -> &'static str {
+        if self.cmdline.is_some() {
+            return "c";
+        }
         if let Some(insert) = &self.insert {
             return if insert.replace { "R" } else { "i" };
         }
@@ -291,8 +337,14 @@ impl Editor {
 
     /// Whether the middle of a command waits for more keys, as after f or a count. After an operator and after a register it does not count.
     pub fn pending(&self) -> bool {
+        // On selected lines @ is a mapping, and Neovim can be asked while it waits.
+        let is_mapping = self.visual.is_some_and(|(mode, _)| mode == 'V')
+            && self.typed.last() == Some(&Key::Char('@'));
         !self.typed.is_empty()
-            && (self.insert.is_some() || self.unfinished().is_some_and(|w| w.blocks))
+            && !is_mapping
+            && (self.insert.is_some()
+                || self.cmdline.is_some()
+                || self.unfinished().is_some_and(|w| w.blocks))
     }
 
     /// Line from 1 and byte offset in it from 0.
@@ -311,7 +363,7 @@ impl Editor {
 
     /// The visual selection.
     pub fn selection(&self) -> Option<Selection> {
-        let (mode, start) = self.visual?;
+        let (mode, start) = self.visual.filter(|_| self.cmdline.is_none())?;
         Some(Selection {
             mode,
             start: (start.line, start.col),
@@ -323,6 +375,7 @@ impl Editor {
     pub fn marks(&self) -> Vec<(char, (usize, usize))> {
         let m = &self.marks;
         let mut marks: Vec<(char, Pos)> = ('a'..='z').zip(m.named).collect();
+        marks.extend(('A'..='Z').zip(m.kept));
         marks.extend([
             ('^', m.insert),
             ('.', m.change),
@@ -366,6 +419,22 @@ impl Editor {
         self.typed.iter().map(|key| insert::name_of(*key)).collect()
     }
 
+    /// The register that a macro is recorded to.
+    pub fn recording(&self) -> Option<char> {
+        Some(self.macros.recording.as_ref()?.0)
+    }
+
+    /// The line that is being typed, with the : / or ? in front of it.
+    pub fn command_line(&self) -> Option<String> {
+        let line = self.cmdline.as_ref()?;
+        Some(format!("{}{}", line.kind, line.text))
+    }
+
+    /// A line typed after : that the engine does not know, such as w or q, without the colon. It is there until the next key.
+    pub fn host_line(&self) -> Option<&str> {
+        self.host.as_deref()
+    }
+
     /// Whether the last typed key changed the text, also if it reads the same again.
     pub fn text_changed(&self) -> bool {
         self.text_changed
@@ -379,6 +448,13 @@ impl Editor {
     /// Where the cursor may stand behind the last character.
     fn past_end(&self) -> bool {
         self.insert.is_some() || self.back.is_some() || self.visual.is_some()
+    }
+
+    /// While a pattern is typed Neovim sees the cursor at the start of a tab, and it goes on with that until the cursor moves.
+    fn see_column(&mut self) {
+        let column = columns(self.line(self.cursor.line), self.cursor.col).0;
+        self.old_column = Some((self.cursor, column));
+        self.want_cursor = true;
     }
 
     /// The screen column of the cursor. On a tab it is the last one, but the first while typing or selecting.
