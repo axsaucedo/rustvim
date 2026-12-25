@@ -71,3 +71,9 @@ ca^\nb^\n	:%s/\v\s*^b/[&]/g<CR>
 ca^\nb^\n	:%s/\v\zs^b/[&]/g<CR>
 ca^\nb^\n	:%s/\va^$/[&]/g<CR>
 .éca_1c\n	:%s/\v(\S{-1,2}\x{-1,2}\h{1,2}){,1}\_w{,2}^/[&]/<CR>
+ab\n	/\n<CR>gnp
+a\n	?\n<CR>gnp.
+\x09\n\x09\n	jvk*
+\x09a\n	lVh*
+I\x09\n	/I/e+1<CR>/<CR>
+a\x09b\n	/\t<CR>?<CR>
