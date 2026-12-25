@@ -104,8 +104,9 @@ impl Registers {
         );
     }
 
-    /// Writes a macro, which "" does not follow.
+    /// Writes a macro, which "" does not follow. Recorded to " it goes to 0.
     pub fn record(&mut self, name: char, text: String) {
+        let name = if name == '"' { '0' } else { name };
         let (kind, last) = (RegisterKind::Chars, self.last);
         let lines = vec![text];
         self.write(name, Register { kind, lines });
