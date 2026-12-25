@@ -77,3 +77,16 @@ a\n	?\n<CR>gnp.
 \x09a\n	lVh*
 I\x09\n	/I/e+1<CR>/<CR>
 a\x09b\n	/\t<CR>?<CR>
+abcdefghij\n	xix<C-o>.<Esc>
+abcdefghij\n	xi<C-o>.<Esc>
+abcdefghij\n	xia<Right>b<C-o>.<Esc>
+abcdefghij\n	xix<C-o>.<Esc>.
+abcdefghij\n	xix<C-o>.<C-o>.<Esc>.
+abcdefghij\n	xix<C-o>3.<Esc>
+abcdefghij\n	ix<C-o>.<Esc>.
+abcdefghij\n	rqRxy<C-o>.<Esc>
+abcdefghij\n	xix<Esc>i<C-o>.<Esc>
+abcdefghij\n	vldiy<C-o>.<Esc>
+abcdefghij\n	xcwy<C-o>.<Esc>.
+a\n	A<C-o>b
+ab cd\n	A<C-o>yl
