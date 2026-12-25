@@ -359,3 +359,117 @@ yiwoI like black
 
 - **Right:** The new line reads `I like green tea`, and you never left `INSERT` to fix it.
 - **Broken:** `<C-w>` takes the whole line, or `<C-r>"` types a quote.
+
+### 14. Save, and be refused when the file changed
+
+The line that starts with `$` is for a second pane, in the same folder. It adds a line to the file behind the back of the program.
+
+```sh
+printf 'milk\nbread\n' > tmp/save.txt
+make run FILE=tmp/save.txt
+```
+
+Type:
+
+```keys
+A, two litres<Esc>:w<CR>
+$ echo eggs >> tmp/save.txt
+jA, sliced<Esc>:w<CR>
+:w!<CR>
+```
+
+![Four screens: the first save says 23 bytes, the second is refused in red because the file changed on disk, and w with an exclamation mark saves.](docs/walkthrough/16-save.svg)
+
+*`make run FILE=tmp/save.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** The first `:w` says `saved, 23 bytes`. The second is refused in red and `[+]` stays. `:w!` saves over the file, so `eggs` is gone: `cat tmp/save.txt` shows the two lines on the screen.
+- **Broken:** The second `:w` says `saved`. Then the program throws away what somebody else wrote, without a word.
+
+### 15. Leave with unsaved changes
+
+The first `:q` is refused. After the undo there is nothing to lose, so the second one leaves. The last screen is the one before it leaves.
+
+```sh
+printf 'do not lose me\n' > tmp/quit.txt
+make run FILE=tmp/quit.txt
+```
+
+Type:
+
+```keys
+dw
+:q<CR>
+u
+:q<CR>
+```
+
+![Four screens: a word deleted, quitting refused in red because the change is not saved, then the word back and no plus sign.](docs/walkthrough/17-quit.svg)
+
+*`make run FILE=tmp/quit.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** The first `:q` says `not saved` and stays. The second leaves, your prompt is back as it was, and `cat tmp/quit.txt` shows the old line.
+- **Broken:** It leaves at the first `:q`, or your shell afterwards shows no typed letters, a wrong cursor or odd colours.
+
+`:wq` and `:x` save and leave. `:q!` leaves and drops the changes.
+
+### 16. Use the engine in a program of your own
+
+The engine is a library. This makes a small program beside it in `tmp/embed` and runs it. The first run also builds the engine once more, which takes a few seconds.
+
+```sh
+mkdir -p tmp/embed/src
+cat > tmp/embed/Cargo.toml <<'EOF'
+[package]
+name = "embed"
+edition = "2024"
+
+[dependencies]
+engine = { path = "../../engine" }
+
+[workspace]
+EOF
+cat > tmp/embed/src/main.rs <<'EOF'
+use engine::{Editor, Key};
+
+fn main() {
+    let mut editor = Editor::new("one two\nthree\n");
+    for key in [Key::Char('d'), Key::Char('w'), Key::Char(':'), Key::Char('w'), Key::Enter] {
+        editor.key(key);
+        // The engine has no files, so it hands lines such as :w to its host.
+        while let Some(line) = editor.host_line().map(str::to_string) {
+            println!("the engine asks for :{line}");
+            editor.host_done(line == "w");
+        }
+    }
+    println!("the text is now {:?}", editor.text());
+    println!("mode {}, cursor {:?}", editor.mode(), editor.cursor());
+}
+EOF
+cargo run --quiet --manifest-path tmp/embed/Cargo.toml
+```
+
+![Three lines of output: the engine asks for :w, the text is now two and three, and the mode is n with the cursor at line 1, column 0.](docs/walkthrough/18-embed.svg)
+
+*What `cargo run --quiet --manifest-path tmp/embed/Cargo.toml` prints, in full. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** `dw` took `one ` away, and the engine asks its host to save instead of doing it.
+- **Broken:** The text still starts with `one`, or the line about `:w` is missing, so a host never learns that it should save.
+
+`cargo doc --no-deps -p engine --open` opens the documentation of the library.
+
+### 17. Let Neovim judge
+
+This makes 800 new cases of text and keys, types each into Neovim and into the engine, and compares text, cursor, mode, registers, marks and undo. It takes about a minute. It reads nothing of your Neovim setup.
+
+```sh
+make parity
+```
+
+![The last lines of the output: a table with the agreement for each family of commands, such as motion, operator and text-object, and the total.](docs/walkthrough/19-parity.svg)
+
+*The last 24 lines that `make parity` prints. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** The cases are new each time, so your numbers differ a little. Most families are at 100%, one to three single misses in all are normal, and the last line says more than 99%.
+- **Broken:** Several misses in one family, or a last line under 99%. A family with few cases falls far with one miss, so look at the count and not only at the percentage.
+
+Do not use a much smaller `COUNT`. With `make parity COUNT=100` a family can get no case at all, and the program then stops with a `ZeroDivisionError` where the total should be. That is a fault in the check and not in the engine.
