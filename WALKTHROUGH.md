@@ -47,7 +47,7 @@ The keys of steps 2 to 13 also ran in Neovim, and it ends in the same state each
 
 ### 1. See the look
 
-This opens a copy of a sample file, `tmp/look.txt`, so change what you like. The keys go to the table and select its four lines.
+This opens a copy of a sample file, `tmp/look.txt`, so change what you like. The keys go to the table and select its four lines. Your status line shows the full path of the file, cut on the left, where the pictures show only `tmp/look.txt`.
 
 ```sh
 make look
