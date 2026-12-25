@@ -422,7 +422,7 @@ impl Editor {
     pub(crate) fn search_motion(&mut self, key: char, count: usize) -> Option<Moved> {
         let from = self.cursor;
         self.want_cursor = true;
-        let line = std::mem::take(&mut self.line);
+        let line = self.line.clone();
         let forward = match key {
             '/' => true,
             '?' => false,
@@ -553,13 +553,11 @@ impl Editor {
         found.map(|(_, _, used)| (to.line, used))
     }
 
-    /// gn and gN: the match at the cursor or the next one, as the start of a selection and the cursor in it.
+    /// gn and gN: the match at the cursor or the next one, as the start of a selection and the cursor in it. While selecting the cursor goes
+    /// to the far end of the match behind it.
     pub(crate) fn next_match(&mut self, forward: bool, count: usize) -> Option<(Pos, Pos)> {
         let last = self.search.last as usize;
-        let Some(text) = self.search.patterns[last].clone() else {
-            self.error("No previous pattern");
-            return None;
-        };
+        let text = self.search.patterns[last].clone()?;
         let pattern = match Pattern::new(&text, self.search.replacement.as_deref()) {
             Ok(pattern) => pattern,
             Err(why) => {
@@ -580,8 +578,23 @@ impl Editor {
             to_end: forward && !is_empty,
             wrap: false,
         };
-        let from = match self.look(&pattern, self.cursor, 1, way) {
+        let (cursor, start) = (self.cursor, self.visual.map(|(_, start)| start));
+        let mut near = cursor;
+        if start.is_some() && forward {
+            self.step_char(&mut near);
+        } else if start.is_some() {
+            self.step_char_back(&mut near);
+        }
+        // Before the start of the selection gn goes from match to match.
+        let shrinks = forward && start.is_some_and(|start| cursor < start);
+        let back = if shrinks {
+            None
+        } else {
+            self.look(&pattern, near, 1, way)
+        };
+        let from = match back {
             Some(hit) => hit.at,
+            None if shrinks => near,
             None if forward => Pos::default(),
             None => Pos {
                 line: self.last(),
@@ -595,10 +608,13 @@ impl Editor {
         };
         let hit = self.look(&pattern, from, count, way)?;
         let mut end = hit.other;
-        if forward && hit.at < end {
+        let before = start.is_some_and(|start| end < start);
+        if shrinks || before {
+            end = end.min(hit.at);
+        } else if forward && hit.at < end {
             self.step_char_back(&mut end);
         }
-        Some((hit.at, end))
+        Some((start.unwrap_or(hit.at), end))
     }
 }
 

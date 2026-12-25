@@ -593,7 +593,7 @@ impl Editor {
     }
 
     /// gn and gN select a match.
-    fn select_match(&mut self, c: &Command) -> bool {
+    pub(crate) fn select_match(&mut self, c: &Command) -> bool {
         let found = self.next_match(c.key == Key::Char('n'), c.count.max(1));
         match found {
             Some((start, end)) => {

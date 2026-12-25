@@ -116,7 +116,9 @@ impl Editor {
     /// o, and O in a block, which goes to the other end of the same line.
     fn swap_ends(&mut self, mode: char, start: Pos, in_line: bool) {
         let old = self.cursor;
-        self.old_column = None;
+        // The screen column of the cursor is not worked out again while it stays.
+        let stays = start == old && (!in_line || mode != '\x16');
+        self.old_column = self.old_column.filter(|_| stays);
         if !in_line || mode != '\x16' {
             self.visual = Some((mode, old));
             self.cursor = start;
@@ -156,6 +158,9 @@ impl Editor {
             (None, Key::Char(new @ ('v' | 'V'))) => self.change_mode(mode, new, start),
             (None, Key::Ctrl('v' | 'q')) => self.change_mode(mode, '\x16', start),
             (Some('g'), Key::Char('v')) => self.select_again(),
+            (Some('g'), Key::Char('n' | 'N')) => {
+                self.select_match(&c);
+            }
             (None, Key::Char('m')) => self.set_mark(c.arg),
             (None, Key::Char('q')) => self.record_macro(c.arg),
             (None, Key::Char('@')) if mode == 'V' => self.play_on_lines(c.arg, start),
