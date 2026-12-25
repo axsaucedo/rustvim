@@ -612,7 +612,7 @@ impl Editor {
         if shrinks || before {
             end = end.min(hit.at);
         } else if forward && hit.at < end {
-            self.step_char_back(&mut end);
+            self.step_back(&mut end);
         }
         Some((start.unwrap_or(hit.at), end))
     }
