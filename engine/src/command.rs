@@ -363,8 +363,9 @@ impl Editor {
         if let Some((mode, start)) = self.visual {
             return self.run_visual(c, mode, start);
         }
+        let after_mark = std::mem::take(&mut self.after_mark);
         if c.operator.is_some() {
-            return self.operate(c, repeating);
+            return self.operate(c, repeating, after_mark);
         }
         let n = c.count.max(1);
         match (c.prefix, c.key) {
@@ -465,7 +466,7 @@ impl Editor {
 
     // --- operators ---
 
-    fn operate(&mut self, c: Command, repeating: bool) {
+    fn operate(&mut self, c: Command, repeating: bool, after_mark: bool) {
         let Some(mut operator) = c.operator else {
             return;
         };
@@ -499,8 +500,10 @@ impl Editor {
         };
 
         let Some(mut moved) = moved else {
+            self.after_mark = c.key == Key::Char('`') && c.prefix.is_none();
             return self.fail();
         };
+        moved.big |= after_mark;
         // A line after : may have changed the text around the place.
         let mut from = moved.start.unwrap_or(from);
         from.line = from.line.min(self.last());

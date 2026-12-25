@@ -160,6 +160,8 @@ pub struct Editor {
     edges: (usize, usize),
     /// Blocks go to a register without the blanks at the end of each line. zy starts it, and in Neovim it lasts until the next y.
     trims: bool,
+    /// An operator failed at a mark that is not set. Then the next delete goes to the numbered registers.
+    after_mark: bool,
     find: Option<Find>,
     repeat: Option<Repeat>,
     /// While a line is typed after : / or ?
@@ -219,6 +221,7 @@ impl Editor {
             last_size: None,
             edges: (0, 0),
             trims: false,
+            after_mark: false,
             find: None,
             repeat: None,
             cmdline: None,
