@@ -308,7 +308,12 @@ impl Editor {
             col: last.len().saturating_add_signed(-cut),
         };
         self.marks.end = Pos {
-            col: before(last, last.len()).saturating_add_signed(-cut),
+            // As in Neovim, gp leaves it behind a single character.
+            col: if how.cursor_after && end.col == 1 {
+                1
+            } else {
+                before(last, last.len()).saturating_add_signed(-cut)
+            },
             ..end
         };
         self.cursor = if how.cursor_after { end } else { first };
