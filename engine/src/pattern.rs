@@ -848,6 +848,7 @@ impl Run<'_> {
                 p.col += other.len_utf8();
             }
             if line < to.line {
+                *used += STEP;
                 if p.col < self.line(p).len() || p.line > self.lines.len() {
                     return None;
                 }

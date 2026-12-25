@@ -26,7 +26,7 @@ FOUND = [("aaa\n", "A<Esc>03régix", None), ("ab\ncd\n", "d<Insert>", "ab\ncd\n"
          ("a" * 40 + "\n", r"/\(a*\)*b<CR>", "a" * 40 + "\n"), ("a" * 40 + "\n", r":s/\(a*\)*b/x/<CR>", "a" * 40 + "\n"), ("a" * 40 + "\n", r"/\(\(a*\)*\1\)*b<CR>", "a" * 40 + "\n"), ("x" * 30000 + "\n", r"/x\+y<CR>", None),
          (LONG, r"/\_.*zz<CR>", LONG), (LONG, r":%s/\w\+/[&]/g<CR>", None), (LONG, r":%s/$/\r/<CR>", None), (LONG, r":%s/\n//<CR>", None), ("a" * 3000 + "\n", ":s/a/&&&&&&&&/g<CR>g&g&g&g&g&", None), ("a\n", "/" + r"\(" * 3000 + "<CR>", "a\n"),
          ("a\n", ":s/a/~~/<CR>" + "g&" * 60, None), ("aaa\n", r"/\(\(\(a\{99}\)\{99}\)\{99}\)\{99}<CR>", "aaa\n"), ("\n" * 100000, "51616I<CR><Esc>", None), ("\n" * 9, r":s/\n\{}/<CR>", "\n"), ("abc\n", "2ld:s/b/é/<CR>", None), ("\n" * 100000, r":%s/[a\n]/~~/g<CR>", None), ("x" * 30000 + "\n", r"/\(x*\)\1y<CR>", None), ("\n" * 100000, r":s/\_[ab]\+/&&/g<CR>", "\n" * 200001), ("<g\n" * 1500, "Gcit", None), ("<g\n" * 1500 + "></g>", "Gcit", None), ("\ta漢\nx\n", "yyj]p", "\ta漢\nx\na漢\n"),
-         ('. "a\n', "4294967296(", '. "a\n')]
+         ('. "a\n', "4294967296(", '. "a\n'), ("\n" * 4000, r":s/\(\|\_.*\)\{2}\1b/x/<CR>", "\n" * 4000)]
 
 
 class Watched(Engine):
