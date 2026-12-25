@@ -130,7 +130,7 @@ def fresh(seconds, count=0, shorten=False):
     bad = []
     for i, why in [b for _, bs in res for b in bs]:
         text, keys = shorter(*case(seed, i)) if shorten else case(seed, i)
-        bad.append("stress seed %s case %d: text %s keys %s: %s" % (seed, i, esc(text[:200]), keys, fails(text, keys) or why))
+        bad.append("stress seed %s case %d: text %s keys %s: %s" % (seed, i, esc(text[:200]), esc(keys), fails(text, keys) or why))
     return seed, sum(n for n, _ in res), bad
 
 

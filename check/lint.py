@@ -28,7 +28,9 @@ for f in glob.glob(ROOT + "/check/*.py"):
             if m.split(".")[0] not in sys.stdlib_module_names | ours: bad.append("%s imports %s" % (f, m))
 
 for cmd in (["make", "-C", ROOT, "help"], ["make", "-C", ROOT, "count"], [sys.executable, ROOT + "/check/check.py", "test"]):
-    if b"\x1b" in subprocess.run(cmd, capture_output=True).stdout: bad.append("an escape code in the output of " + " ".join(cmd))
+    out = subprocess.run(cmd, capture_output=True).stdout
+    # The line itself, since a fresh seed may never print it again.
+    if b"\x1b" in out: bad.append("an escape code in the output of %s: %r" % (" ".join(cmd), next(l for l in out.split(b"\n") if b"\x1b" in l)))
 
 print("\n".join(bad) or "FORBIDDEN.md is kept and plain output is plain")
 sys.exit(bool(bad))
