@@ -60,7 +60,7 @@ pub(crate) fn width(c: char, column: usize) -> usize {
     match c {
         '\t' => 8 - column % 8,
         c if (c as u32) < 32 || c as u32 == 127 => 2,
-        c if (0x80..0xa0).contains(&(c as u32)) => 4,
+        c if (0x80..0xa0).contains(&(c as u32)) || c >= '\u{10ff80}' => 4,
         c if wide(c) => 2,
         _ => 1,
     }
