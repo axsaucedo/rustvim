@@ -9,7 +9,7 @@ const MOST_NODES: usize = 20_000;
 /// How deep groups may be in each other.
 const MOST_DEEP: usize = 50;
 /// What one step costs, and one place to come back to, in the units of the budget for a key.
-const STEP: usize = 2;
+const STEP: usize = 3;
 /// Where the start of each loop is kept, behind the starts and ends of the match and of nine groups.
 const LOOPS: usize = 20;
 
