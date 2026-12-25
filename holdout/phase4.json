@@ -491,9 +491,16 @@
  {"intent": 12, "kind": "edge", "name": "q stops at once after a command with a letter", "source": "q",
   "text": "a.b.c\n",
   "steps": [
-   {"keys": "qqf.r,q", "text": "a,b.c\n", "cursor": [1, 1], "reg": {"q": ["v", "f.r,"]}, "recording": null},
+   {"keys": "qqf.r,q", "text": "a,b.c\n", "cursor": [1, 1], "reg": {"q": ["v", "f.\udc80\udcfd5r,"]}, "recording": null},
    {"keys": "@q", "text": "a,b,c\n", "cursor": [1, 3]},
    {"keys": "@q", "text": "a,b,c\n", "cursor": [1, 3]}]},
+ {"intent": 12, "kind": "mix", "name": "a macro with a found letter can be pasted, changed and played", "source": "q",
+  "text": "a.b\nc.d\n",
+  "steps": [
+   {"keys": "qqf.r,q", "text": "a,b\nc.d\n"},
+   {"keys": "Go<Esc>\"qp", "text": "a,b\nc.d\nf.\udc80\udcfd5r,\n"},
+   {"keys": "$r;0\"ry$", "text": "a,b\nc.d\nf.\udc80\udcfd5r;\n"},
+   {"keys": "k0@r", "text": "a,b\nc;d\nf.\udc80\udcfd5r;\n", "cursor": [2, 1]}]},
  {"intent": 12, "kind": "edge", "name": "a line in a register ends with Enter", "source": "@",
   "text": "j\nab\nab\nab\n",
   "steps": [
