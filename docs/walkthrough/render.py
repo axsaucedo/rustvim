@@ -2,7 +2,8 @@
 
 Under each step of the tour, a `sh` block is run, the lines of a `keys` block are typed into the real program on a pseudo-terminal, and
 the picture that follows shows the screen before the first line and after each one. So the page and its pictures cannot tell different
-stories. A line of keys that starts with $ and a blank is a command for a second pane. Only the diagram is drawn from here."""
+stories. A `sh` block between two of keys is for a second pane. The paths are those of the page, so the files of the tour lie in the
+checkout that it names. Only the diagram is drawn from here."""
 import html, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,8 +43,8 @@ def shell(commands):
 def session(name, commands, keys):
     """Starts the program as the last command says, types the lines and keeps each screen."""
     before, last = commands.rstrip().rpartition("\n")[::2]
-    if last == "make look": before, target, size = "mkdir -p tmp && cp tui/sample.txt tmp/look.txt", "tmp/look.txt", (80, 24)
-    else: target, size = re.fullmatch(r"make run FILE=(\S+)", last)[1], (60, 11)
+    root, what, target = re.fullmatch(r"make -C (\S+) (look|run)(?: FILE=(\S+))?", last).groups(); size = (60, 11)
+    if what == "look": before, target, size = "mkdir -p {0}/tmp && cp {0}/tui/sample.txt {0}/tmp/look.txt".format(root), root + "/tmp/look.txt", (80, 24)
     shell(before)
     m = tui.Modal(target, size=size, env={} if "plain" in name else {"PH_PANE": "1"})
     m.ready(); m.settle()
@@ -102,8 +103,9 @@ with open(ROOT + "/WALKTHROUGH.md") as f: page = f.read()
 for step in page.split("\n### ")[1:]:
     commands = keys = None
     for kind, block, picture in re.findall(r"^```(sh|keys)\n(.*?)\n```$|^!\[.*?\]\(docs/walkthrough/(.*?)\)$", step.split("\n## ")[0], re.M | re.S):
-        if kind == "sh": commands = block
-        elif kind == "keys": keys = block
+        if kind == "sh" and keys: keys += "\n$ " + block
+        elif kind == "sh": commands = block
+        elif kind == "keys": keys = keys + "\n" + block if keys else block
         elif ONLY not in picture: pass
         elif keys: session(picture, commands, keys)
         else: output(picture, shell(commands))
