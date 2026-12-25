@@ -110,3 +110,5 @@ ab\n	:s#b
 ab\ncb\n	:2;+1s/b
 \x09a\n	v:s/a
 ab\n	l:s/b<Esc>x
+7\n	:s//x/e<CR>g&
+7\n	:s//\u&/ge<CR>g&

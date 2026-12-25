@@ -287,11 +287,6 @@ impl Editor {
 
     /// g& does the last substitute on every line, with the last pattern of a search and the same flags.
     pub(crate) fn substitute_everywhere(&mut self) -> Option<()> {
-        // Here the flag e does not hide that there is no pattern.
-        if self.search.patterns == [None, None] {
-            self.error("No previous pattern");
-            return None;
-        }
         self.substitute_command('s', "//~/&", (1, self.last()))
     }
 
