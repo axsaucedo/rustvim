@@ -12,7 +12,7 @@ setup: ## look for the tools that the other targets need
 	@for t in cargo python3 git /opt/homebrew/bin/nvim; do command -v $$t || { echo "missing: $$t"; exit 1; }; done
 
 build: ## build the engine and its replay program
-	@$(CARGO) build --release --quiet
+	@$(CARGO) build --release --quiet --bins --examples
 
 run: ## the terminal program, which comes with phase 5
 	@echo "The terminal program comes with phase 5. Until then there is only the engine: make test, make parity."
