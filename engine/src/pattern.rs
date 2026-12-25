@@ -185,6 +185,7 @@ impl Reader<'_> {
             '^' => {
                 let special = self.magic >= Magic::Little
                     && (self.at_start
+                        || self.magic == Magic::Very
                         || after("(|&n")
                         || (last.is_some_and(|(c, _)| c == '(')
                             && self.before_last == Some(('%', true))));
