@@ -1,9 +1,12 @@
 //! Lines after a colon: ranges and the substitute command. Any other line is for the host.
 
+use std::mem::take;
+
+use crate::cmdline::CmdLine;
 use crate::pattern::{Match, Pattern};
 use crate::search::{User, number, read_until};
 use crate::text::{MAX, Pos, is_blank, len_at};
-use crate::{Editor, HOST, fold_case};
+use crate::{EACH, Editor, HOST, fold_case};
 
 /// What the last substitute did, for those that repeat it.
 #[derive(Default)]
@@ -73,18 +76,86 @@ fn substitute_of(line: &str) -> Option<(char, &str)> {
     }
 }
 
+/// The range and the command of a line, and the command alone.
+fn command_of(line: &str) -> (&str, &str) {
+    let start = |s: &str| s.len() - s.trim_start_matches(|c| is_blank(c) || c == ':').len();
+    let body = &line[start(line)..];
+    let command = &body[range_len(body)..];
+    (body, &command[start(command)..])
+}
+
 impl Editor {
+    /// While the pattern of a :s is typed Neovim shows its first match and has the cursor behind it.
+    pub(crate) fn show_match(&mut self) {
+        let Some(mut line) = self.cmdline.take_if(|l| l.kind == ':') else {
+            return;
+        };
+        // Reading the range runs its searches, and none of that may last.
+        let saved = (self.cursor, self.back, self.want_cursor);
+        let search = self.search.clone();
+        let (registers, message) = (take(&mut self.registers), self.message.take());
+        line.shown = self.typed_match(&mut line);
+        (self.cursor, self.back, self.want_cursor) = saved;
+        (self.search, self.registers, self.message) = (search, registers, message);
+        self.cmdline = Some(line);
+    }
+
+    fn typed_match(&mut self, line: &mut CmdLine) -> Option<Pos> {
+        let (body, command) = command_of(&line.text);
+        let (_, rest) = substitute_of(command).filter(|(name, _)| *name == 's')?;
+        let rest = rest.trim_start_matches(is_blank);
+        let close = rest.chars().next().filter(|c| !c.is_alphabetic())?;
+        let (mut text, used) = read_until(&rest[close.len_utf8()..], close);
+        let closed = close.len_utf8() + used < rest.len();
+        if used == 0 && !closed {
+            return None;
+        }
+        line.matched.get_or_insert(false);
+        if used == 0 {
+            text = self.search.patterns.iter().flatten().next()?.clone();
+        }
+        // What matches everywhere is not shown.
+        let mut parts = text.split('\\');
+        let flag = |s: &str| s.len() == 1 && "mMvVcCZ".contains(s);
+        if text.ends_with("\\|") || parts.next() == Some("") && parts.all(flag) {
+            return None;
+        }
+        let (here, end) = (self.cursor.line as isize, self.last());
+        let range = self.range(body);
+        let (a, b) = range.map_or((here, here), |(r, _)| (r.first, r.last));
+        let (first, last) = (a.min(b), a.max(b));
+        let inside = (1..=end as isize).contains(&first);
+        let start = if inside { first as usize } else { 1 };
+        let pattern = Pattern::new(&text, self.search.replacement.as_deref()).ok();
+        let found = pattern.and_then(|pattern| {
+            (start..=end).chain(1..start).find_map(|line| {
+                self.charge(EACH);
+                let found = pattern.find(&self.lines, line, 0, false, &mut self.steps);
+                found.ok().flatten()
+            })
+        });
+        let Some(found) = found else {
+            // It stays where the search began.
+            let col = 0;
+            return (inside && !closed).then_some(Pos { line: start, col });
+        };
+        line.matched = Some(true);
+        // Behind the closing character the cursor is back.
+        if closed || !(first..=last).contains(&(found.start.line as isize)) {
+            return None;
+        }
+        self.cursor = found.end;
+        if found.end.line > end {
+            (self.cursor.line, self.cursor.col) = (end, MAX);
+            self.check_cursor();
+        }
+        Some(self.cursor)
+    }
+
     /// Runs a line without its colon. None if it fails.
     pub(crate) fn run_line(&mut self, line: &str) -> Option<()> {
-        let start = |s: &str| s.len() - s.trim_start_matches(|c| is_blank(c) || c == ':').len();
-        let body = &line[start(line)..];
-        let command = &body[range_len(body)..];
-        let command = &command[start(command)..];
+        let (body, command) = command_of(line);
         let substitute = substitute_of(command);
-        // Neovim shows the first match while a pattern is typed.
-        if substitute.is_some_and(|(name, rest)| name == 's' && rest.starts_with('/')) {
-            self.see_column();
-        }
         if !command.is_empty() && substitute.is_none() {
             if !self.charge(HOST) {
                 self.stop();
@@ -216,11 +287,6 @@ impl Editor {
 
     /// g& does the last substitute on every line, with the last pattern of a search and the same flags.
     pub(crate) fn substitute_everywhere(&mut self) -> Option<()> {
-        // Here the flag e does not hide that there is no pattern.
-        if self.search.patterns == [None, None] {
-            self.error("No previous pattern");
-            return None;
-        }
         self.substitute_command('s', "//~/&", (1, self.last()))
     }
 

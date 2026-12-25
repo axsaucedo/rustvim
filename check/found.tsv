@@ -94,3 +94,28 @@ a\n\nb\n\n	V3ap
 a\n\n	V3ip
 a\n	v$oldn
 a\n	v$old/<CR>
+0x1\n	:s/0x1
+a b\nab ab\n	:%s/b
+a\nb\nc\n	:2,3s/a
+a\nb\nc\n	:2,3s/z
+a\nxb\n	j$:s/z
+a\x09b\nc\n	:s/a\t
+\x09ab\n	:s/a<Esc>
+\x09ab\n	:s/zq//<CR>
+a\nab\n	:2s/b/x
+a\nb\n	:/b/s/\
+ab\n	i<C-o>:s/b
+ab\n	:s/b\n
+ab\n	:s#b
+ab\ncb\n	:2;+1s/b
+\x09a\n	v:s/a
+ab\n	l:s/b<Esc>x
+7\n	:s//x/e<CR>g&
+7\n	:s//\u&/ge<CR>g&
+\n\x09\n	yep5Gma"_yy[pg'a
+\n\x09b\n	yej[p
+  a\n    b\n c\n	lvjlly]p
+a\n  b\n    c\nd\n	v2j$yj[p
+  a\n\n    bcd\n c\n	lvjlly$[p
+  a\n\x09b\n c\n	lvjyG2[p
+  a\n    b\n c\n	lv2jyj2]p

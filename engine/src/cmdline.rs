@@ -3,7 +3,7 @@
 use crate::command::{Command, char_of, literal};
 use crate::insert::typed_name;
 use crate::register::{byte_to_char, is_register, key_of};
-use crate::text::{before, char_at, class, is_blank, len_at};
+use crate::text::{Pos, before, char_at, class, is_blank, len_at};
 use crate::{Editor, Key};
 
 pub(crate) struct CmdLine {
@@ -13,6 +13,10 @@ pub(crate) struct CmdLine {
     pub text: String,
     /// Whether a person typed any of it. Only then it goes to the register ":
     by_hand: bool,
+    /// Where Neovim shows the cursor while the pattern of a :s is typed.
+    pub shown: Option<Pos>,
+    /// Whether there was a match since the line was opened. None if nothing was looked for.
+    pub matched: Option<bool>,
 }
 
 impl Editor {
@@ -47,6 +51,8 @@ impl Editor {
             kind,
             text,
             by_hand: false,
+            shown: None,
+            matched: None,
         });
     }
 
@@ -146,8 +152,19 @@ impl Editor {
     }
 
     fn leave_cmdline(&mut self) {
-        self.cmdline = None;
+        if let Some(line) = self.cmdline.take() {
+            self.forget_match(&line);
+        }
         self.returns = self.back.is_some();
+    }
+
+    /// The cursor is back where it was. A tab goes on as its first column, and after a match j and k aim for that.
+    fn forget_match(&mut self, line: &CmdLine) {
+        self.settle_wanted_column();
+        if let Some(matched) = line.matched {
+            self.see_column();
+            self.want_cursor = matched;
+        }
     }
 
     fn end_cmdline(&mut self) {
@@ -155,7 +172,7 @@ impl Editor {
             return;
         };
         self.line = line.text.clone();
-        self.settle_wanted_column();
+        self.forget_match(&line);
         self.run(line.command, false);
         self.line.clear();
         if line.kind == ':' && line.by_hand {

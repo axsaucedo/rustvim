@@ -326,6 +326,8 @@ def screen():
     m.type("0"); yield "and back", row(1, "x" * 40) and at(0, 2)
     m.type("G"); yield "and down", m.until(lambda: "line 100" in [m.term.row(y) for y in range(10)]) and word("100:1")
     m.type("gg"); yield "and up", row(0, "a       b^A<85>")
+    m.type(":50s/line"); yield "the first match is seen while a :s is typed", m.until(lambda: "line 50" in [m.term.row(y) for y in range(10)]) and at(9, 11, 6)
+    m.type("<Esc>"); yield "and after it the view is back", row(0, "a       b^A<85>") and at(0, 0)
     m.type("jjji"); m.type("ab"); yield "a changed text is marked", m.until(lambda: "[+]" in m.status()) and row(3, "abline 4")
     m.type("<Esc>u"); yield "and not when it is as before", m.until(lambda: "[+]" not in m.status())
     m.type("qa"); yield "a macro that records is shown", m.until(lambda: "recording @a" in m.status())
