@@ -97,7 +97,12 @@ impl Editor {
         self.macros.waited = self.macros.after_char;
         self.record_nothing();
         self.macros.after_char = is_char;
+        let quoted = matches!(self.typed.last(), Some(Key::Ctrl('v' | 'q')));
         if let Some((_, text)) = &mut self.macros.recording {
+            // Neovim records a CTRL-C that interrupts twice.
+            if key == Key::Ctrl('c') && self.cmdline.is_none() && !quoted && !is_char {
+                text.push('\x03');
+            }
             match char_of(key) {
                 // As everywhere in a text, a NUL stands for a line end.
                 Some('\n') => text.push('\0'),
@@ -149,7 +154,9 @@ impl Editor {
         } else {
             name
         };
-        let Some(name) = name else { return self.fail() };
+        let Some(name) = name else {
+            return self.error("No previously used register");
+        };
         let keys = match (name, self.registers.get(Some(name))) {
             ('.', _) => self.registers.inserted.clone(),
             (':', Some(line)) => Some(keys_of(&format!(":{}\r", line.lines.concat()))),
@@ -233,7 +240,7 @@ impl Editor {
     pub(crate) fn play_recorded(&mut self, count: usize) {
         match self.macros.recorded {
             Some(name) => self.play(Some(name), count),
-            None => self.fail(),
+            None => self.error("No recorded register"),
         }
     }
 }
