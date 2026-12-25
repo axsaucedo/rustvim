@@ -332,6 +332,10 @@ impl Editor {
             Parsed::Wrong => None,
             Parsed::Command(c) => Some(c),
         };
+        if self.typed.last() == Some(&Key::Ctrl('c')) && command.is_none_or(|c| !c.literal) {
+            // It also ends the insert that CTRL-O left for one command.
+            self.back = None;
+        }
         self.typed.clear();
         self.settle_wanted_column();
         match command {
@@ -701,6 +705,9 @@ impl Editor {
             });
         }
         self.save_cursor_line();
+        if new == '\x03' && !c.literal {
+            return; // that is a step of undo all the same
+        }
         if matches!(new, '\r' | '\n') && !c.literal {
             let at = self.cursor;
             self.splice(at, end - at.col, "");
@@ -730,7 +737,7 @@ impl Editor {
         self.cursor.col = before(self.line(self.cursor.line), self.cursor.col);
         self.marks.end = self.cursor;
         self.want_cursor = true;
-        let quote = (c.literal && new == '\r').then_some(Key::Ctrl('v'));
+        let quote = (new < ' ').then_some(Key::Ctrl('v'));
         let keys: Vec<Key> = quote.into_iter().chain([Key::Char(new)]).collect();
         self.registers.set_inserted(&keys);
     }

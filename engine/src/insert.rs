@@ -355,6 +355,10 @@ impl Editor {
                 self.type_literal(value);
             }
             (Key::Ctrl('r'), [] | [Key::Ctrl('r' | 'o' | 'p')]) | (Key::Ctrl('g'), []) => return,
+            (Key::Ctrl('r'), [.., Key::Ctrl('c')]) => {
+                self.typed.clear();
+                self.plain_key(Key::Ctrl('c'));
+            }
             (Key::Ctrl('r'), [how, .., name]) | (Key::Ctrl('r'), [how @ name]) => {
                 self.typed.clear();
                 let how = if more.len() == 2 { *how } else { Key::Esc };
