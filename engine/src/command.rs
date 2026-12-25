@@ -3,7 +3,7 @@
 use crate::motion::Shape;
 use crate::operator::Span;
 use crate::register::{Paste, is_register};
-use crate::text::{MAX, Pos, at_column, before, char_at, head, is_blank, len_at};
+use crate::text::{MAX, Pos, before, char_at, head, is_blank, len_at};
 use crate::undo::Area;
 use crate::visual::Size;
 use crate::{Editor, Key};
@@ -631,8 +631,8 @@ impl Editor {
                 .map(|l| crate::text::columns(self.line(l), MAX).1);
             span.right = ends.max().unwrap_or(0);
         }
-        span.end.col = at_column(self.line(span.end.line), span.right, true);
-        span.start.col = at_column(self.line(span.start.line), span.left, true);
+        span.end.col = self.find_column(span.end.line, span.right, true);
+        span.start.col = self.find_column(span.start.line, span.left, true);
         self.cursor = span.start;
     }
 

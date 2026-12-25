@@ -37,7 +37,6 @@ impl Editor {
 
     /// v, V and CTRL-V. A count takes that many times what was selected last.
     pub(crate) fn start_visual(&mut self, mode: char, count: usize) {
-        self.old_column = Some((self.cursor, self.cursor_column()));
         let Some(size) = self.last_size.filter(|_| count > 0) else {
             self.visual = Some((mode, self.cursor));
             if count > 1 {
@@ -76,9 +75,7 @@ impl Editor {
     }
 
     pub(crate) fn leave_visual(&mut self) {
-        let column = self.cursor_column();
         if let Some((mode, start)) = self.visual.take() {
-            self.old_column = Some((self.cursor, column));
             self.marks.visual = Some(self.area(mode, start));
         }
     }
@@ -118,7 +115,7 @@ impl Editor {
         let old = self.cursor;
         // The screen column of the cursor is not worked out again while it stays.
         let stays = start == old && (!in_line || mode != '\x16');
-        self.old_column = self.old_column.filter(|_| stays);
+        self.seen_column = self.seen_column.filter(|_| stays);
         if !in_line || mode != '\x16' {
             self.visual = Some((mode, old));
             self.cursor = start;
@@ -273,6 +270,7 @@ impl Editor {
             self.go_to_wanted_column();
         }
         self.check_cursor();
+        self.seen_column = self.seen_column.filter(|(at, _)| *at == self.cursor);
         let to = self.cursor;
         c.count = size.count;
         let span = self.selected(size.mode, from.min(to), from.max(to), Some(size.columns));

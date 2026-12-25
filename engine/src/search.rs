@@ -487,7 +487,7 @@ impl Editor {
         self.cursor = cursor;
         self.leave_visual();
         self.check_cursor();
-        self.old_column = None;
+        self.seen_column = None;
         self.want_cursor = true;
         let text = lines.join("\n").len();
         if text == 0 || !self.charge(text) {

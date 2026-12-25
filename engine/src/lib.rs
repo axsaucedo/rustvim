@@ -81,8 +81,9 @@ pub struct Editor {
     want: usize,
     /// Whether the wanted column is wherever the cursor is.
     want_cursor: bool,
-    /// A cursor and the column that Neovim still has for it after an undo.
-    old_column: Option<(Pos, usize)>,
+    /// The column that Neovim worked out for a cursor. It goes on with that until the cursor moves or the text in front of it changes, also if
+    /// a tab counts otherwise by then.
+    seen_column: Option<(Pos, usize)>,
     /// Where CTRL-O and CTRL-I go, the oldest first, and the place in it, which is behind the end after a new jump.
     jumps: Vec<Pos>,
     jump_at: usize,
@@ -144,7 +145,7 @@ impl Editor {
             cursor: first,
             want: 0,
             want_cursor: true,
-            old_column: None,
+            seen_column: None,
             jumps: Vec::new(),
             jump_at: 0,
             last_shape: motion::Shape::Chars,
@@ -196,8 +197,7 @@ impl Editor {
         self.by_hand = false;
         self.play_waiting();
         self.macros.runs = false;
-        // What was seen of the column counts only while the cursor stays there.
-        self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
+        self.seen_column = Some((self.cursor, self.cursor_column()));
     }
 
     /// Types the keys that wait.
@@ -459,13 +459,13 @@ impl Editor {
     /// While a pattern is typed Neovim sees the cursor at the start of a tab, and it goes on with that until the cursor moves.
     fn see_column(&mut self) {
         let column = columns(self.line(self.cursor.line), self.cursor.col).0;
-        self.old_column = Some((self.cursor, column));
+        self.seen_column = Some((self.cursor, column));
         self.want_cursor = true;
     }
 
     /// The screen column of the cursor. On a tab it is the last one, but the first while typing or selecting.
     fn cursor_column(&self) -> usize {
-        if let Some((at, column)) = self.old_column
+        if let Some((at, column)) = self.seen_column
             && at == self.cursor
         {
             return column;

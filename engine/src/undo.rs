@@ -96,7 +96,9 @@ impl Editor {
     }
 
     pub(crate) fn changed(&mut self, line: usize, col: usize) {
-        self.old_column = None;
+        if self.cursor >= (Pos { line, col }) {
+            self.seen_column = None;
+        }
         self.text_changed = true;
         self.marks.change = Pos { line, col };
     }
@@ -314,7 +316,6 @@ impl Editor {
     }
 
     pub(crate) fn undo(&mut self, count: usize) {
-        let old_column = (self.cursor, self.cursor_column());
         let count = if self.undo.open { 1 } else { count };
         self.close_step();
         for left in (0..count).rev() {
@@ -322,12 +323,11 @@ impl Editor {
                 return self.fail();
             }
             self.undo.done -= 1;
-            self.swap_step(self.undo.done, left == 0 || self.undo.done == 0, old_column);
+            self.swap_step(self.undo.done, left == 0 || self.undo.done == 0);
         }
     }
 
     pub(crate) fn redo(&mut self, count: usize) {
-        let old_column = (self.cursor, self.cursor_column());
         self.close_step();
         for left in (0..count).rev() {
             let steps = self.undo.steps.len();
@@ -335,22 +335,17 @@ impl Editor {
                 return self.fail();
             }
             self.undo.done += 1;
-            self.swap_step(
-                self.undo.done - 1,
-                left == 0 || self.undo.done == steps,
-                old_column,
-            );
+            self.swap_step(self.undo.done - 1, left == 0 || self.undo.done == steps);
         }
     }
 
     /// Puts the text of a step in place and keeps what was there, so that doing it again goes back.
-    fn swap_step(&mut self, n: usize, final_step: bool, old_column: (Pos, usize)) {
+    fn swap_step(&mut self, n: usize, final_step: bool) {
         self.set_jump();
         let blocks = std::mem::take(&mut self.undo.steps[n].blocks);
         let (saved_cursor, was_empty) = (self.undo.steps[n].cursor, self.undo.steps[n].was_empty);
         let (named, visual) = (self.marks.named, self.marks.visual);
         let empty_before = self.empty;
-        let mut to_last = false;
         let mut swapped = Vec::with_capacity(blocks.len());
         let mut target: Option<Pos> = None; // where the cursor goes: the topmost line that changed
         self.marks.start = Pos {
@@ -366,7 +361,6 @@ impl Editor {
                 break;
             }
             let (old, new) = (bottom - top - 1, block.lines.len());
-            to_last |= bottom > self.last() && old == new && old > 0;
             if target.is_none_or(|t| top < t.line - 1) {
                 if (top..=top + new + 1).contains(&saved_cursor.line) {
                     target = Some(saved_cursor);
@@ -390,6 +384,8 @@ impl Editor {
                     }
                 }
             }
+            // The cursor leaves lines that go at the end of the text, and then the change is below it.
+            self.cursor.line = self.cursor.line.min((self.last() - old).max(1));
             let taken: Vec<String> = self.lines.splice(top..top + old, block.lines).collect();
             if self.lines.is_empty() {
                 self.lines.push(String::new());
@@ -455,10 +451,6 @@ impl Editor {
             self.check_jump();
         }
         self.check_cursor();
-        if to_last && self.cursor == old_column.0 && self.cursor.line > 1 {
-            // Neovim forgets to count the columns again here, and the next j or k goes by the old one.
-            self.old_column = Some(old_column);
-        }
         self.want_cursor = true;
     }
 
