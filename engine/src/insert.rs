@@ -586,11 +586,16 @@ impl Editor {
         let simple = |c: char| (' '..'\x7f').contains(&c) && c != '0' && c != '^';
         let mut text = String::from(c);
         while simple(c) && !replace && text.len() < 100 {
-            match self.pushed.front() {
+            let waiting = if self.pushed.is_empty() {
+                &mut self.macros.playing
+            } else {
+                &mut self.pushed
+            };
+            match waiting.front() {
                 Some(Key::Char(next)) if simple(*next) => text.push(*next),
                 _ => break,
             }
-            self.pushed.pop_front();
+            waiting.pop_front();
         }
         if quoted && c.is_ascii_digit() {
             // Three digits, so that a digit behind them is not taken for a part of the number.
