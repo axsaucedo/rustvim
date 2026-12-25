@@ -26,6 +26,7 @@ use text::{MAX, Pos, columns};
 use undo::{Marks, Undo};
 
 pub use register::RegisterKind;
+pub use text::cells;
 
 /// One key as a person types it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,6 +304,11 @@ impl Editor {
             text.push('\n');
         }
         text
+    }
+
+    /// The lines of the text without their ends, for a host that shows some of them. Never empty.
+    pub fn lines(&self) -> &[String] {
+        &self.lines
     }
 
     /// The mode in the short form that Neovim uses, such as "n" for normal mode and "no" behind an operator. CTRL-V is U+0016 in it.
