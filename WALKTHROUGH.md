@@ -576,7 +576,7 @@ It prints the state in both and says whether they agree. If they do, it is what 
 - The checks are in `/Users/asaucedo/Programming/agentic/modal-editor-core/check` and the answers of Neovim in `/Users/asaucedo/Programming/agentic/modal-editor-core/recorded`.
 - For the screen, the colours and saving, read `/Users/asaucedo/Programming/agentic/modal-editor-core/tui/README.md`. It says what `modal` should do.
 - `/Users/asaucedo/Programming/agentic/modal-editor-core/REPORT.md` says how well all of this is checked, and where it is not.
-- This draws the pictures of this page again. It takes about a minute and a half:
+- This draws the pictures of this page again. It takes a minute and a half or more. The picture of step 17 changes each time, since its cases are new:
 
 ```sh
 python3 /Users/asaucedo/Programming/agentic/modal-editor-core/docs/walkthrough/render.py
