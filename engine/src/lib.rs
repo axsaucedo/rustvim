@@ -164,6 +164,8 @@ pub struct Editor {
     after_mark: bool,
     find: Option<Find>,
     repeat: Option<Repeat>,
+    /// The change before that one.
+    old_repeat: Option<Repeat>,
     /// While a line is typed after : / or ?
     cmdline: Option<cmdline::CmdLine>,
     /// That line once it is done, for the command that wanted it.
@@ -224,6 +226,7 @@ impl Editor {
             after_mark: false,
             find: None,
             repeat: None,
+            old_repeat: None,
             cmdline: None,
             line: String::new(),
             search: search::Search::default(),

@@ -14,6 +14,8 @@ pub(crate) struct Back {
     pub replace: bool,
     /// The line whose end the cursor was behind.
     end_of: Option<usize>,
+    /// The cursor was not moved since the insert began. Then . does the change before the insert.
+    pub steady: bool,
 }
 
 #[derive(Default)]
@@ -155,7 +157,7 @@ impl Editor {
         auto_indent: bool,
         count: usize,
     ) {
-        let recorded = self.repeat.take();
+        let (recorded, old) = (self.repeat.take(), self.old_repeat.take());
         let Some(command) = recorded.as_ref().map(|r| r.command) else {
             return;
         };
@@ -163,7 +165,7 @@ impl Editor {
             key: Key::Char('i'),
             ..command
         });
-        self.repeat = recorded;
+        (self.repeat, self.old_repeat) = (recorded, old);
         if let Some(insert) = &mut self.insert {
             insert.count = count;
             insert.auto_indent = auto_indent;
@@ -409,8 +411,13 @@ impl Editor {
             }
             Key::Ctrl('o') => {
                 let end_of = self.at_line_end().then_some(self.cursor.line);
-                let replace = self.insert.as_ref().is_some_and(|i| i.replace);
-                self.leave_insert(Some(Back { replace, end_of }));
+                let Some(insert) = &self.insert else { return };
+                let (replace, steady) = (insert.replace, !insert.moved);
+                self.leave_insert(Some(Back {
+                    replace,
+                    end_of,
+                    steady,
+                }));
             }
             Key::Char(c) => self.type_char(c, false),
             Key::Tab => self.type_char('\t', false),

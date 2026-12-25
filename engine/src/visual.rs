@@ -1,6 +1,6 @@
 //! Visual mode: selecting, what an operator does to a selection, and typing into a block.
 
-use crate::command::{Command, Repeat};
+use crate::command::Command;
 use crate::insert::Insert;
 use crate::motion::Shape;
 use crate::operator::{Slice, Span, slice};
@@ -237,12 +237,7 @@ impl Editor {
         };
         self.last_size = Some(size);
         if operator != 'y' && operator != 'z' {
-            self.repeat = Some(Repeat {
-                command: c,
-                keys: Vec::new(),
-                size: Some(size),
-                line: String::new(),
-            });
+            self.remember_sized(c, Some(size));
         }
         self.run_on(c, operator, span, to, old_want);
     }
@@ -252,12 +247,7 @@ impl Editor {
         let Some(operator) = c.operator else { return };
         let (from, old_want) = (self.cursor, self.want);
         let column = self.cursor_column();
-        self.repeat = Some(Repeat {
-            command: c,
-            keys: Vec::new(),
-            size: Some(size),
-            line: String::new(),
-        });
+        self.remember_sized(c, Some(size));
         self.visual = Some((size.mode, from));
         self.cursor.line = (from.line + size.lines - 1).min(self.last());
         if size.columns == MAX || size.mode == 'v' {

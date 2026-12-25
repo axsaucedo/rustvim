@@ -433,15 +433,26 @@ impl Editor {
     }
 
     pub(crate) fn remember(&mut self, command: Command) {
-        self.repeat = Some(Repeat {
+        self.remember_sized(command, None);
+    }
+
+    pub(crate) fn remember_sized(&mut self, command: Command, size: Option<Size>) {
+        let repeat = Repeat {
             command,
             keys: Vec::new(),
             line: self.line.clone(),
-            size: None,
-        });
+            size,
+        };
+        self.old_repeat = self.repeat.replace(repeat);
     }
 
     fn repeat_last(&mut self, count: usize) {
+        let old = self.back.is_some_and(|b| b.steady);
+        if old && self.old_repeat.is_some() {
+            std::mem::swap(&mut self.repeat, &mut self.old_repeat);
+        } else if old {
+            return self.fail();
+        }
         let Some(mut last) = self.repeat.clone() else {
             return self.fail();
         };
