@@ -44,9 +44,12 @@ record: ## ask Neovim again for the recorded answers
 prove: ## check the checker: Neovim against itself, and planted faults: COUNT=2000 SEED=...
 	@python3 $(CURDIR)/check/prove.py $(if $(filter file,$(origin COUNT)),2000,$(COUNT)) $(SEED)
 
-holdout: build ## the checks written by a separate worker, of the engine and then of the terminal program
+EMBED := $(CURDIR)/target/embed
+holdout: build ## the checks written by a separate worker: the engine, the terminal program, and an outside program that uses the engine
 	@python3 $(CURDIR)/holdout/run.py --brief $(wildcard $(CURDIR)/holdout/*.json); engine=$$?; \
-	  python3 $(CURDIR)/holdout/tui.py --brief && exit $$engine
+	  python3 $(CURDIR)/holdout/tui.py --brief; tui=$$?; \
+	  perl -e 'alarm 300; exec @ARGV' $(CARGO) build --release --quiet --offline --manifest-path $(CURDIR)/holdout/embed/Cargo.toml --target-dir $(EMBED) && \
+	  perl -e 'alarm 30; exec @ARGV' $(EMBED)/release/embed --brief && exit $$((engine + tui))
 
 lint: build ## format, clippy, FORBIDDEN.md, and no escape codes in plain output
 	@$(CARGO) fmt --check -- --color never
