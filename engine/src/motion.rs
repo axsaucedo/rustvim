@@ -328,6 +328,7 @@ impl Editor {
                 self.want_cursor = false;
                 self.cursor.col = 0;
                 self.go_to_wanted_column();
+                self.seen_column = None;
                 Some(CHARS)
             }
             (Some('g'), 'M') => {
