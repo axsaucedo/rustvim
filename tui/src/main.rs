@@ -1,11 +1,19 @@
 //! A small terminal program around the engine: it opens one file, edits it and saves it. tui/README.md says what it does.
 
 mod file;
+mod keys;
+mod screen;
+mod view;
 
+use crossterm::event::{Event, KeyEventKind, poll, read};
+use engine::{Editor, Key};
 use file::File;
-use std::io::{IsTerminal, stdout};
+use screen::Screen;
+use std::io::{self, IsTerminal, stdout};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
+use view::{Facts, Message, View};
 
 const USAGE: &str = "usage: modal FILE   edits one file in the terminal, :w saves and :q leaves";
 
@@ -26,6 +34,121 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let _ = (file, text);
-    ExitCode::SUCCESS
+    match Session::new(file, &text).run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("modal: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// How long keys are read in one go. A paste is one picture then, and a long one still shows that something happens.
+const TOGETHER: Duration = Duration::from_millis(16);
+
+struct Session {
+    editor: Editor,
+    file: File,
+    message: Option<Message>,
+    /// Whether the text is not what is on disk, and whether that has to be looked at again.
+    changed: bool,
+    stale: bool,
+    done: bool,
+}
+
+impl Session {
+    fn new(file: File, text: &str) -> Session {
+        let mut editor = Editor::new(text);
+        editor.key(Key::Char('^')); // Neovim starts behind the indent
+        Session {
+            editor,
+            file,
+            message: None,
+            changed: false,
+            stale: false,
+            done: false,
+        }
+    }
+
+    fn run(mut self) -> io::Result<()> {
+        let mut view = View::new();
+        let name = self.file.name();
+        let mut size = crossterm::terminal::size()?;
+        let mut screen = Screen::open()?;
+        while !self.done {
+            let facts = Facts {
+                name: &name,
+                changed: self.changed(),
+                message: self.message.as_ref(),
+            };
+            let (grid, cursor) = view.draw((size.0.into(), size.1.into()), &self.editor, &facts);
+            screen.show(grid, cursor)?;
+            let start = Instant::now();
+            loop {
+                match read()? {
+                    Event::Key(key) if key.kind != KeyEventKind::Release => {
+                        for key in keys::of(key) {
+                            self.key(key);
+                            view.follow(&self.editor);
+                        }
+                    }
+                    Event::Resize(width, height) => size = (width, height),
+                    _ => {}
+                }
+                if self.done || start.elapsed() > TOGETHER || !poll(Duration::ZERO)? {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn key(&mut self, key: Key) {
+        self.message = None;
+        self.editor.key(key);
+        self.stale |= self.editor.text_changed();
+        if let Some(line) = self.editor.host_line() {
+            let line = line.trim().to_string();
+            self.command(&line);
+        }
+    }
+
+    /// Whether there is something to lose. The whole text is compared, so it is asked for once a picture and not once a key.
+    fn changed(&mut self) -> bool {
+        if std::mem::take(&mut self.stale) {
+            self.changed = self.file.differs(&self.editor.text());
+        }
+        self.changed
+    }
+
+    fn command(&mut self, line: &str) {
+        match line {
+            "w" => _ = self.save(false),
+            "w!" => _ = self.save(true),
+            "q" if self.changed() => self.error("not saved, :w saves and :q! drops the changes"),
+            "q" | "q!" => self.done = true,
+            "wq" => self.done = self.save(false),
+            "x" => self.done = !self.changed() || self.save(false),
+            _ => self.error(&format!("no such command here: {line}")),
+        }
+    }
+
+    fn error(&mut self, text: &str) {
+        self.message = Some(Message::Error(text.into()));
+    }
+
+    fn save(&mut self, over_all: bool) -> bool {
+        match self.file.save(&self.editor.text(), over_all) {
+            Ok(bytes) => {
+                self.changed = false;
+                self.stale = false;
+                self.message = Some(Message::Info(format!("saved, {bytes} bytes")));
+                true
+            }
+            Err(why) => {
+                self.error(&why);
+                false
+            }
+        }
+    }
 }
