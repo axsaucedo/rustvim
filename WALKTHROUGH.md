@@ -498,6 +498,8 @@ make -C /Users/asaucedo/Programming/agentic/modal-editor-core parity
 
 Above the part in the picture stands a long list by command. With 800 cases each command has only one or two, so one miss shows there as 50%. Ignore the list in a short run.
 
+The output names two commands in a short form. From any folder, `make parity SEED=...` is `make -C /Users/asaucedo/Programming/agentic/modal-editor-core parity SEED=...`, and `python3 check/check.py one TEXT KEYS` is `python3 /Users/asaucedo/Programming/agentic/modal-editor-core/check/check.py one TEXT KEYS`.
+
 This is quicker, but it does not reach every family. It names those without a case.
 
 ```sh
