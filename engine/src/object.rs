@@ -628,11 +628,7 @@ impl Editor {
                 self.cursor = p;
             }
             let last = self.cursor;
-            self.cursor = start;
-            self.go_to_char('>', true);
-            let mut p = self.cursor;
-            self.step(&mut p);
-            (start, self.cursor) = (p, last);
+            (start, self.cursor) = (self.behind_tag(start), last);
             if self.visual.is_some() && start == old_start && last == old_end {
                 (around, from, wanted) = (true, old_start, count);
                 continue;
@@ -649,6 +645,23 @@ impl Editor {
                 fixed_end: true,
                 ..m
             })
+    }
+
+    /// The place behind a tag. A > between quotes does not end it, and one that never ends counts as text.
+    fn behind_tag(&self, start: Pos) -> Pos {
+        let mut p = start;
+        let mut in_quotes = false;
+        while self.step(&mut p) != Step::Stop {
+            match self.at(p) {
+                '"' | '\'' => in_quotes = !in_quotes,
+                '>' if !in_quotes => {
+                    self.step(&mut p);
+                    return p;
+                }
+                _ => {}
+            }
+        }
+        start
     }
 
     fn go_to_char(&mut self, c: char, forward: bool) {
