@@ -177,13 +177,17 @@ impl Editor {
     pub(crate) fn play_on_lines(&mut self, name: Option<char>, start: Pos) {
         self.typed.clear();
         self.leave_visual();
+        self.want_cursor = true;
         let (first, last) = (start.min(self.cursor).line, start.max(self.cursor).line);
         // The mapping of Neovim types a line. ESC ends that, and its <CR> is a command then.
         if name == Some('\x1b') {
+            self.cursor = Pos { line: last, col: 0 };
             self.push_keys(&[Key::Enter], 1);
             return;
         }
-        self.want_cursor = true;
+        if name == Some('\x03') {
+            return;
+        }
         let lines = OnLines {
             name,
             next: first,
