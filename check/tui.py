@@ -100,6 +100,10 @@ class Modal:
             if not self.pump(0.005) and self.p.poll() is not None: return bool(what())
         return True
 
+    def resize(self, *size):
+        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0)); self.term.resize(*size)
+        self.p.send_signal(signal.SIGWINCH)
+
     def ready(self): return self.until(lambda: not self.term.main and self.status())
 
     def type(self, keys):
@@ -302,14 +306,21 @@ def screen():
     yield "a change draws only what changed", m.term.clears == clears and len(m.raw) - idle < 600
     yield "every picture is one synchronized update", m.raw.count(b"\x1b[?2026h") == m.raw.count(b"\x1b[?2026l") > 5
     for size in ((60, 20), (7, 3), (3, 2), (1, 1), (80, 24)):
-        fcntl.ioctl(m.slave, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0)); m.term.resize(*size); n = m.term.clears
-        m.p.send_signal(signal.SIGWINCH)
+        n = m.term.clears; m.resize(*size)
         yield "a new size of %d by %d is drawn at once" % size, m.until(lambda: m.term.clears > n) and m.p.poll() is None
         m.settle(0.05)
         m.type("jlivx<Esc>vjj<Esc>k:x<Esc>")
         yield "and keys work in it", m.taken() and m.p.poll() is None
     m.type("gg"); yield "the text is there again afterwards", m.until(lambda: m.term.row(9) == "line 10")
     m.type(":q!<CR>"); yield "and it leaves", m.end() == 0
+
+
+def early():
+    path("early", b"\n".join([b"0123456789" * 30] * 60)); m = Modal("early", size=(300, 60))
+    time.sleep(1)  # nobody reads, so the program stands in the middle of writing its first picture
+    m.resize(30, 5)
+    yield "a new size during the first picture is noticed", m.until(lambda: m.term.clears and m.term.row(3).endswith("1:1"), 5)
+    m.p.kill(); m.end()
 
 
 def size():
@@ -375,9 +386,10 @@ def motion():
     yield "in 200 ms, and then nothing is drawn: %d ms" % (seen[-1][0] * 1000), 0.1 < seen[-1][0] < 0.35
     yield "a key does not wait for it", any(text == "atext" and ground != BLUE for _, ground, text in seen)
     x = lambda: m.term.row(22).index("motion")
-    seen = {x()}; m.type("<C-o>")
-    while m.pump(0.3): seen.add(x())
+    seen, words = {x()}, set(); os.write(m.master, sent("<C-o>"))
+    while m.pump(0.3): seen.add(x()); words.add(m.term.row(22).split()[0])
     yield "it goes to its width, and the name with it", seen >= {10, 11, 12} and x() == 12
+    yield "the word is whole in every picture", words <= {"INSERT", "(INSERT)"}
     m.type("<Esc>:q!<CR>"); m.end()
 
 
@@ -398,7 +410,7 @@ def selection():
     m.type(":q!<CR>"); m.end()
 
 
-RULES = [opening, leaving, saving, screen, size, colours, motion, selection]
+RULES = [opening, leaving, saving, screen, early, size, colours, motion, selection]
 
 
 def results():

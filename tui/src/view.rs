@@ -177,7 +177,7 @@ impl View {
         let recording = editor.recording();
         let recording = recording.map_or(String::new(), |name| format!("  recording @{name}"));
         let [end, r, g, b] = self.piece.map(|n| n.round());
-        let end = end as usize;
+        let end = (end as usize).max(columns(self.mode) + 1); // the word is whole at once
         let piece = look.piece((r as u8, g as u8, b as u8));
         grid.fill(y, 0..end, piece);
         grid.text(y, 1..end, 0, self.mode, |_, _| piece);

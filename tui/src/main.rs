@@ -77,8 +77,10 @@ impl Session {
     fn run(mut self) -> io::Result<()> {
         let mut view = View::new();
         let name = self.file.name();
-        let mut size = crossterm::terminal::size()?;
         let mut screen = Screen::open()?;
+        // Only from the first poll on is a new size noticed, so the size is asked for after that.
+        poll(Duration::ZERO)?;
+        let mut size = crossterm::terminal::size()?;
         while !self.done {
             let facts = Facts {
                 name: &name,
