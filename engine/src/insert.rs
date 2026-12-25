@@ -743,6 +743,26 @@ impl Editor {
         self.record(Key::Delete);
     }
 
+    /// A tab that reaches over the column stays behind the cursor, and spaces fill the way to it.
+    fn go_to_indent_column(&mut self, column: usize) {
+        let (mut at, mut here) = (0, 0);
+        let text = self.line(self.cursor.line);
+        while at < text.len() {
+            let next = here + width(char_at(text, at), here);
+            if next > column {
+                break;
+            }
+            here = next;
+            at += len_at(text, at);
+        }
+        self.cursor.col = at;
+        if here != column {
+            let fill = " ".repeat(column - here);
+            self.splice(self.cursor, 0, &fill);
+            self.cursor.col += fill.len();
+        }
+    }
+
     /// CTRL-T and CTRL-D, which move the indent to the next and the last multiple of eight.
     fn change_indent(&mut self, key: Key) {
         self.begin_change();
@@ -796,22 +816,7 @@ impl Editor {
         } else {
             // Inside the indent it stays as many columns away from the text.
             let column = new.saturating_sub(left_of_text);
-            let (mut at, mut here) = (0, 0);
-            let text = self.line(line);
-            while at < text.len() {
-                let next = here + width(char_at(text, at), here);
-                if next > column {
-                    break;
-                }
-                here = next;
-                at += len_at(text, at);
-            }
-            self.cursor.col = at;
-            if here != column {
-                let fill = " ".repeat(column - here);
-                self.splice(self.cursor, 0, &fill);
-                self.cursor.col += fill.len();
-            }
+            self.go_to_indent_column(column);
             shift = isize::MAX;
         }
         let cursor = self.cursor;
