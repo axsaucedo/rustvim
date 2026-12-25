@@ -18,7 +18,7 @@ Some things are left out on purpose. The engine has no dependencies and knows no
 
 ## Set up
 
-Everything here uses the checkout that is already on this Mac, `/Users/asaucedo/Programming/agentic/modal-editor-core`. Every shell block has absolute paths and stands alone, so you can paste it into a fresh shell in any folder, in any order.
+Everything here uses the checkout that is already on this Mac, `/Users/asaucedo/Programming/agentic/modal-editor-core`. Every shell block has absolute paths and needs nothing from an earlier shell, so you can paste it into a fresh one in any folder, and take the steps in any order. Two blocks belong to the one before them, since they look at or change the file it made: the one for a second pane in step 14, and the `diff` under "Try it on your own things".
 
 You need Rust with `cargo`, `python3` and `git`, and Neovim at `/opt/homebrew/bin/nvim` for step 17 only. All four are on this Mac.
 
