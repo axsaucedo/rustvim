@@ -320,6 +320,11 @@ def early():
     time.sleep(1)  # nobody reads, so the program stands in the middle of writing its first picture
     m.resize(30, 5)
     yield "a new size during the first picture is noticed", m.until(lambda: m.term.clears and m.term.row(3).endswith("1:1"), 5)
+    for n in range(3):
+        # Nobody reads a big picture, so the program is held up in the middle of it and learns of both at the same time.
+        m.settle(0.1); m.resize(300, 60); time.sleep(0.5); os.write(m.master, b"l"); m.resize(40 + n, 6)
+        good = m.until(lambda: m.term.clears and m.term.row(4).endswith("1:%d" % (n + 2)) and m.term.row(0) == ("0123456789" * 5)[:40 + n], 3)
+        yield "a key and a new size at the same time are both noticed, %d" % n, good
     m.p.kill(); m.end()
 
 

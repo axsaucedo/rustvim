@@ -50,6 +50,9 @@ const TOGETHER: Duration = Duration::from_millis(16);
 /// The time between two pictures while something moves.
 const FRAME: Duration = Duration::from_millis(16);
 
+/// To see whether more keys are there already. With no time at all crossterm does not look.
+const AT_ONCE: Duration = Duration::from_millis(1);
+
 struct Session {
     editor: Editor,
     file: File,
@@ -79,7 +82,7 @@ impl Session {
         let name = self.file.name();
         let mut screen = Screen::open()?;
         // Only from the first poll on is a new size noticed, so the size is asked for after that.
-        poll(Duration::ZERO)?;
+        poll(AT_ONCE)?;
         let mut size = crossterm::terminal::size()?;
         while !self.done {
             let facts = Facts {
@@ -104,7 +107,7 @@ impl Session {
                     Event::Resize(width, height) => size = (width, height),
                     _ => {}
                 }
-                if self.done || start.elapsed() > TOGETHER || !poll(Duration::ZERO)? {
+                if self.done || start.elapsed() > TOGETHER || !poll(AT_ONCE)? {
                     break;
                 }
             }

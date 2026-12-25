@@ -1,6 +1,7 @@
 # Learnings: phase 5, the terminal program
 
 - 2026-12-25. crossterm starts to listen for a new window size with its first poll or read. A size that changes before that is lost for good. Poll once with no wait, then ask for the size.
+- 2026-12-25. By default crossterm loses a key or a new size when both come while the program is busy, since it returns at the first of two events and is never told of the second again. Its feature `use-dev-tty` waits in another way and keeps both. With that a poll of no time at all never looks, so ours waits 1 ms.
 - 2026-12-25. Neither std nor crossterm lets a program catch SIGTERM, and the rules forbade every other way. The builder asked instead of slipping past the lint, and `signal-hook` was allowed. A contract that names signals needs its dependency named with it.
 - 2026-12-25. A value that moves by steps must be set to its end exactly. With a sum of floating point numbers it can miss the end by a hair, and a program that should be idle then draws for ever.
 - 2026-12-25. A holdout group that fails one time in three without details still paid off. Looking for what depends on time in our own code found two real faults, a lost window size and a mode with its last letter missing for one frame.
