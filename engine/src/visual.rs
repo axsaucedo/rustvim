@@ -465,7 +465,8 @@ impl Editor {
             whole: true,
             prefix: None,
             key: Key::Char('d'),
-            register: (c.key == Key::Char('P')).then_some('_'),
+            // Only the plain P leaves the registers alone.
+            register: (c.key == Key::Char('P') && c.prefix.is_none()).then_some('_'),
             ..c
         };
         let start = self.visual.map_or(self.cursor, |(_, p)| p);
