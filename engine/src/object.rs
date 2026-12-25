@@ -357,6 +357,15 @@ impl Editor {
             end += 1;
         }
         end -= 1;
+        // On one line that is selected already it goes on with the next.
+        let one_line = if blank {
+            start == end
+        } else {
+            start == last || self.paragraph_ends(start)
+        };
+        if one_line && self.visual.is_some_and(|(mode, _)| mode == 'V') {
+            return self.more_paragraphs(count, around);
+        }
         let mut left = count - usize::from(!around && blank);
         while left > 0 {
             left -= 1;
@@ -382,18 +391,13 @@ impl Editor {
                 start -= 1;
             }
         }
-        // ip again on one selected line goes on with the next.
-        if start == end && self.visual.is_some_and(|(mode, _)| mode == 'V') {
-            return self.more_paragraphs(count, around);
-        }
         self.cursor = Pos { line: end, col: 0 };
         let start = Pos {
             line: start,
-            col: if self.visual.is_some() {
-                self.visual.map_or(0, |(_, p)| p.col)
-            } else {
-                0
-            },
+            col: self
+                .visual
+                .filter(|(_, p)| p.line == start)
+                .map_or(0, |(_, p)| p.col),
         };
         self.found(start, self.last_inclusive, Some('V'))
             .map(|m| Moved {
@@ -494,33 +498,37 @@ impl Editor {
         let mut end = forward(self, start)?;
         let mut whole_lines = false;
         self.cursor = end;
-        while !around {
-            self.step_char(&mut start);
-            whole_lines = end.col == 0;
-            let mut p = end;
-            self.step_char_back(&mut p);
-            self.cursor = p;
-            while open == '{' && self.in_blanks() {
-                whole_lines = true;
-                if self.cursor_back() != Step::Inside {
+        // Inside: without the brackets, and further out if that is what is selected already.
+        if !around {
+            loop {
+                self.step_char(&mut start);
+                whole_lines = end.col == 0;
+                let mut p = end;
+                self.step_char_back(&mut p);
+                self.cursor = p;
+                while self.in_blanks() {
+                    whole_lines = true;
+                    if self.cursor_back() != Step::Inside {
+                        break;
+                    }
+                }
+                if self.visual.is_none() {
                     break;
                 }
+                if start == end {
+                    return None;
+                }
+                // One character is enough, also if it was selected before.
+                if start < old_start || old_end < self.cursor || start == self.cursor {
+                    break;
+                }
+                // Nothing was gained, so it is the next bracket further out.
+                let mut p = old_start;
+                self.step_char_back(&mut p);
+                start = back(self, p)?;
+                end = forward(self, start)?;
+                self.cursor = end;
             }
-            if self.visual.is_none() {
-                break;
-            }
-            if start == end {
-                return None;
-            }
-            if start < old_start || old_end < self.cursor {
-                break;
-            }
-            // Nothing was gained, so it is the next bracket further out.
-            let mut p = old_start;
-            self.step_char_back(&mut p);
-            start = back(self, p)?;
-            end = forward(self, start)?;
-            self.cursor = end;
         }
         if self.visual.is_some() {
             if whole_lines && !self.at_line_end() {
@@ -626,11 +634,7 @@ impl Editor {
                 self.cursor = p;
             }
             let last = self.cursor;
-            self.cursor = start;
-            self.go_to_char('>', true);
-            let mut p = self.cursor;
-            self.step(&mut p);
-            (start, self.cursor) = (p, last);
+            (start, self.cursor) = (self.behind_tag(start), last);
             if self.visual.is_some() && start == old_start && last == old_end {
                 (around, from, wanted) = (true, old_start, count);
                 continue;
@@ -647,6 +651,23 @@ impl Editor {
                 fixed_end: true,
                 ..m
             })
+    }
+
+    /// The place behind a tag. A > between quotes does not end it, and one that never ends counts as text.
+    fn behind_tag(&self, start: Pos) -> Pos {
+        let mut p = start;
+        let mut in_quotes = false;
+        while self.step(&mut p) != Step::Stop {
+            match self.at(p) {
+                '"' | '\'' => in_quotes = !in_quotes,
+                '>' if !in_quotes => {
+                    self.step(&mut p);
+                    return p;
+                }
+                _ => {}
+            }
+        }
+        start
     }
 
     fn go_to_char(&mut self, c: char, forward: bool) {

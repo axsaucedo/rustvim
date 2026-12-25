@@ -35,7 +35,7 @@ Our own backtracking matcher over the whole text, so `a\nb` crosses lines. It re
 
 ## What a host sees
 
-Make an editor from text. Send a key: a character, a control key or a named key such as an arrow. Read the text, cursor with its unit, mode, unfinished command, selection (other end and kind), the `:` or `/` line being typed, registers, marks, the last message, whether a macro records, and whether the text changed. An Ex line that the engine does not know, such as `:w` or `:q`, is handed to the host and counts as ok, so a macro goes on after it. What would ask a person a question in Neovim, a backwards range or the flag `c`, is an error and changes nothing. Options are fixed at Neovim's defaults. Nothing else is public.
+Make an editor from text. Send a key: a character, a control key or a named key such as an arrow. Read the text, cursor with its unit, the wanted column that `j` and `k` aim for, mode, unfinished command, selection (other end and kind), the `:` or `/` line being typed, registers, marks, the last message, whether a macro records, and whether the text changed. An Ex line that the engine does not know, such as `:w` or `:q`, is handed to the host and counts as ok, so a macro goes on after it. What would ask a person a question in Neovim, a backwards range or the flag `c`, is an error and changes nothing. Options are fixed at Neovim's defaults. Nothing else is public.
 
 ## Folders
 

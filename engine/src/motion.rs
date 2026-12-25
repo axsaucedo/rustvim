@@ -773,7 +773,9 @@ impl Editor {
         };
         let at_end = |p: Pos| p.col >= self.line(p.line).len();
         let mut p = self.cursor;
-        for left in (0..n).rev() {
+        let mut left = n;
+        while left > 0 {
+            left -= 1;
             let from = p;
             let mut at_text = false; // the place is found, only blanks are left to skip
             let mut stop = false;
@@ -850,9 +852,13 @@ impl Editor {
                 }
             }
             while !stop && is_blank(self.at(p)) && self.step_char(&mut p) != Step::Stop {}
-            let stuck = !forward || self.step_char(&mut p.clone()) == Step::Stop;
-            if p == from && left > 0 && stuck {
-                return None;
+            // It did not move, as on a line that starts with a quote, so it tries again from the next character.
+            if p == from {
+                if go(&mut p) {
+                    left += 1;
+                } else if left > 0 {
+                    return None;
+                }
             }
         }
         Some(p)
