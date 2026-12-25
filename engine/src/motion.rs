@@ -338,7 +338,7 @@ impl Editor {
                 } else {
                     all / 2
                 });
-                self.want_cursor = true;
+                (self.want_cursor, self.seen_column) = (true, None);
                 Some(CHARS)
             }
             (Some('g'), 'o') => {
