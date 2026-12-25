@@ -1,24 +1,28 @@
 # Status
 
-Run `2026-12-24-modal-editor-core`. Phases 1 to 5 of 6 are done. The last one closes the gap to Neovim and adds no features.
+Run `2026-12-24-modal-editor-core`. Version 1 is done. `REPORT.md` closes the run. The walkthrough is being written.
 
 ## What landed
 
-- Search with Vim's patterns, substitute, macros and marks. All 13 engine features are in: about 10,200 lines of Rust with no dependencies.
-- The terminal program: it opens, edits and saves one file, in the phactory look. 934 lines.
-- Agreement with live Neovim on 1,826 of 1,833 fresh cases (99.62%) over all families, run by the orchestrator on the merged result before the terminal program came in. The lowest family is macros with 98.05%.
-- Holdout checks: 374 of 375 for the engine, 90 of 90 for the terminal program. The one that fails is about stray bytes that Neovim itself records in a macro. Its writer is judging whether the check or the engine is wrong.
-- Weak spot: 30 of the commands, nearly all text objects, never did anything in those cases. Phase 6 starts with that.
-- Two accepted differences, in `exceptions/`.
+- All 15 intents of version 1: the engine as a Rust library with no dependencies, and `modal`, which opens, edits and saves one file.
+- Agreement with live Neovim on 7,903 of 7,918 fresh cases (99.81%), run by the orchestrator on the merged result. The lowest family is registers with 99.16%.
+- One command, insert `CTRL-R CTRL-P`, had 17 of 20 in that run, under its limit of 90%. Alone on 299 cases it has 92.64%.
+- `make test`: 3,486 of 3,488. The two misses are accepted patterns. All 505 holdout checks pass.
+- Nine files in `exceptions/` explain the differences that stay.
 
 ## What to try
 
-- **`make look`** opens a copy of a sample file in the terminal program. Only the owner can judge the look. Try it in a ph pane and in a plain terminal. `:q!` leaves. No worker has seen it in a real ph pane with the light on.
+- **`make look`** opens a copy of a sample file. Try it in a ph pane and in a plain terminal. `:q!` leaves.
 - `make run FILE=notes.txt` edits a file. `:w` saves, `:q` leaves.
-- `make pictures` draws its screens into `./tmp/pictures`.
-- `make parity` asks Neovim and the engine about 800 fresh cases.
-- `make test` replays 2,607 checks without Neovim. `make stress` tries to break the engine.
+- `make parity COUNT=100` asks Neovim and the engine about fresh cases.
+- `make test` replays the recorded answers without Neovim. `make stress` tries to break the engine.
 
 ## Decisions taken in the owner's place
 
-See `DECISIONS.md`, each with how to undo it. The newest: `signal-hook` is allowed in the terminal program, patterns where Neovim's own two engines disagree are an accepted difference, and `:w` refuses when the file changed on disk. Missing on purpose: scrolling keys such as CTRL-D and `zz`, CTRL-A, and Ex commands other than `:s`. Nothing waits on him.
+All are in `DECISIONS.md`, each with how to undo it. Three are worth a look:
+
+- Stray bytes of a macro that is pasted into a file are saved as Neovim saves them. The file then does not open again in `modal`.
+- Three Escapes always lead to normal mode. In Neovim they sometimes do not.
+- Scrolling keys such as CTRL-D and `zz` are not in version 1, since the engine knows no window.
+
+Waiting on the owner: only the look, which nobody but they can judge.
