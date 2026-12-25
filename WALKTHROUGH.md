@@ -483,7 +483,7 @@ cargo doc --manifest-path /Users/asaucedo/Programming/agentic/modal-editor-core/
 
 ### 17. Let Neovim judge
 
-This makes 800 new cases of text and keys, types each into Neovim and into the engine, and compares text, cursor, mode, registers, marks and undo. It takes about a minute. It reads nothing of your Neovim setup.
+This makes 800 new cases of text and keys, types each into Neovim and into the engine, and compares text, cursor, mode, registers, marks and undo. It takes about a minute, and up to four when the machine is busy. It reads nothing of your Neovim setup.
 
 ```sh
 make -C /Users/asaucedo/Programming/agentic/modal-editor-core parity
@@ -493,7 +493,7 @@ make -C /Users/asaucedo/Programming/agentic/modal-editor-core parity
 
 *The last 24 lines that `make -C /Users/asaucedo/Programming/agentic/modal-editor-core parity` prints. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
 
-- **Right:** The cases are new each time, so your numbers differ a little. Most families are at 100%, one to three single misses in all are normal, and the line `OVERALL` says more than 99%.
+- **Right:** The cases are new each time, so your numbers differ a little. Most families are at 100%, a few single misses in all are normal, and the line `OVERALL` says more than 99%.
 - **Broken:** Several misses in one family, or `OVERALL` under 99%. A family with few cases falls far with one miss, so look at the count and not only at the percentage.
 
 Above the part in the picture stands a long list by command. With 800 cases each command has only one or two, so one miss shows there as 50%. Ignore the list in a short run.
