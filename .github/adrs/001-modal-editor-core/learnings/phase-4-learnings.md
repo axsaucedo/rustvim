@@ -14,7 +14,8 @@
 - 2026-12-25. A mark A to Z stays on the line that takes the place of its own, and undo does not touch it. a to z go away and come back.
 - 2026-12-25. `gn` with the cursor in front of the start of the selection goes from match to match and does not take the end of one.
 - 2026-12-25. Part a of this phase could not reach its gate without marks and macros, since the generated cases mix all of phase 4. The split was by feature, but the checks count by phase.
-- 2026-12-25. `make stress` found four slow or broken cases that no comparison with Neovim did: a join over all lines, a delete whose start `:s` moved into a character, tags that never end, and a replacement with 200000 lines. In each the work grew with the square or the cube of the text.
+- 2026-12-25. `make stress` found four slow or broken cases that no comparison with Neovim did: a join over all lines, a delete whose start `:s` moved into a character, tags that never end, and a replacement with 200000 lines. In each the work grew with the square or the cube of the text. Two more came later: a back reference to a long group, and lines joined one by one.
 - 2026-12-25. `make stress` can be wrong in one place. `a<C-r><C-p>/<Esc>4.` with no pattern yet stays in insert mode after three Escapes, and Neovim does so too. The rule asks for normal mode. The check is as it was.
+- 2026-12-25. `:%s/,\n/, /` that joins 3000 lines into one ends with "The command takes too long", because the line is written again for each join. Joining pairs of lines is fine for 20000 lines. The last phase should keep one buffer for the joined line.
 - 2026-12-25. Reading a line of 400 KB with `readline` on a text pipe in Python takes seconds. I looked for that time in the engine first.
 - 2026-12-25. The first two feature commits have 800 and more lines, and the merge 47e115b holds features as well. From the middle of part a on each step is a commit of its own.
