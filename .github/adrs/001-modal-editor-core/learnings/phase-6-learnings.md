@@ -15,3 +15,6 @@
 - 2026-12-25. A budget that counts characters lets a text of empty lines through for nothing. Every step over a line has to cost something. Only the long stress run found it.
 - 2026-12-25. "No line says FAILS" is also true when the build broke. A script that reads the output of a check must look for the count that passed.
 - 2026-12-25. A shortest form can hide its cause. The jump mark after a visual `*` was a search that Neovim's newer pattern engine misses, seen only when the text was printed by code point: a combining mark and the one-character é look the same in a report. The mark in the case for `[p` played no part either, the rule for the indent was wrong for everyone.
+- 2026-12-25. An orchestrator that waits without a limit was taken for a hung command a second time. Each wait now lasts nine minutes at most and its label says what it waits for.
+- 2026-12-25. One run of 8,000 cases passed the limits for families and the next did not. A gate on a random sample needs its rule for a small group written before the run. Ours came after.
+- 2026-12-25. The orchestrator's own run found what the builder's four seeds had not: substitute under its limit. Its cause, the cursor while `:s` is typed, had been accepted as an exception, and took one hour to remove.
