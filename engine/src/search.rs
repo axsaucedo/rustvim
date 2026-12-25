@@ -12,6 +12,7 @@ pub(crate) enum User {
     Substitute,
 }
 
+#[derive(Clone)]
 pub(crate) struct Search {
     /// The last pattern of each user, and who was last.
     pub patterns: [Option<String>; 2],

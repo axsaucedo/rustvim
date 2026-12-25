@@ -270,6 +270,7 @@ impl Editor {
             } else if self.macros.lines.is_empty() {
                 self.macros.runs = false;
                 self.seen_column = Some((self.cursor, self.cursor_column()));
+                self.show_match();
                 break;
             } else {
                 self.end_line();
@@ -449,13 +450,20 @@ impl Editor {
     }
 
     /// Line from 1 and byte offset in it from 0. In normal mode it is where a character starts. In insert and visual mode it can also be
-    /// behind the last character, where the offset is the length of the line.
+    /// behind the last character, where the offset is the length of the line. While the pattern of a :s is typed it is behind the first
+    /// match, so that a host can scroll there. After the line it is back.
     pub fn cursor(&self) -> (usize, usize) {
-        (self.cursor.line, self.cursor.col)
+        let shown = self.cmdline.as_ref().and_then(|l| l.shown);
+        let at = shown.unwrap_or(self.cursor);
+        (at.line, at.col)
     }
 
     /// The screen column from 0 that j and k aim for, 2147483647 for the end of every line. On a tab it is the last column the tab covers.
     pub fn wanted_column(&self) -> usize {
+        if self.cmdline.as_ref().and_then(|l| l.matched) == Some(true) {
+            let (line, col) = self.cursor();
+            return columns(self.line(line), col).0;
+        }
         if self.want_cursor || self.insert.as_ref().is_some_and(|i| !i.moved) {
             self.cursor_column()
         } else {
