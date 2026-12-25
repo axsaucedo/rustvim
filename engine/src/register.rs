@@ -203,6 +203,7 @@ impl Editor {
             register
         };
         let Some(register) = register.filter(|r| !r.lines.is_empty()) else {
+            self.check_cursor();
             return self.error(&format!("Nothing in register {}", name.unwrap_or('"')));
         };
         let size: usize = register.lines.iter().map(|l| l.len() + EACH).sum();
