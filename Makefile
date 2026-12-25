@@ -38,8 +38,8 @@ parity: build ## fresh cases against live Neovim: COUNT=800 FAMILY=motion,insert
 patterns: build ## fresh patterns with texts against live Neovim: COUNT=800 SEED=... SHRINK=40
 	@$(CHECK) patterns --count $(COUNT) $(if $(SEED),--seed '$(SEED)') $(if $(SHRINK),--shrink $(SHRINK))
 
-record: ## ask Neovim again for the recorded answers
-	@$(CHECK) record
+record: ## ask Neovim again for the recorded answers: ONLY=found
+	@$(CHECK) record $(ONLY)
 
 prove: ## check the checker: Neovim against itself, and planted faults: COUNT=2000 SEED=...
 	@python3 $(CURDIR)/check/prove.py $(if $(filter file,$(origin COUNT)),2000,$(COUNT)) $(SEED)

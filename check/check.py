@@ -50,12 +50,25 @@ def hard():
         yield {"id": "hard.tsv %d, %s" % (n + 1, what), "family": family, "text": text.replace("\\n", "\n").replace("\\t", "\t") + "\n", "keys": keys}
 
 
+def found():
+    """What fresh cases found, in its shortest form. Neovim gives the answer."""
+    for n, l in enumerate(open(HERE + "/found.tsv")):
+        if l.startswith("#"): continue
+        text, keys = l.rstrip("\n").split("\t")
+        yield {"id": "found.tsv %d" % (n + 1), "phase": 6, "family": "found", "text": unesc(text), "keys": keys}
+
+
 def generated():
-    """A sample that never changes: three cases for each row."""
+    """The sample of the first generator, three cases for each row. It asks for the same texts and keys again."""
+    for c in recorded("generated"): yield {k: c[k] for k in ("id", "phase", "family", "text", "keys")}
+
+
+def made():
+    """A sample that never changes: two cases for each row."""
     rows = gen.rows()
-    for i in range(3 * len(rows)):
-        c = gen.case("recorded", i, rows[i % len(rows)], 2)
-        yield {"id": "generated %d, %s %s" % (i, *c["row"][:2]), "phase": c["row"][3], "family": c["row"][2], "text": c["text"], "keys": gen.plain(c["before"] + c["focus"] + c["after"])}
+    for i in range(2 * len(rows)):
+        c = gen.case("recorded", i, rows[i % len(rows)], 4)
+        yield {"id": "made %d, %s %s" % (i, *c["row"][:2]), "phase": c["row"][3], "family": c["row"][2], "text": c["text"], "keys": gen.plain(c["before"] + c["focus"] + c["after"])}
 
 
 def pattern_cases():
@@ -82,9 +95,10 @@ def expand(states):
     return out
 
 
-def record(_):
+def record(o):
     ask("", "")
-    for name, items in (("sessions", sessions([2, 3, 4])), ("hard", hard()), ("generated", generated()), ("patterns", pattern_cases())):
+    for name, items in (("sessions", sessions([2, 3, 4])), ("hard", hard()), ("found", found()), ("generated", list(generated())), ("made", made()), ("patterns", pattern_cases())):
+        if o.only not in (None, name): continue
         lines, text = [], None
         for c in items:
             if "phase" not in c: c["phase"] = phase_of(c["text"], c["keys"], c["family"])
@@ -97,6 +111,7 @@ def record(_):
         os.makedirs(RECORDED, exist_ok=True)
         with open(RECORDED + name + ".jsonl", "w") as f: f.write("\n".join(lines) + "\n")
         print("recorded/%s.jsonl: %d answers of Neovim" % (name, len(lines)))
+    if o.only: return
     # The phase of each case from the help needs Neovim once as well, so it is a column of the file.
     lines = open(HERE + "/help.tsv").read().splitlines()
     for i, l in enumerate(lines):
@@ -159,7 +174,7 @@ def our_rules():
 
 def test(_):
     results = [("Neovim, recorded: " + n, [(c["phase"], (lambda d: d and "%s: text %s keys %s: %s" % (c["id"], esc(c["text"][:200]), c["keys"], show(d)))(
-        compare(c, ENG.ask(c["text"], c["keys"], c["walk"])))) for c in recorded(n)]) for n in ("sessions", "hard", "generated", "patterns")]
+        compare(c, ENG.ask(c["text"], c["keys"], c["walk"])))) for c in recorded(n)]) for n in ("sessions", "hard", "found", "generated", "made", "patterns")]
     results += [("the published help", list(from_help())), ("our own rule", our_rules()), *tui.results()]
     bad = [m for _, rs in results for ph, m in rs if m and ph not in NOT_BUILT]
     # An accepted difference still counts as a miss below and is named on every run. It only does not stop the run.
@@ -332,7 +347,8 @@ def one(o):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); s = p.add_subparsers(dest="do", required=True)
-    s.add_parser("test"); s.add_parser("record")
+    s.add_parser("test")
+    q = s.add_parser("record"); q.add_argument("only", nargs="?", help="one file of recorded/, without its ending")
     q = s.add_parser("one"); q.add_argument("text"); q.add_argument("keys")
     q = s.add_parser("parity")
     q.add_argument("--count", type=int, default=800); q.add_argument("--family"); q.add_argument("--row"); q.add_argument("--seed")

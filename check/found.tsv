@@ -1,0 +1,10 @@
+# text, keys. What fresh cases found since phase 6, in its shortest form. Escapes as in PROTOCOL.md. make record ONLY=found asks Neovim.
+\n	ox<Esc>dr.
+ab\n	xd@.
+{\n\x09'\n}\n	viBdu
+{\n\x09'\n}\n	jv$du
+\x09f\n	Vg~gv<Esc>
+\x09\n	vG<Esc>
+\x09c\n	~v0<C-v>yy
+\n\n\x09\n	<CR>vdu
+\x09\x09b\n	lvG<Esc>
