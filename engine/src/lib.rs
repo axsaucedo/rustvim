@@ -370,6 +370,8 @@ impl Editor {
 
     fn error(&mut self, message: &str) {
         self.message = Some(message.into());
+        // A message brings a cursor back that a failed command left behind the line.
+        self.check_cursor();
         self.fail();
     }
 
