@@ -80,6 +80,18 @@ pub(crate) fn columns(s: &str, i: usize) -> (usize, usize) {
     (column, column)
 }
 
+/// Each character of a line, its combining marks included: its byte offset, its first screen column and how many columns it takes. This is
+/// how the cursor and blocks count columns, so a host that draws by it agrees with them.
+pub fn cells(line: &str) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
+    let (mut at, mut column) = (0, 0);
+    std::iter::from_fn(move || {
+        let cell = (at, column, width(line.get(at..)?.chars().next()?, column));
+        at += len_at(line, at);
+        column += cell.2;
+        Some(cell)
+    })
+}
+
 /// The byte offset of the character that covers a screen column. Behind the end it is the last character, or the end itself.
 pub(crate) fn at_column(s: &str, want: usize, past_end: bool) -> usize {
     let (mut at, mut column) = (0, 0);
