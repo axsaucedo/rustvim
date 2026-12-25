@@ -173,6 +173,12 @@ pub(crate) struct Paste {
     pub below_block: bool,
 }
 
+/// The first byte of the last character of what was pasted, less what the indent of the line lost.
+fn last_byte(text: &str, cut: isize) -> usize {
+    let byte = before(text, text.len()) as isize - cut - isize::from(text.is_empty());
+    byte.max(0) as usize
+}
+
 impl Editor {
     pub(crate) fn paste(&mut self, name: Option<char>, count: usize, how: Paste) {
         let register = self.registers.get(name).cloned();
@@ -294,6 +300,7 @@ impl Editor {
             new.extend_from_slice(&lines[1..added]);
             new.push(last.clone() + if i + 1 < count { &lines[0] } else { &tail });
         }
+        let indent = self.indent(line);
         self.set_line(line, head);
         self.lines.splice(line..line, new);
         let all = added * count;
@@ -301,7 +308,9 @@ impl Editor {
         self.changed(line, col);
         let mut cut = 0;
         if how.fix_indent {
-            cut = self.fix_indents(self.indent(line), line + 1..=line + all);
+            // As in Neovim, each round of a count goes in above the one before.
+            let rounds = (0..count).rev().map(|i| line + 1 + i * added);
+            cut = self.fix_indents(indent, rounds.flat_map(|first| first..first + added));
         }
         let end = Pos {
             line: line + all,
@@ -312,7 +321,7 @@ impl Editor {
             col: if how.cursor_after && end.col > 0 {
                 (end.col - 1).max(1)
             } else {
-                before(last, last.len()).saturating_add_signed(-cut)
+                last_byte(last, cut)
             },
             ..end
         };
@@ -320,7 +329,7 @@ impl Editor {
     }
 
     /// Gives new lines an indent. The first with text sets by how much, and the others go along. Returns what the last one lost.
-    fn fix_indents(&mut self, indent: usize, lines: std::ops::RangeInclusive<usize>) -> isize {
+    fn fix_indents(&mut self, indent: usize, lines: impl Iterator<Item = usize>) -> isize {
         let (mut difference, mut cut) = (None, 0);
         let cursor = self.cursor;
         for line in lines {
@@ -363,12 +372,7 @@ impl Editor {
         self.move_marks(after + 1, usize::MAX, Some(all as isize), 0);
         self.changed(after + 1, 0);
         let text = &lines[lines.len() - 1];
-        // On the first byte of the last character, less what the indent lost.
-        let col = if text.len() as isize - cut > 1 {
-            before(text, text.len()).saturating_add_signed(-cut)
-        } else {
-            0
-        };
+        let col = last_byte(text, cut);
         self.marks.end = Pos {
             line: after + all,
             col,

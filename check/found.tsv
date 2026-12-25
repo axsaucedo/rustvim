@@ -112,3 +112,10 @@ ab\ncb\n	:2;+1s/b
 ab\n	l:s/b<Esc>x
 7\n	:s//x/e<CR>g&
 7\n	:s//\u&/ge<CR>g&
+\n\x09\n	yep5Gma"_yy[pg'a
+\n\x09b\n	yej[p
+  a\n    b\n c\n	lvjlly]p
+a\n  b\n    c\nd\n	v2j$yj[p
+  a\n\n    bcd\n c\n	lvjlly$[p
+  a\n\x09b\n c\n	lvjyG2[p
+  a\n    b\n c\n	lv2jyj2]p
