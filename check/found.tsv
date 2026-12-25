@@ -26,3 +26,11 @@ x\na\n	yegp
   \n\n	<C-v>2jzygvd
 \n-3\n	2G018lqa<C-v>fnyvkAx<Esc>q@a
  t\n	v$AX<Esc>vF ygvy.
+b) foo\n	gU5|.
+\x09)\n	a<Left><Esc>
+\x09)\n	v>i<C-Left>
+\x09\n	I<C-o>0
+ab\ncd\nef\ngh\n	3Gvgg$y
+ab\n\n\n	2Gv$kyj
+abcdef\ncd\n	l<C-v>j$#
+x\n x \n	2G/x.*/e+1<CR>n
