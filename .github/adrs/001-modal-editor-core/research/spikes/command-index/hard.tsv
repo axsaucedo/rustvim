@@ -173,3 +173,5 @@ search	foo bar foo\nbar foo x\nfoo bar\nbaz foo	/foo<CR>v$gNgN	v_gn	gn and gN wh
 search	foo bar foo\nbar foo x\nfoo bar\nbaz foo	/foo<CR>V2gnd	v_gn	gn and gN while selecting
 search	foo bar foo\nbar foo x\nfoo bar\nbaz foo	/foo<CR>$vgn	v_gn	gn and gN while selecting
 substitute	\n\n\n\n\n\n	:s/\n\{}/<CR>	:s	a match that joins all lines of the text
+search	  a1 b2 a1 b2 a1	d/a<CR>/b<CR>.n	.	. goes to the pattern of the command, and n after it too
+search	  a1 b2 a1 b2 a1	c/a<CR>x<Esc>/b<CR>.n	.	. goes to the pattern of the command, and n after it too

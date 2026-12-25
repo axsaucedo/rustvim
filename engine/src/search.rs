@@ -422,7 +422,7 @@ impl Editor {
     pub(crate) fn search_motion(&mut self, key: char, count: usize) -> Option<Moved> {
         let from = self.cursor;
         self.want_cursor = true;
-        let line = std::mem::take(&mut self.line);
+        let line = self.line.clone();
         let forward = match key {
             '/' => true,
             '?' => false,
