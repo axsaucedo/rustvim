@@ -18,6 +18,8 @@ pub(crate) struct Area {
 pub(crate) struct Marks {
     /// a to z
     pub named: [Pos; 26],
+    /// A to Z. They stay when their line goes, and undo leaves them alone.
+    pub kept: [Pos; 26],
     /// '^, '., '[ and ']
     pub insert: Pos,
     pub change: Pos,
@@ -128,14 +130,16 @@ impl Editor {
         for p in &mut self.jumps {
             gone(p, true);
         }
+        let mut stay: Vec<&mut Pos> = m.kept.iter_mut().collect();
         if let Some(area) = &mut m.visual {
-            // These two stay on the line that takes the place of theirs.
-            for p in [&mut area.start, &mut area.end] {
-                if amount.is_none() && p.line >= first && p.line <= last {
-                    p.line = first;
-                } else {
-                    gone(p, true);
-                }
+            stay.extend([&mut area.start, &mut area.end]);
+        }
+        // These stay on the line that takes the place of theirs.
+        for p in stay {
+            if amount.is_none() && p.line >= first && p.line <= last {
+                p.line = first;
+            } else {
+                gone(p, true);
             }
         }
     }
@@ -147,6 +151,7 @@ impl Editor {
         let all = m
             .named
             .iter_mut()
+            .chain(&mut m.kept)
             .chain([&mut m.insert, &mut m.change, &mut m.jump, &mut m.old_jump])
             .chain(area);
         for p in all.filter(|p| p.line == line) {
@@ -223,7 +228,7 @@ impl Editor {
     }
 
     /// Bottom is where the block ends after the change, if that is known.
-    fn save_lines(&mut self, top: usize, bottom: usize, new_bottom: Option<usize>) {
+    pub(crate) fn save_lines(&mut self, top: usize, bottom: usize, new_bottom: Option<usize>) {
         let count = self.last();
         if !self.undo.open {
             self.undo.steps.truncate(self.undo.done);

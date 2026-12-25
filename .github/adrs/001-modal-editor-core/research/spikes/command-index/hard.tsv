@@ -145,3 +145,33 @@ mark	abc\ndef	yG`]x	`]	the end mark of a linewise yank
 mark	abc\ndef\nghi	GggG<C-O><C-O>x	CTRL-O	the jump list drops a repeated line
 mark	abc\ndef\nghi	jG''''x	''	'' twice comes back
 mark	abc def	ix<Esc>$`^ay<Esc>	`^	the place where insert mode last stopped
+macro	a1 b\nb2 b\nc3 c\nd4	qaAx<Esc>qggVjj@au	v_@-default	a macro in each selected line is one undo step
+macro	a1 b\nb2 b\nc3 c\nd4	qaddqggVjj@a	v_@-default	a macro that deletes the line it is on
+macro	a1 b\nb2 b\nc3 c\nd4	qaOx<Esc>qggVjj@a	v_@-default	a macro that adds lines
+macro	a1 b\nb2 b\nzz\nc3 c\nd4	ggqafbxqggVG@a	v_@-default	a line where it fails does not end the others
+macro	a1 b\nb2 b\nc3 c\nd4	qavq3GVk@ax	v_@-default	a selection that the macro leaves goes on in the next line
+macro	a1 b\nb2 b\nc3 c\nd4	qaVjqjV@ax	v_@-default	a selection stays after the last line
+macro	a1 b\nb2 b\nc3 c\nd4	qaAx<Esc>q2GVj@aggi<C-o>V@ay<Esc>	v_@-default	after CTRL-O the insert goes on
+macro	a1 b\nb2 b\nc3 c\nd4	jVjQx	v_Q-default	Q without a recorded macro
+macro	a1 b\nb2 b\nc3 c\nd4	Vj@<Esc>	v_@-default	ESC for the register ends the selection and goes down
+macro	a1 b\nb2 b\nc3 c\nd4	yyq"xqp	q	q" writes register 0
+macro	a1 b\nb2 b\nc3 c\nd4	"ayyqAxqG"ap	q	qA goes on behind the last line of whole lines
+macro	a1 b\nb2 b\nc3 c\nd4	qar<CR>xq@a	q	r with a line end in a macro
+macro	a1 b\nb2 b\nc3 c\nd4	qai<C-o>qz<Esc>q	q	q after CTRL-O
+macro	ab cd\nef	qaaxx yy<C-w>z<Esc>q@au	i_CTRL-W-default	CTRL-W in a macro starts an undo step
+macro	ab cd\nef	qaafoo.bar<Esc>q@a	q	a macro types its text in one go
+mark	a1\nb2\nc3\nd4\ne5	3GlmAdduggO<Esc>u	mark-motions	A stays when its line goes, and undo leaves it
+mark	a1\nb2\nc3\nd4\ne5	3GlmAkVjJ	mark-motions	A moves with a join
+mark	a1\nb2\nc3\nd4\ne5	3GmAG['	['	[' does not see A
+mark	ab cd	ma4lmbd[`	[`	a delete to [` is small
+mark	\n\n\n 	3Gd`}	`}	'' after d`} on the same line
+mark	ab\ncd\nef	2Ggggg<C-o><C-i>	CTRL-O	a jump to the line of the cursor does not count
+search	foo bar foo\nbar foo x\nfoo bar\nbaz foo	/foo<CR>vgngn	v_gn	gn and gN while selecting
+search	foo bar foo\nbar foo x\nfoo bar\nbaz foo	/foo<CR>gnogn	v_gn	gn and gN while selecting
+search	foo bar foo\nbar foo x\nfoo bar\nbaz foo	/foo<CR>v0gngn	v_gn	gn and gN while selecting
+search	foo bar foo\nbar foo x\nfoo bar\nbaz foo	/foo<CR>v$gNgN	v_gn	gn and gN while selecting
+search	foo bar foo\nbar foo x\nfoo bar\nbaz foo	/foo<CR>V2gnd	v_gn	gn and gN while selecting
+search	foo bar foo\nbar foo x\nfoo bar\nbaz foo	/foo<CR>$vgn	v_gn	gn and gN while selecting
+substitute	\n\n\n\n\n\n	:s/\n\{}/<CR>	:s	a match that joins all lines of the text
+search	  a1 b2 a1 b2 a1	d/a<CR>/b<CR>.n	.	. goes to the pattern of the command, and n after it too
+search	  a1 b2 a1 b2 a1	c/a<CR>x<Esc>/b<CR>.n	.	. goes to the pattern of the command, and n after it too

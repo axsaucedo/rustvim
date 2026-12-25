@@ -63,7 +63,7 @@ enum Reach {
     Line,
 }
 
-/// The way ". spells a key without a character.
+/// The way ". and a macro spell a key without a character: as Neovim does, with U+10FF00 added to each byte over 127.
 pub(crate) fn special_name(key: Key) -> &'static str {
     match key {
         Key::Backspace => "\u{10ff80}kb",
@@ -71,6 +71,16 @@ pub(crate) fn special_name(key: Key) -> &'static str {
         Key::Insert => "\u{10ff80}kI",
         Key::Left => "\u{10ff80}kl",
         Key::Right => "\u{10ff80}kr",
+        Key::Up => "\u{10ff80}ku",
+        Key::Down => "\u{10ff80}kd",
+        Key::Home => "\u{10ff80}kh",
+        Key::End => "\u{10ff80}@7",
+        Key::ShiftLeft => "\u{10ff80}#4",
+        Key::ShiftRight => "\u{10ff80}%i",
+        Key::CtrlLeft => "\u{10ff80}\u{10fffd}U",
+        Key::CtrlRight => "\u{10ff80}\u{10fffd}V",
+        Key::CtrlHome => "\u{10ff80}\u{10fffd}W",
+        Key::CtrlEnd => "\u{10ff80}\u{10fffd}X",
         _ => "",
     }
 }
@@ -85,7 +95,7 @@ pub(crate) fn name_of(key: Key) -> String {
 }
 
 /// What CTRL-V puts into the text for a key without a character.
-fn typed_name(key: Key) -> &'static str {
+pub(crate) fn typed_name(key: Key) -> &'static str {
     match key {
         Key::Backspace => "<BS>",
         Key::Delete => "<Del>",
@@ -392,8 +402,8 @@ impl Editor {
             Key::Enter | Key::NewLine => self.type_line_end(),
             Key::Backspace | Key::Ctrl('h') => self.backspace(key, Reach::Char),
             Key::Ctrl('w' | 'u') => {
-                // Typed by hand they are an undo step of their own, by the default mappings.
-                if self.by_hand {
+                // By the default mappings they are an undo step of their own, but not when . does them.
+                if self.macros.mapped {
                     self.close_step();
                     let cursor = self.cursor;
                     if let Some(insert) = &mut self.insert {
@@ -576,11 +586,16 @@ impl Editor {
         let simple = |c: char| (' '..'\x7f').contains(&c) && c != '0' && c != '^';
         let mut text = String::from(c);
         while simple(c) && !replace && text.len() < 100 {
-            match self.pushed.front() {
+            let waiting = if self.pushed.is_empty() {
+                &mut self.macros.playing
+            } else {
+                &mut self.pushed
+            };
+            match waiting.front() {
                 Some(Key::Char(next)) if simple(*next) => text.push(*next),
                 _ => break,
             }
-            self.pushed.pop_front();
+            waiting.pop_front();
         }
         if quoted && c.is_ascii_digit() {
             // Three digits, so that a digit behind them is not taken for a part of the number.

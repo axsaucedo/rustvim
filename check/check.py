@@ -1,6 +1,6 @@
 """The commands behind make test, parity and record. See PROTOCOL.md and ADR-001."""
 import argparse, collections, json, multiprocessing, os, random, re, subprocess, sys, time
-import gen, nvim, stress
+import gen, nvim, patterns, stress
 from compare import Engine, compare, differ, digest, show
 from nvim import HERE, ROOT, ask, esc, tokens, unesc
 
@@ -58,6 +58,11 @@ def generated():
         yield {"id": "generated %d, %s %s" % (i, *c["row"][:2]), "phase": c["row"][3], "family": c["row"][2], "text": c["text"], "keys": gen.plain(c["before"] + c["focus"] + c["after"])}
 
 
+def pattern_cases():
+    """Patterns that a person types and a random sample that never changes. They need no command of phase 4 but the search itself."""
+    for c in [*patterns.real(), *(patterns.case("recorded", i) for i in range(300))]: yield {**c, "phase": 0}
+
+
 # --- recordings ---
 def squeeze(states):
     """Only what changes from one state to the next, and a digest in place of a long value."""
@@ -79,7 +84,7 @@ def expand(states):
 
 def record(_):
     ask("", "")
-    for name, items in (("sessions", sessions([2, 3, 4])), ("hard", hard()), ("generated", generated())):
+    for name, items in (("sessions", sessions([2, 3, 4])), ("hard", hard()), ("generated", generated()), ("patterns", pattern_cases())):
         lines, text = [], None
         for c in items:
             if "phase" not in c: c["phase"] = phase_of(c["text"], c["keys"], c["family"])
@@ -133,6 +138,20 @@ def our_rules():
              ("a state ends with a line end", wire("state").endswith("\nend\n")),
              ("an unknown line, key and escape are errors", [l[:6] for l in wire("foo", "key <Foo>", "text \\q").split("\n")] == ["error "] * 3 + [""]),
              ("every key of the protocol is known", "error" not in wire(*["key " + k for k in re.findall("<[A-Z][^>]*>", open(HERE + "/PROTOCOL.md").read()) if k != "<C-x>"], "key <lt>", "key  ", "key é"))]
+    def after(text, keys): return ENG.ask(text, keys, [0, 0])[0]
+    def refused(text, keys): s = after(text, keys); return s.get("text") == esc(text) and "message" in s and s.get("mode") == "n"
+    out = [r"a\@<=b", r"a\@<!b", r"a\@>b", r"a\&ab", r"a\%[b]", r"\%^a", r"a\%$", r"\%Va", r"\%#a", r"\%1la", r"\%1ca", r"\%1va", r"\%'aa", r"\%d97", r"\%x61", r"\%o141", r"\%u0061", r"\Za", "[[=a=]]", "[[.a.]]",
+           r"\i", r"\I", r"\f", r"\F", r"\p", r"\P", r"\ba", r"\_i", r"\va@<=b", r"\v%^a"]
+    for p in out:
+        rules += [("the pattern item in %s is out, so /%s is an error and moves nothing" % (p, p), refused("xab ab\n", "/" + patterns.keys(p) + "<CR>") and after("xab ab\n", "/" + patterns.keys(p) + "<CR>").get("cursor") == "1 0"),
+                  ("the pattern item in %s is out, so :s is an error and changes nothing" % p, refused("xab ab\n", ":s/" + patterns.keys(p) + "/X/<CR>"))]
+    rules += [("%s is an error and changes nothing" % k, refused("ab\nab\nab\n", patterns.keys(k) + "<CR>")) for k in (r":s/a/\=1/", ":s/a/b/c", ":3,1s/a/b/", ":s/a/b/x", ":9s/a/b/", r":s/\(a/b/")]
+    host = after("ab\nab\n", ":w<CR>")
+    rules += [("a line for the host is handed over", host.get("host") == "w" and "message" not in host),
+              ("a line for the host keeps its range", after("ab\n", ":1,$w out<CR>").get("host") == "1,$w out"),
+              ("a line for the host does not stop what follows", after("ab\n", ":w<CR>x").get("text") == "b\\n"),
+              ("the host sees a line once", "host" not in after("ab\n", ":w<CR>x")),
+              ("a slow pattern ends in time", "broken" not in after("a" * 40 + "\n", r"/\(a*\)*b<CR>") and refused("a" * 40 + "\n", r"/\(a*\)*b<CR>"))]
     known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
     print("stress: %d fresh cases, seed %s" % (count, seed))
     return [(0, None if ok else "our rule: " + what) for what, ok in rules] + [(0, m) for m in known + bad + [None] * (count - len(bad))]
@@ -140,7 +159,7 @@ def our_rules():
 
 def test(_):
     results = [("Neovim, recorded: " + n, [(c["phase"], (lambda d: d and "%s: text %s keys %s: %s" % (c["id"], esc(c["text"][:200]), c["keys"], show(d)))(
-        compare(c, ENG.ask(c["text"], c["keys"], c["walk"])))) for c in recorded(n)]) for n in ("sessions", "hard", "generated")]
+        compare(c, ENG.ask(c["text"], c["keys"], c["walk"])))) for c in recorded(n)]) for n in ("sessions", "hard", "generated", "patterns")]
     results += [("the published help", list(from_help())), ("our own rule", our_rules())]
     bad = [m for _, rs in results for ph, m in rs if m and ph not in NOT_BUILT]
     for m in bad[:50]: print("FAILS  " + m)
@@ -188,6 +207,23 @@ def one_step(c):
     ref = ask(c["text"], c["keys"])
     d = compare(ref, ENG.ask(c["text"], c["keys"], ref["walk"]))
     return c["id"], d and show(d)
+
+
+def one_pattern(a):
+    c = patterns.case(*a)
+    ref = ask(c["text"], c["keys"])
+    if "runaway" in ref: return a[1], c, False, "Neovim does not end"
+    d = compare(ref, ENG.ask(c["text"], c["keys"], ref["walk"]))
+    return a[1], c, "message" not in ref["states"][0], d and show(d)
+
+
+def fresh_patterns(o):
+    seed = o.seed or "%08x" % random.SystemRandom().getrandbits(32)
+    with multiprocessing.Pool(JOBS) as pool: res = pool.map(one_pattern, [(seed, i) for i in range(o.count)], 8)
+    bad = [x for x in res if x[3]]
+    for i, c, _, d in bad[:o.shrink]: print("  %d\ttext %s\tkeys %s\t%s" % (i, esc(c["text"]), c["keys"], d))
+    hit = [x for x in res if x[2]]
+    print("seed %s: %s of the patterns that match, %d of %d. Without a match %d of %d." % (seed, pct(sum(not x[3] for x in hit), len(hit)).strip(), sum(not x[3] for x in hit), len(hit), sum(not x[3] for x in res if not x[2]), len(res) - len(hit)))
 
 
 def pct(a, b): return "%6.2f%%" % (100 * a / b) if b else "      -"
@@ -257,7 +293,8 @@ if __name__ == "__main__":
     q = s.add_parser("parity")
     q.add_argument("--count", type=int, default=800); q.add_argument("--family"); q.add_argument("--row"); q.add_argument("--seed")
     q.add_argument("--phase", type=int, help="the surrounding commands come from phases up to this one"); q.add_argument("--shrink", type=int, default=40, help="how many differences to shorten")
+    q = s.add_parser("patterns"); q.add_argument("--count", type=int, default=800); q.add_argument("--seed"); q.add_argument("--shrink", type=int, default=40, help="how many differences to print")
     o = p.parse_args()
-    try: code = globals()[o.do](o)
+    try: code = {**globals(), "patterns": fresh_patterns}[o.do](o)
     finally: nvim.close(); ENG.close()
     sys.exit(code or 0)

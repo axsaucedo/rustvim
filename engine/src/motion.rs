@@ -33,7 +33,7 @@ pub(crate) struct Moved {
 /// How many jumps are kept.
 const JUMPS: usize = 100;
 
-const CHARS: Moved = Moved {
+pub(crate) const CHARS: Moved = Moved {
     start: None,
     shape: Shape::Chars,
     inclusive: false,
@@ -44,11 +44,11 @@ const ONTO: Moved = Moved {
     inclusive: true,
     ..CHARS
 };
-const LINES: Moved = Moved {
+pub(crate) const LINES: Moved = Moved {
     shape: Shape::Lines,
     ..CHARS
 };
-const BIG: Moved = Moved { big: true, ..CHARS };
+pub(crate) const BIG: Moved = Moved { big: true, ..CHARS };
 
 /// What one step over the text met.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -177,6 +177,16 @@ impl Editor {
         let at_end = |e: &Self| e.jump_at == e.jumps.len();
         let was_at_end = at_end(self);
         self.thin_jumps();
+        // A jump to the line of the cursor would go nowhere.
+        if was_at_end
+            && self
+                .jumps
+                .last()
+                .is_some_and(|p| p.line == self.cursor.line)
+        {
+            self.jumps.pop();
+            self.jump_at -= 1;
+        }
         let to = self.jump_at.checked_add_signed(by)?;
         if to >= self.jumps.len() {
             return None;
@@ -369,6 +379,16 @@ impl Editor {
                 Some(CHARS)
             }
             (None, 'f' | 'F' | 't' | 'T' | ';' | ',') => self.find_char(c, key, n, repeating),
+            (None | Some('g'), '\'' | '`') => {
+                self.go_to_mark(c.arg, key == '\'', c.prefix.is_none())
+            }
+            (Some('[' | ']'), '\'' | '`') => self.next_mark(n, c.prefix == Some(']'), key == '\''),
+            (None, '/' | '?' | 'n' | 'N') => self.search_motion(key, n),
+            (None | Some('g'), '*' | '#') => self.search_word(key, c.prefix.is_some(), n),
+            (None, ':') => {
+                let line = std::mem::take(&mut self.line);
+                self.run_line(&line).map(|_| CHARS)
+            }
             _ => return None,
         };
         if let Some(m) = moved.filter(|m| m.shape != Shape::Lines) {
@@ -721,7 +741,7 @@ impl Editor {
     }
 
     /// None if there are not that many. Else whether an operator takes the last character.
-    fn paragraph(&mut self, forward: bool, n: usize) -> Option<bool> {
+    pub(crate) fn paragraph(&mut self, forward: bool, n: usize) -> Option<bool> {
         let mut line = self.cursor.line;
         for left in (0..n).rev() {
             let mut seen_text = false;

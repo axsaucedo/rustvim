@@ -4,14 +4,14 @@
 pub(crate) const MAX: usize = i32::MAX as usize;
 
 /// A line from 1 and a byte offset in it. Line 0 means that a mark is not set.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Pos {
     pub line: usize,
     pub col: usize,
 }
 
 /// Marks that belong to the character before them.
-fn combining(c: char) -> bool {
+pub(crate) fn combining(c: char) -> bool {
     matches!(c as u32, 0x300..=0x36f | 0x483..=0x489 | 0x591..=0x5bd | 0x610..=0x61a | 0x64b..=0x65f | 0x1ab0..=0x1aff
         | 0x1dc0..=0x1dff | 0x200d | 0x20d0..=0x20ff | 0x3099..=0x309a | 0xfe00..=0xfe0f | 0xfe20..=0xfe2f | 0x1f3fb..=0x1f3ff)
 }

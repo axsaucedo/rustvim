@@ -1,5 +1,6 @@
 """Random keys typed into a debug build of the engine, which must never panic, take long, take much memory or get stuck. Only our own rule."""
 import multiprocessing, os, random, re, select, signal, subprocess, sys, tempfile, time
+import patterns
 from compare import ROOT, Engine
 from nvim import HERE, esc, tokens
 
@@ -21,7 +22,10 @@ ODD = ["", "\n", "\n\n", "a", "aaa\n", "e%sx%s\n" % (ACUTE, ACUTE), ACUTE + "\n"
 # What a review of phase 2 found: text, keys, and the text that must be left, or None if any will do.
 FOUND = [("aaa\n", "A<Esc>03régix", None), ("ab\ncd\n", "d<Insert>", "ab\ncd\n"), ("ab\n", "r<C-v>010", "\0b\n"), ("ab\n", "r<C-v>x0a", "\0b\n"), ("ab\n", "x\x1bx", "\n"),
          ("e%se%s\n" % (ACUTE, ACUTE), "3rx", "e%se%s\n" % (ACUTE, ACUTE)), ("a\n", "R<C-d>z<Esc>51694.", None), ("a\n", "99999999R<C-t>a<Esc>", None), ("x" * 20 + "\n", "y$99999999p", None), ("\n", "ix<Esc>99999999\".p", None),
-         ("\n", "99999999ix<Esc><Esc><Esc>", None), (LONG, "dG", ""), (LONG, "yG99999999P", LONG), (LONG, "v99999jdu", LONG), ("\n" * 100000, "51616I<CR><Esc>", None), ("\ta漢\nx\n", "yyj]p", "\ta漢\nx\na漢\n")]
+         ("\n", "99999999ix<Esc><Esc><Esc>", None), (LONG, "dG", ""), (LONG, "yG99999999P", LONG), (LONG, "v99999jdu", LONG),
+         ("a" * 40 + "\n", r"/\(a*\)*b<CR>", "a" * 40 + "\n"), ("a" * 40 + "\n", r":s/\(a*\)*b/x/<CR>", "a" * 40 + "\n"), ("a" * 40 + "\n", r"/\(\(a*\)*\1\)*b<CR>", "a" * 40 + "\n"), ("x" * 30000 + "\n", r"/x\+y<CR>", None),
+         (LONG, r"/\_.*zz<CR>", LONG), (LONG, r":%s/\w\+/[&]/g<CR>", None), (LONG, r":%s/$/\r/<CR>", None), (LONG, r":%s/\n//<CR>", None), ("a" * 3000 + "\n", ":s/a/&&&&&&&&/g<CR>g&g&g&g&g&", None), ("a\n", "/" + r"\(" * 3000 + "<CR>", "a\n"),
+         ("a\n", ":s/a/~~/<CR>" + "g&" * 60, None), ("aaa\n", r"/\(\(\(a\{99}\)\{99}\)\{99}\)\{99}<CR>", "aaa\n"), ("\n" * 100000, "51616I<CR><Esc>", None), ("\n" * 9, r":s/\n\{}/<CR>", "\n"), ("abc\n", "2ld:s/b/é/<CR>", None), ("\n" * 100000, r":%s/[a\n]/~~/g<CR>", None), ("x" * 30000 + "\n", r"/\(x*\)\1y<CR>", None), ("\n" * 100000, r":s/\_[ab]\+/&&/g<CR>", "\n" * 200001), ("<g\n" * 1500, "Gcit", None), ("<g\n" * 1500 + "></g>", "Gcit", None), ("\ta漢\nx\n", "yyj]p", "\ta漢\nx\na漢\n")]
 
 
 class Watched(Engine):
@@ -74,6 +78,13 @@ class Watched(Engine):
         return used.ru_maxrss
 
 
+def look(r):
+    """A search or a substitute with a random pattern, of which some are wrong or out of the list."""
+    p = patterns.keys(patterns.branches(r, 2, [0, []]) + r.choice([""] * 6 + [r"\(", r"\{", "[", "\\", r"\@<=", "*", "~~~"]))
+    if r.random() < 0.5: return r.choice("/?") + p + r.choice(["", "", "/e+2", "?b-99999999", "/+3", "/;/a", "/99999999999999999999"]) + "<CR>" + r.choice(["", "n", "N", "3n", "99999999n"])
+    return ":" + r.choice(["", "%", "1,", "$", "2;+1", ".,.+99999", "/a/,", "99999999999999999999"]) + "s/" + p + r.choice(["/", "/&&/g", r"/\r/g", r"/\U\1&~/g", "/~~/g", "/x/gi 3", "/x/n"]) + "<CR>" + r.choice(["", "&", "g&", "u", "g&g&g&"])
+
+
 def fails(text, keys, want=None):
     """What goes wrong, or None."""
     e, done = Watched(), 0
@@ -93,7 +104,7 @@ def fails(text, keys, want=None):
 def case(seed, i):
     r = random.Random("%s/%d" % (seed, i))
     text = r.choice(ODD) if r.random() < 0.7 else "".join(r.choice(["a", "b ", "\t", "漢", ACUTE, "\n", "(", ")", '"', "<b>", "</b>", ". ", "\x02", "é"]) for _ in range(r.randint(1, 60)))
-    return text, "".join(r.choice(r.choice([WHOLE, WHOLE, WHOLE, CHARS, NAMES, COUNTS])) for _ in range(r.randint(3, 40)))
+    return text, "".join(look(r) if r.random() < 0.15 else r.choice(r.choice([WHOLE, WHOLE, WHOLE, CHARS, NAMES, COUNTS])) for _ in range(r.randint(3, 40)))
 
 
 def worker(a):

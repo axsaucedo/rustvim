@@ -3,7 +3,7 @@
 
 use crate::Editor;
 use crate::motion::{Moved, Shape, Step};
-use crate::text::{Pos, before, char_at, indent_len, is_blank, is_word, len_at};
+use crate::text::{MAX, Pos, before, char_at, indent_len, is_blank, is_word, len_at};
 
 impl Editor {
     /// Finds an object from the cursor on. None if there is none, and then the cursor stays wherever the search got to.
@@ -745,27 +745,37 @@ impl Editor {
                                 ..p
                             },
                             false,
+                            &mut None,
                         )
                 }
             }
     }
 
-    /// Whether a tag goes on from the blank behind its name to a > without a / in front.
-    fn tag_closes(&self, blank: Pos, over_lines: bool) -> bool {
-        let mut p = blank;
-        let mut last = '\0';
-        let mut count = 0;
-        loop {
-            if self.step(&mut p) == Step::Stop {
-                return false;
-            }
-            let c = self.at(p);
-            if c == '>' {
-                let next = char_at(self.line(p.line), p.col + 1);
-                return count == 0 || (last != '/' && (last != '\0' || over_lines)) || next == '>';
-            }
-            (last, count) = (c, count + 1);
+    /// Whether a tag goes on from the blank behind its name to a > without a / in front. found is the > that an earlier call saw, or MAX
+    /// if there was none, so that a text of many tags without one is read once.
+    fn tag_closes(&self, blank: Pos, over_lines: bool, found: &mut Option<Pos>) -> bool {
+        let end = found.filter(|p| *p > blank).unwrap_or_else(|| {
+            let mut lines = (blank.line..=self.last()).filter_map(|line| {
+                let from = if line == blank.line { blank.col } else { 0 };
+                let col = from + self.line(line).get(from..)?.find('>')?;
+                Some(Pos { line, col })
+            });
+            lines.next().unwrap_or(Pos {
+                line: MAX,
+                col: MAX,
+            })
+        });
+        *found = Some(end);
+        if end.line == MAX {
+            return false;
         }
+        let mut first = blank;
+        self.step(&mut first);
+        let line = self.line(end.line);
+        let last = line[..end.col].chars().next_back();
+        first == end
+            || (last != Some('/') && (last.is_some() || over_lines))
+            || line[end.col + 1..].starts_with('>')
     }
 
     /// Whether a tag that closes starts at this <. Its > is in the same line or further down.
@@ -802,6 +812,7 @@ impl Editor {
     /// The end of the tag that opens at a place.
     fn close_tag_after(&self, from: Pos, name: &str) -> Option<Pos> {
         let mut depth = 0;
+        let mut found = None;
         let whole_word = name.chars().next_back().is_some_and(is_word);
         for line in from.line..=self.last() {
             let text = self.line(line);
@@ -831,6 +842,7 @@ impl Editor {
                                     col: col + 1 + name.len(),
                                 },
                                 true,
+                                &mut found,
                             ))
                 {
                     depth += 1;

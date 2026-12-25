@@ -50,6 +50,8 @@ impl Command {
 pub(crate) struct Repeat {
     pub command: Command,
     pub keys: Vec<Key>,
+    /// The line behind / ? or : if the motion is one of these
+    pub line: String,
     /// How much was selected, if it was a selection
     pub size: Option<Size>,
 }
@@ -135,7 +137,8 @@ pub(crate) fn literal(keys: &[Key]) -> Option<(Result<char, Key>, usize)> {
     None
 }
 
-fn parse(keys: &[Key], selecting: bool) -> Parsed {
+/// names says whether q is followed by the name of a register, as it is when it starts to record.
+fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
     let mut c = Command::of(Key::Esc);
     let mut at = 0;
     loop {
@@ -246,7 +249,11 @@ fn parse(keys: &[Key], selecting: bool) -> Parsed {
             c.force = Some(k);
             continue;
         }
-        if c.prefix.is_none() && matches!(k, 'f' | 'F' | 't' | 'T' | 'r') {
+        let by_mark = matches!(k, '\'' | '`') && matches!(c.prefix, None | Some('g'));
+        if by_mark
+            || c.prefix.is_none() && matches!(k, 'f' | 'F' | 't' | 'T' | 'r' | 'm' | '@')
+            || k == 'q' && names && c.operator.is_none()
+        {
             let Some(arg) = keys.get(at) else {
                 return Parsed::Waiting(Waiting {
                     operator: c.force.or(c.operator).or((k == 'r').then_some(k)),
@@ -261,6 +268,10 @@ fn parse(keys: &[Key], selecting: bool) -> Parsed {
                 c.arg = value.ok();
             } else {
                 c.arg = char_of(*arg).filter(|_| *arg != Key::Esc);
+            }
+            if selecting && k == '@' {
+                c.arg = char_of(*arg);
+                return Parsed::Command(c);
             }
             if selecting && k == 'r' {
                 (c.operator, c.whole) = (Some('r'), true);
@@ -299,16 +310,21 @@ fn shorthand(mut c: Command, k: char) -> Parsed {
 }
 
 impl Editor {
+    fn parse(&self) -> Parsed {
+        let names = self.macros.recording.is_none() && !self.macros.runs;
+        parse(&self.typed, self.visual.is_some(), names)
+    }
+
     /// The command that is not finished, if there is one.
     pub(crate) fn unfinished(&self) -> Option<Waiting> {
-        match parse(&self.typed, self.visual.is_some()) {
+        match self.parse() {
             Parsed::Waiting(w) if !self.typed.is_empty() => Some(w),
             _ => None,
         }
     }
 
     pub(crate) fn command_key(&mut self) {
-        let command = match parse(&self.typed, self.visual.is_some()) {
+        let command = match self.parse() {
             Parsed::Waiting(_) => return,
             Parsed::Wrong => None,
             Parsed::Command(c) => Some(c),
@@ -316,6 +332,9 @@ impl Editor {
         self.typed.clear();
         self.settle_wanted_column();
         match command {
+            Some(c) if c.prefix.is_none() && matches!(c.key, Key::Char('/' | '?' | ':')) => {
+                return self.open_cmdline(c);
+            }
             Some(c) => self.run(c, false),
             None => self.fail(),
         }
@@ -324,7 +343,7 @@ impl Editor {
     }
 
     /// Runs a command. While repeating it does not change what ; does.
-    fn run(&mut self, c: Command, repeating: bool) {
+    pub(crate) fn run(&mut self, c: Command, repeating: bool) {
         if let Some((mode, start)) = self.visual {
             return self.run_visual(c, mode, start);
         }
@@ -368,9 +387,26 @@ impl Editor {
                 }
             }
             (None, Key::Char('.')) => self.repeat_last(c.count),
+            (None, Key::Char('&')) => {
+                let line = match c.count {
+                    0 | 1 => "&&".to_string(),
+                    n => format!(".,.+{}&&", n - 1),
+                };
+                self.run_line(&line);
+            }
+            (Some('g'), Key::Char('&')) => {
+                self.substitute_everywhere();
+            }
+            (Some('g'), Key::Char('n' | 'N')) => {
+                self.select_match(&c);
+            }
             (None, Key::Char(mode @ ('v' | 'V'))) => self.start_visual(mode, c.count),
             (None, Key::Ctrl('v' | 'q')) => self.start_visual('\x16', c.count),
             (Some('g'), Key::Char('v')) => self.select_again(),
+            (None, Key::Char('m')) => self.set_mark(c.arg),
+            (None, Key::Char('q')) => self.record_macro(c.arg),
+            (None, Key::Char('@')) => self.play(c.arg, n),
+            (None, Key::Char('Q')) => self.play_recorded(n),
             _ => {
                 if self.motion(&c, repeating).is_none() {
                     self.fail();
@@ -383,6 +419,7 @@ impl Editor {
         self.repeat = Some(Repeat {
             command,
             keys: Vec::new(),
+            line: self.line.clone(),
             size: None,
         });
     }
@@ -402,10 +439,12 @@ impl Editor {
         if last.command.key != Key::Char('r') {
             self.push_keys(&last.keys, 1);
         }
+        self.line = last.line;
         match last.size {
             Some(size) => self.repeat_visual(last.command, size),
             None => self.run(last.command, true),
         }
+        self.line.clear();
     }
 
     // --- operators ---
@@ -414,6 +453,20 @@ impl Editor {
         let Some(mut operator) = c.operator else {
             return;
         };
+        if c.prefix == Some('g') && matches!(c.key, Key::Char('n' | 'N')) {
+            if self.select_match(&c)
+                && let Some((mode, start)) = self.visual
+            {
+                self.run_visual(Command { count: 0, ..c }, mode, start);
+                if operator != 'y' {
+                    self.remember(c);
+                }
+            }
+            return;
+        }
+        if operator == 'd' && c.prefix.is_none() && matches!(c.key, Key::Char('o' | 'p')) {
+            return self.error("There is nothing to compare with");
+        }
         let trims = operator == 'z';
         if trims {
             operator = 'y';
@@ -435,7 +488,11 @@ impl Editor {
         let Some(mut moved) = moved else {
             return self.fail();
         };
-        let from = moved.start.unwrap_or(from);
+        // A line after : may have changed the text around the place.
+        let mut from = moved.start.unwrap_or(from);
+        from.line = from.line.min(self.last());
+        let text = self.line(from.line);
+        from.col = head(text, from.col.min(text.len()));
         match c.force {
             Some('v') => {
                 moved.inclusive = moved.shape != Shape::Lines && !moved.inclusive;
@@ -535,6 +592,19 @@ impl Editor {
         self.want_cursor = true;
     }
 
+    /// gn and gN select a match.
+    pub(crate) fn select_match(&mut self, c: &Command) -> bool {
+        let found = self.next_match(c.key == Key::Char('n'), c.count.max(1));
+        match found {
+            Some((start, end)) => {
+                self.visual = Some(('v', start));
+                self.cursor = end;
+            }
+            None => self.fail(),
+        }
+        found.is_some()
+    }
+
     /// Whether only blanks are in front of the cursor.
     pub(crate) fn in_indent(&self) -> bool {
         self.line(self.cursor.line)[..self.cursor.col]
@@ -617,6 +687,7 @@ impl Editor {
         // A tab may depend on the options, so it goes through replace mode.
         if new == '\t' && !c.literal {
             self.push_keys(&[Key::Tab, Key::Esc], 1);
+            self.record_nothing();
             return self.start_insert(Command {
                 key: Key::Char('R'),
                 arg: None,
@@ -628,6 +699,7 @@ impl Editor {
             let at = self.cursor;
             self.splice(at, end - at.col, "");
             self.push_keys(&[Key::Enter, Key::Esc], 1);
+            self.record_nothing();
             return self.start_insert(c);
         }
         self.remember(c);
@@ -652,7 +724,9 @@ impl Editor {
         self.cursor.col = before(self.line(self.cursor.line), self.cursor.col);
         self.marks.end = self.cursor;
         self.want_cursor = true;
-        self.registers.set_inserted(&[Key::Char(new)]);
+        let quote = (c.literal && new == '\r').then_some(Key::Ctrl('v'));
+        let keys: Vec<Key> = quote.into_iter().chain([Key::Char(new)]).collect();
+        self.registers.set_inserted(&keys);
     }
 
     fn join_command(&mut self, c: Command) {
