@@ -129,8 +129,9 @@ vim.cmd('clearjumps') f.visualmode(1)
 """
 # The jump mark on an indented first line depends on how Neovim was started.
 START = "call cursor(1, 1) | call setpos(\"''\", [0, 1, 1, 0])"
-# A count before v uses the size of the last visual area, which cannot be marked. What . repeats from the case before is marked, but u takes the mark away.
-NEEDS_NEW = re.compile(r"\d([vV]|<C-v>)|\..*[uU]")
+# A count before v uses the size of the last visual area, which cannot be marked. What . repeats from the case before is marked, but u takes the mark away. gn without a pattern looks for OLD and
+# does not say that it finds none.
+NEEDS_NEW = re.compile(r"\d([vV]|<C-v>)|\..*[uU]|g[nN]")
 
 
 # Keys that usually wait for more in normal mode. Neovim is asked about them at once, which halves the time of a case.
