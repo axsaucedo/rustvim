@@ -339,6 +339,22 @@ impl Editor {
         }
     }
 
+    /// Where the cursor goes for a block that is about to be swapped: the saved place if it is in it, else the first line that differs.
+    fn place_of_change(&self, block: &Block, old: usize, saved: Pos, only: bool) -> Option<Pos> {
+        let (top, new) = (block.top, block.lines.len());
+        if (top..=top + new + 1).contains(&saved.line) {
+            return Some(saved);
+        }
+        let pairs = block.lines.iter().zip(&self.lines[top..top + old]);
+        let same = pairs.take_while(|(a, b)| a == b).count();
+        let line = match same < new {
+            true => top + same + 1,
+            false if only => top + 1,
+            false => return None,
+        };
+        Some(Pos { line, col: 0 })
+    }
+
     /// Puts the text of a step in place and keeps what was there, so that doing it again goes back.
     fn swap_step(&mut self, n: usize, final_step: bool) {
         self.set_jump();
@@ -362,27 +378,10 @@ impl Editor {
             }
             let (old, new) = (bottom - top - 1, block.lines.len());
             if target.is_none_or(|t| top < t.line - 1) {
-                if (top..=top + new + 1).contains(&saved_cursor.line) {
-                    target = Some(saved_cursor);
-                } else {
-                    let same = block
-                        .lines
-                        .iter()
-                        .zip(&self.lines[top..top + old])
-                        .take_while(|(a, b)| a == b)
-                        .count();
-                    if same == new && target.is_none() && i + 1 == block_count {
-                        target = Some(Pos {
-                            line: top + 1,
-                            col: 0,
-                        });
-                    } else if same < new {
-                        target = Some(Pos {
-                            line: top + same + 1,
-                            col: 0,
-                        });
-                    }
-                }
+                let only = target.is_none() && i + 1 == block_count;
+                target = self
+                    .place_of_change(&block, old, saved_cursor, only)
+                    .or(target);
             }
             // The cursor leaves lines that go at the end of the text, and then the change is below it.
             self.cursor.line = self.cursor.line.min((self.last() - old).max(1));
