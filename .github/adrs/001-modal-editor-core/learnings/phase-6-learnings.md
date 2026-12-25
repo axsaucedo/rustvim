@@ -14,3 +14,4 @@
 - 2026-12-25. With 20 cases a row falls under 90% at three misses, so two accepted differences that meet in one row by chance are enough. A limit for each row needs more cases, or several seeds together.
 - 2026-12-25. A budget that counts characters lets a text of empty lines through for nothing. Every step over a line has to cost something. Only the long stress run found it.
 - 2026-12-25. "No line says FAILS" is also true when the build broke. A script that reads the output of a check must look for the count that passed.
+- 2026-12-25. A shortest form can hide its cause. The jump mark after a visual `*` was a search that Neovim's newer pattern engine misses, seen only when the text was printed by code point: a combining mark and the one-character é look the same in a report. The mark in the case for `[p` played no part either, the rule for the indent was wrong for everyone.
