@@ -1,11 +1,11 @@
 //! Typing text: insert and replace mode, and the keys that correct what was typed.
 
 use crate::command::{Command, char_of, literal};
-use crate::operator::{Slice, Span, slice};
-use crate::register::Paste;
+use crate::register::{Paste, RegisterKind};
 use crate::text::{
     MAX, Pos, before, char_at, class, columns, indent_len, is_blank, is_word, len_at, width,
 };
+use crate::visual::Fill;
 use crate::{Editor, Key};
 
 /// What CTRL-O goes back to after one command.
@@ -20,9 +20,9 @@ pub(crate) struct Back {
 pub(crate) struct Insert {
     pub replace: bool,
     /// Where the text that was typed starts. A backspace may go before it.
-    start: Pos,
+    pub start: Pos,
     /// Where CTRL-W and CTRL-U stop once.
-    stop: Pos,
+    pub stop: Pos,
     /// Whether stop goes along with start.
     stop_follows: bool,
     /// The cursor was moved, so the next text is a new insert.
@@ -49,7 +49,9 @@ pub(crate) struct Insert {
     /// CTRL-G U: the next left or right does not split the insert.
     joins_move: bool,
     /// A block that gets the typed text on each of its lines.
-    block: Option<(Span, usize, String)>,
+    block: Option<Fill>,
+    /// CTRL-C ended it, so the other lines of a block get nothing.
+    interrupted: bool,
     pub back: Option<Back>,
 }
 
@@ -70,6 +72,15 @@ pub(crate) fn special_name(key: Key) -> &'static str {
         Key::Left => "\u{10ff80}kl",
         Key::Right => "\u{10ff80}kr",
         _ => "",
+    }
+}
+
+/// How a command that is not finished shows a key.
+pub(crate) fn name_of(key: Key) -> String {
+    match (key, char_of(key)) {
+        (Key::Char(c), _) if !c.is_ascii_control() => c.to_string(),
+        (_, Some(c)) => format!("^{}", (c as u8 ^ 64) as char),
+        _ => typed_name(key).into(),
     }
 }
 
@@ -127,25 +138,23 @@ impl Editor {
     }
 
     /// Starts to type after an operator took something out. The command is recorded already.
-    pub(crate) fn enter_insert_after(&mut self, block: Option<Span>, auto_indent: bool) {
+    pub(crate) fn enter_insert_after(
+        &mut self,
+        block: Option<Fill>,
+        auto_indent: bool,
+        count: usize,
+    ) {
         let recorded = self.repeat.take();
         let Some(command) = recorded.as_ref().map(|r| r.command) else {
             return;
         };
-        let block = block.map(|span| {
-            (
-                span,
-                self.cursor.col,
-                self.line(self.cursor.line).to_string(),
-            )
-        });
         self.enter_insert(Command {
             key: Key::Char('i'),
             ..command
         });
         self.repeat = recorded;
         if let Some(insert) = &mut self.insert {
-            insert.count = 1;
+            insert.count = count;
             insert.auto_indent = auto_indent;
             insert.block = block;
         }
@@ -265,11 +274,9 @@ impl Editor {
                     .as_ref()
                     .map(|r| r.keys.clone())
                     .unwrap_or_default();
-                for key in keys.into_iter().rev() {
-                    self.pushed.push_front(key);
-                }
+                self.push_keys(&keys, 1);
                 if opened {
-                    self.pushed.push_front(Key::NewLine);
+                    self.push_keys(&[Key::NewLine], 1);
                 }
                 return;
             }
@@ -284,50 +291,14 @@ impl Editor {
         }
         let insert = self.insert.take();
         self.back = back;
-        if let Some(insert) = insert {
-            if let Some((span, col, old)) = insert.block {
-                self.fill_block(span, col, &old);
+        if let Some(mut insert) = insert {
+            if let Some(fill) = insert.block.take().filter(|_| !insert.interrupted) {
+                self.fill_block(fill, &insert);
             }
             if back.is_none() {
                 self.back = insert.back;
             }
         }
-    }
-
-    /// Puts what was typed in the first line of a block into the others too.
-    fn fill_block(&mut self, span: Span, col: usize, old: &str) {
-        let line = span.start.line;
-        let new = self.line(line);
-        if self.marks.insert.line != line || new.len() <= old.len() {
-            return;
-        }
-        let Some(typed) = new.get(col..col + new.len() - old.len()).map(String::from) else {
-            return;
-        };
-        // The delete saved these lines already.
-        if span.end.line == line {
-            return;
-        }
-        for other in line + 1..=span.end.line {
-            let Slice {
-                col, before, short, ..
-            } = slice(
-                self.line(other),
-                &Span {
-                    right: span.left,
-                    ..span
-                },
-                false,
-            );
-            let text = self.line(other);
-            if short && columns(text, MAX).0 < span.left {
-                continue;
-            }
-            let new = text[..col].to_string() + &" ".repeat(before) + &typed + &text[col..];
-            self.set_line(other, new);
-        }
-        self.check_cursor();
-        self.changed(line + 1, 0);
     }
 
     // --- one key ---
@@ -345,7 +316,10 @@ impl Editor {
         } else if insert.count == 1 {
             self.want_cursor = true;
         }
-        self.settle_wanted_column();
+        // A character does not need the column, and finding it for each of many in a long line is slow.
+        if !matches!(self.typed[0], Key::Char(_)) {
+            self.settle_wanted_column();
+        }
         // With a count the first j or k still goes by the column from before the insert.
         let settle_late = !insert_moved && self.insert.as_ref().is_some_and(|i| i.count > 1);
         let keys = self.typed.clone();
@@ -356,9 +330,7 @@ impl Editor {
                     return;
                 };
                 self.typed.clear();
-                for key in more[used..].iter().rev() {
-                    self.pushed.push_front(*key);
-                }
+                self.push_keys(&more[used..], 1);
                 self.type_literal(value);
             }
             (Key::Ctrl('r'), [] | [Key::Ctrl('r' | 'o' | 'p')]) | (Key::Ctrl('g'), []) => return,
@@ -401,12 +373,12 @@ impl Editor {
         }
     }
 
-    fn plain_key(&mut self, key: Key) {
+    pub(crate) fn plain_key(&mut self, key: Key) {
         match key {
             Key::Esc => self.leave_insert(None),
             Key::Ctrl('c') => {
                 if let Some(insert) = &mut self.insert {
-                    insert.count = 1;
+                    (insert.count, insert.interrupted) = (1, true);
                 }
                 self.leave_insert(None);
             }
@@ -421,7 +393,7 @@ impl Editor {
             Key::Backspace | Key::Ctrl('h') => self.backspace(key, Reach::Char),
             Key::Ctrl('w' | 'u') => {
                 // Typed by hand they are an undo step of their own, by the default mappings.
-                if self.steps == crate::STEPS {
+                if self.by_hand {
                     self.close_step();
                     let cursor = self.cursor;
                     if let Some(insert) = &mut self.insert {
@@ -457,13 +429,10 @@ impl Editor {
                 let Some(typed) = self.registers.inserted.clone() else {
                     return self.error("No inserted text yet");
                 };
-                let mut typed = typed.strip_suffix(&[Key::Esc]).unwrap_or(&typed).to_vec();
                 if key == Key::Ctrl('@') {
-                    typed.push(Key::Esc);
+                    self.push_keys(&[Key::Esc], 1);
                 }
-                for key in typed.into_iter().rev() {
-                    self.pushed.push_front(key);
-                }
+                self.push_keys(&typed, 1);
             }
             Key::Left | Key::Right => self.move_char(key),
             Key::Up => self.move_line(false, false),
@@ -673,14 +642,7 @@ impl Editor {
         };
         if name == '.' {
             let typed = self.registers.inserted.clone().unwrap_or_default();
-            for key in typed
-                .strip_suffix(&[Key::Esc])
-                .unwrap_or(&typed)
-                .iter()
-                .rev()
-            {
-                self.pushed.push_front(*key);
-            }
+            self.push_keys(&typed, 1);
             return;
         }
         let inline = matches!(how, Key::Ctrl('o' | 'p'));
@@ -688,31 +650,46 @@ impl Editor {
             if self.registers.get(Some(name)).is_none() && !inline {
                 return;
             }
-            // The register is recorded and not its text, so that . puts in what is there then.
-            self.record(Key::Ctrl('r'));
-            if inline {
-                self.record(how);
-            }
-            self.record(Key::Char(name));
-            let how = Paste {
+            // Without CTRL-O or CTRL-P Neovim puts in the whole register once for each of its lines, and then types the line ends.
+            let (times, ends) = match self.registers.get(Some(name)) {
+                Some(r) if !inline => {
+                    let lines = r.lines.len();
+                    (lines, lines - usize::from(r.kind != RegisterKind::Lines))
+                }
+                _ => (1, 0),
+            };
+            let paste = Paste {
                 before: true,
                 cursor_after: true,
                 fix_indent: how == Key::Ctrl('p'),
-                no_padding: false,
+                ..Paste::default()
             };
-            self.paste(Some(name), 1, how);
+            for _ in 0..times {
+                if self.insert.is_none() {
+                    return; // it took too long
+                }
+                // The register is recorded and not its text, so that . puts in what is there then.
+                self.record(Key::Ctrl('r'));
+                if inline {
+                    self.record(how);
+                }
+                self.record(Key::Char(name));
+                self.paste(Some(name), 1, paste);
+            }
+            self.push_keys(&[Key::NewLine], ends);
             return;
         }
         let Some(typed) = self.typed_register(name) else {
             return;
         };
-        for key in typed.into_iter().rev() {
-            let special = matches!(key, Key::Ctrl(_) | Key::Esc | Key::Enter);
-            self.pushed.push_front(key);
-            if special && how == Key::Ctrl('r') {
-                self.pushed.push_front(Key::Ctrl('v'));
+        let mut keys = Vec::with_capacity(typed.len());
+        for key in typed {
+            if how == Key::Ctrl('r') && matches!(key, Key::Ctrl(_) | Key::Esc | Key::Enter) {
+                keys.push(Key::Ctrl('v'));
             }
+            keys.push(key);
         }
+        self.push_keys(&keys, 1);
     }
 
     fn delete_key(&mut self) {

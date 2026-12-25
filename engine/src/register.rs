@@ -2,8 +2,8 @@
 
 use crate::command::char_of;
 use crate::insert::special_name;
-use crate::text::{Pos, before, char_at, columns, len_at, width};
-use crate::{Editor, Key};
+use crate::text::{Pos, at_column, before, char_at, columns, len_at, width};
+use crate::{EACH, Editor, Key};
 use std::collections::BTreeMap;
 
 /// How the text of a register is put back.
@@ -27,7 +27,7 @@ pub(crate) struct Registers {
     named: BTreeMap<char, Register>,
     /// The register that "" means: the last one that was written.
     last: Option<char>,
-    /// The keys typed in the last insert, for ". and CTRL-A.
+    /// The keys typed in the last insert without the Esc at its end, for ". and CTRL-A.
     pub inserted: Option<Vec<Key>>,
 }
 
@@ -99,7 +99,7 @@ impl Registers {
     }
 
     pub fn set_inserted(&mut self, keys: &[Key]) {
-        self.inserted = Some(keys.to_vec());
+        self.inserted = Some(keys.strip_suffix(&[Key::Esc]).unwrap_or(keys).to_vec());
     }
 
     pub fn all(&self) -> Vec<(char, RegisterKind, Vec<String>)> {
@@ -107,7 +107,6 @@ impl Registers {
         let mut all: Vec<_> = self.named.iter().map(|(name, r)| one(*name, r)).collect();
         all.extend(self.get(None).map(|r| one('"', r)));
         if let Some(keys) = &self.inserted {
-            let keys = keys.strip_suffix(&[Key::Esc]).unwrap_or(keys);
             let text = keys.iter().map(|k| match (k, char_of(*k)) {
                 (Key::NewLine, _) => "\0".to_string(),
                 (_, Some(c)) => c.to_string(),
@@ -129,10 +128,26 @@ pub(crate) struct Paste {
     pub fix_indent: bool,
     /// The lines of a block are not filled up with blanks.
     pub no_padding: bool,
+    /// It takes the place of a selection of this mode.
+    pub over: Option<char>,
+    /// Whole lines go below the block that was selected.
+    pub below_block: bool,
 }
 
 impl Editor {
     pub(crate) fn paste(&mut self, name: Option<char>, count: usize, how: Paste) {
+        let register = self.registers.get(name).cloned();
+        self.paste_text(name, register, count, how);
+    }
+
+    /// Puts in the text of a register that was read before.
+    pub(crate) fn paste_text(
+        &mut self,
+        name: Option<char>,
+        register: Option<Register>,
+        count: usize,
+        mut how: Paste,
+    ) {
         (self.marks.start, self.marks.end) = (self.cursor, self.cursor);
         if name == Some('.') {
             return self.paste_inserted(count, how);
@@ -146,14 +161,24 @@ impl Editor {
         let register = if name == Some('_') {
             Some(nothing)
         } else {
-            self.registers.get(name).cloned()
+            register
         };
         let Some(register) = register.filter(|r| !r.lines.is_empty()) else {
             return self.error(&format!("Nothing in register {}", name.unwrap_or('"')));
         };
+        let size: usize = register.lines.iter().map(|l| l.len() + EACH).sum();
+        if !self.charge(size.saturating_mul(count)) && count > 1 {
+            return self.stop();
+        }
         match register.kind {
+            _ if how.over == Some('V') => self.paste_lines(&register.lines, count, how),
             RegisterKind::Block(wide) => self.paste_block(&register.lines, wide, count, how),
-            RegisterKind::Lines => self.paste_lines(&register.lines, count, how),
+            RegisterKind::Lines => {
+                if how.over.is_some() {
+                    how.before = self.split_for_lines(how);
+                }
+                self.paste_lines(&register.lines, count, how);
+            }
             RegisterKind::Chars => self.paste_chars(&register.lines, count, how),
         }
         self.want_cursor = true;
@@ -165,17 +190,14 @@ impl Editor {
         let Some(keys) = self.registers.inserted.clone() else {
             return self.error("No inserted text yet");
         };
-        let keys = keys.strip_suffix(&[Key::Esc]).unwrap_or(&keys);
-        let mut typed = vec![Key::Char(if how.before { 'i' } else { 'a' })];
-        for _ in 0..count {
-            typed.extend(keys);
+        let end = [Key::Esc, Key::Char('l')];
+        self.push_keys(&end[..1 + usize::from(how.cursor_after)], 1);
+        if self.push_keys(&keys, count) {
+            self.push_keys(&[Key::Char(if how.before { 'i' } else { 'a' })], 1);
         }
-        typed.push(Key::Esc);
-        if how.cursor_after {
-            typed.push(Key::Char('l'));
-        }
-        for key in typed.into_iter().rev() {
-            self.pushed.push_front(key);
+        // The key of its mode ends a selection.
+        if let Some((mode, _)) = self.visual {
+            self.push_keys(&[key_of(mode)], 1);
         }
     }
 
@@ -200,11 +222,24 @@ impl Editor {
                 self.marks.end = self.cursor;
                 return;
             }
+            // Over a selection of more lines it goes into each of them.
+            let last_line = self.lines_pasted_over(how);
+            if !self.charge(all.len().saturating_mul(last_line - line)) {
+                return self.stop();
+            }
+            let column = columns(self.line(line), col).0;
             self.splice(Pos { line, col }, 0, &all);
+            for line in line + 1..=last_line {
+                let text = self.line(line);
+                let col = at_column(text, column, true);
+                if columns(text, col).0 >= column {
+                    self.splice(Pos { line, col }, 0, &all);
+                }
+            }
             let end = col + all.len();
             let last = before(self.line(line), end);
             self.marks.end = Pos { line, col: last };
-            self.cursor.col = if how.cursor_after || self.past_end() {
+            self.cursor.col = if how.cursor_after || self.insert.is_some() || self.back.is_some() {
                 end
             } else {
                 last
@@ -213,18 +248,17 @@ impl Editor {
         }
         let added = lines.len() - 1;
         let last = &lines[added];
-        for _ in 0..count {
-            let old = self.line(line).to_string();
-            let (head, tail) = old.split_at(col);
-            let mut new: Vec<String> = lines[1..].to_vec();
-            new[added - 1].push_str(tail);
-            self.set_line(line, head.to_string() + &lines[0]);
-            self.lines.splice(line..line, new);
+        let (head, tail) = self.line(line).split_at(col);
+        let (head, tail) = (head.to_string() + &lines[0], tail.to_string());
+        let mut new = Vec::with_capacity(added * count);
+        for i in 0..count {
+            new.extend_from_slice(&lines[1..added]);
+            new.push(last.clone() + if i + 1 < count { &lines[0] } else { &tail });
         }
+        self.set_line(line, head);
+        self.lines.splice(line..line, new);
         let all = added * count;
-        if line + all < self.last() {
-            self.move_marks(line + 1, usize::MAX, Some(all as isize), 0);
-        }
+        self.move_marks(line + 1, usize::MAX, Some(all as isize), 0);
         self.changed(line, col);
         let mut cut = 0;
         if how.fix_indent {
@@ -282,15 +316,12 @@ impl Editor {
             line: after + 1,
             col: 0,
         };
-        if after + all < self.last() {
-            self.move_marks(after + 1, usize::MAX, Some(all as isize), 0);
-        }
+        self.move_marks(after + 1, usize::MAX, Some(all as isize), 0);
         self.changed(after + 1, 0);
         let text = &lines[lines.len() - 1];
-        let len = text.len() as isize - cut;
-        let col = if len > 1 {
-            len as usize - 1 - text.len().saturating_sub(1)
-                + before(text, text.len()).min(text.len())
+        // On the first byte of the last character, less what the indent lost.
+        let col = if text.len() as isize - cut > 1 {
+            before(text, text.len()).saturating_add_signed(-cut)
         } else {
             0
         };
@@ -412,7 +443,8 @@ pub(crate) fn key_of(c: char) -> Key {
         '\r' => Key::Enter,
         '\n' => Key::NewLine,
         '\x1b' => Key::Esc,
-        '\0'..='\x1f' => Key::Ctrl((c as u8 | 0x60) as char),
+        '\x01'..='\x1a' => Key::Ctrl((c as u8 | 0x60) as char),
+        '\0'..='\x1f' => Key::Ctrl((c as u8 | 0x40) as char),
         c => Key::Char(c),
     }
 }

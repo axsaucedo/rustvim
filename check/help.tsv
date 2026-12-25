@@ -86,7 +86,7 @@
 4	&-default	aaa\naaa\n	:s/a/b/g<CR>j&	text	bbb\nbbb\n
 4	g&	aa\naa\n	:s/a/b/g<CR>uxg&	text	b\nbb\n
 2	Y-default	abc\n	lY	reg 0	v bc
-3	v_star-default	a.b axb a.b\n	vll*	cursor	1 8
+4	v_star-default	a.b axb a.b\n	vll*	cursor	1 8
 4	mark-motions `	a b\nc d\n	wmaj0d`a	text	a \nc d\n	reg 1	v b
 4	mark-motions '	a b\nc d\ne\n	wmajd'a	text	e\n	reg 1	V a b\nc d\n
 2	'[ and ']	a\nb\n	yyjp	mark [	3 0	mark ]	3 0

@@ -1,6 +1,6 @@
 """The commands behind make test, parity and record. See PROTOCOL.md and ADR-001."""
 import argparse, collections, json, multiprocessing, os, random, re, subprocess, sys, time
-import gen, nvim
+import gen, nvim, stress
 from compare import Engine, compare, differ, digest, show
 from nvim import HERE, ROOT, ask, esc, tokens, unesc
 
@@ -36,9 +36,9 @@ def phase_of(text, keys, family):
         if waits and not prev.isdigit():  # a count waits too, but the key behind it is a command: d3iw
             if prev == "g" and k in "nN&'`*#" or prev in ("[", "]") and k in "'`": ph = 4
             if prev == "g" and k == "v": ph = max(ph, 3)
-        elif mode in ("n", "no", "niI"):
+        elif mode in ("n", "no", "niI", "v", "V", "\x16"):
             if k in ("<C-o>", "<Tab>", "<C-i>", "<C-r>") and k != "<C-r>" or k in "mq@'`&*#nNQ/?:": ph = 4
-            if mode == "no" and k in "ia" or mode != "no" and k in ("v", "V", "<C-v>"): ph = max(ph, 3)
+            if mode == "no" and k in "ia" or mode in ("v", "V", "\x16") or k in ("v", "V", "<C-v>") and mode != "no": ph = max(ph, 3)
         ed.key(k); m = ed.call("nvim_get_mode"); prev, mode, waits = k, m["mode"], m["blocking"]
     return ph
 
@@ -133,7 +133,9 @@ def our_rules():
              ("a state ends with a line end", wire("state").endswith("\nend\n")),
              ("an unknown line, key and escape are errors", [l[:6] for l in wire("foo", "key <Foo>", "text \\q").split("\n")] == ["error "] * 3 + [""]),
              ("every key of the protocol is known", "error" not in wire(*["key " + k for k in re.findall("<[A-Z][^>]*>", open(HERE + "/PROTOCOL.md").read()) if k != "<C-x>"], "key <lt>", "key  ", "key é"))]
-    return [(0, None if ok else "our rule: " + what) for what, ok in rules]
+    known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
+    print("stress: %d fresh cases, seed %s" % (count, seed))
+    return [(0, None if ok else "our rule: " + what) for what, ok in rules] + [(0, m) for m in known + bad + [None] * (count - len(bad))]
 
 
 def test(_):

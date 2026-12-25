@@ -5,14 +5,16 @@
 mod command;
 mod insert;
 mod motion;
+mod object;
 mod operator;
 mod register;
 mod text;
 mod undo;
+mod visual;
 
 use command::{Find, Repeat};
 use insert::Insert;
-use register::Registers;
+use register::{Registers, key_of};
 use std::collections::VecDeque;
 use text::{MAX, Pos, columns};
 use undo::{Marks, Undo};
@@ -55,8 +57,10 @@ pub struct Selection {
     pub cursor: (usize, usize),
 }
 
-/// How many keys one typed key may set off, so that nothing hangs the caller.
-const STEPS: usize = 1_000_000;
+/// How much work one typed key may set off, in bytes that are written, so that nothing hangs the caller or fills its memory.
+const STEPS: usize = 30_000_000;
+/// What a line and a key cost beside their bytes.
+const EACH: usize = 50;
 
 /// An editor that holds one text.
 pub struct Editor {
@@ -86,8 +90,12 @@ pub struct Editor {
     typed: Vec<Key>,
     /// Keys that a command puts in, which come before the next typed one.
     pushed: VecDeque<Key>,
-    /// Steps left for the key that was typed last.
+    /// Work left for the key that was typed last.
     steps: usize,
+    /// Whether the key that runs now was typed, and not put in by a command.
+    by_hand: bool,
+    /// Whether the last typed key changed the text.
+    text_changed: bool,
     /// While text is typed.
     insert: Option<Insert>,
     /// Insert or replace mode, which CTRL-O left for one command.
@@ -96,6 +104,8 @@ pub struct Editor {
     returns: bool,
     /// The mode and the start of a visual selection.
     visual: Option<(char, Pos)>,
+    /// How much was selected last, for a count in front of v.
+    last_size: Option<visual::Size>,
     find: Option<Find>,
     repeat: Option<Repeat>,
     message: Option<String>,
@@ -134,10 +144,13 @@ impl Editor {
             typed: Vec::new(),
             pushed: VecDeque::new(),
             steps: 0,
+            by_hand: false,
+            text_changed: false,
             insert: None,
             back: None,
             returns: false,
             visual: None,
+            last_size: None,
             find: None,
             repeat: None,
             message: None,
@@ -151,27 +164,66 @@ impl Editor {
             self.close_step();
         }
         self.message = None;
+        self.text_changed = false;
         self.steps = STEPS;
+        self.by_hand = true;
         self.take(key);
+        self.by_hand = false;
         while let Some(key) = self.pushed.pop_front() {
-            if self.steps == 0 {
-                self.error("The command takes too long");
+            // Most keys walk over their line once.
+            if !self.charge(EACH + self.line(self.cursor.line).len() / 8) {
+                self.stop();
                 break;
             }
-            self.steps -= 1;
             self.take(key);
         }
+        // What was seen of the column counts only while the cursor stays there.
+        self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
+    }
+
+    /// Takes work off what the typed key may set off. False if that is used up. Called before anything is written, and the answer matters
+    /// where a count makes more than the text and the registers hold already.
+    fn charge(&mut self, bytes: usize) -> bool {
+        let enough = bytes <= self.steps;
+        self.steps = self.steps.saturating_sub(bytes);
+        enough
+    }
+
+    /// Ends everything as CTRL-C does, since the command takes too long.
+    fn stop(&mut self) {
+        self.typed.clear();
+        self.pushed.clear();
+        if self.insert.is_some() {
+            self.plain_key(Key::Ctrl('c'));
+        }
+        self.back = None;
+        self.leave_visual();
+        self.check_cursor();
+        self.error("The command takes too long");
+    }
+
+    /// Puts keys in front of those that wait, so many times. False if a count makes too many of them.
+    fn push_keys(&mut self, keys: &[Key], times: usize) -> bool {
+        let size = keys.len().saturating_mul(times);
+        if !self.charge(size.saturating_mul(size_of::<Key>())) && times > 1 {
+            self.stop();
+            return false;
+        }
+        for _ in 0..times {
+            for key in keys.iter().rev() {
+                self.pushed.push_front(*key);
+            }
+        }
+        true
     }
 
     fn take(&mut self, key: Key) {
-        let key = match key {
-            Key::Ctrl('m') => Key::Enter,
-            Key::Ctrl('i') => Key::Tab,
-            Key::Ctrl('j') => Key::NewLine,
-            Key::Ctrl('[') => Key::Esc,
+        // Every key has one form here, so that a character is never a line end.
+        self.typed.push(match key {
+            Key::Ctrl(c) if c.is_ascii() => key_of((c as u8 & 31) as char),
+            Key::Char(c) => key_of(c),
             key => key,
-        };
-        self.typed.push(key);
+        });
         if self.insert.is_some() {
             self.insert_key();
         } else {
@@ -215,15 +267,15 @@ impl Editor {
         if let Some(insert) = &self.insert {
             return if insert.replace { "R" } else { "i" };
         }
-        if let Some((mode, _)) = self.visual {
+        let operator = self.unfinished().and_then(|w| w.operator);
+        if let Some((mode, _)) = self.visual.filter(|_| operator != Some('r')) {
             return match mode {
                 'v' => "v",
                 'V' => "V",
                 _ => "\x16",
             };
         }
-        let waiting = self.unfinished();
-        match waiting.and_then(|w| w.operator) {
+        match operator {
             Some('r') => "R",
             Some('v') => "nov",
             Some('V') => "noV",
@@ -309,6 +361,16 @@ impl Editor {
         self.registers.all()
     }
 
+    /// The keys of the command that is not finished, such as "2d for a register, a count and an operator. Empty if none is.
+    pub fn unfinished_command(&self) -> String {
+        self.typed.iter().map(|key| insert::name_of(*key)).collect()
+    }
+
+    /// Whether the last typed key changed the text, also if it reads the same again.
+    pub fn text_changed(&self) -> bool {
+        self.text_changed
+    }
+
     /// The error of the last typed key, if there was one.
     pub fn message(&self) -> Option<&str> {
         self.message.as_deref()
@@ -329,7 +391,7 @@ impl Editor {
         let line = self.line(self.cursor.line);
         let (first, after) = columns(line, self.cursor.col);
         let on_tab = line.as_bytes().get(self.cursor.col) == Some(&b'\t');
-        if on_tab && self.insert.is_none() && self.visual.is_none() {
+        if on_tab && self.insert.is_none() && self.visual.is_none_or(|(_, p)| p < self.cursor) {
             after - 1
         } else {
             first
