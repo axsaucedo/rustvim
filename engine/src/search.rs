@@ -430,7 +430,7 @@ impl Editor {
             _ => !self.search.forward,
         };
         let typed = matches!(key, '/' | '?');
-        if typed {
+        if typed && !line.is_empty() {
             self.see_column();
         }
         let line = typed.then_some(line.as_str());
@@ -492,12 +492,13 @@ impl Editor {
         self.cursor = cursor;
         self.leave_visual();
         self.check_cursor();
-        self.seen_column = None;
-        self.want_cursor = true;
+        // Neovim still sees the cursor on a tab where it saw it in front of the other end.
+        self.seen_column = self.seen_column.filter(|_| cursor < start);
         let text = lines.join("\n").len();
         if text == 0 || !self.charge(text) {
             return;
         }
+        self.want_cursor = true;
         let escaped: Vec<String> = lines.iter().map(|l| l.replace('\\', "\\\\")).collect();
         let text = format!("\\V{}", escaped.join("\\n"));
         self.search.patterns[0] = Some(text.clone());
