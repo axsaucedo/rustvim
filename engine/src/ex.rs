@@ -450,17 +450,21 @@ impl Editor {
                         }
                         done = true;
                         let (tail, breaks) = parts.split_last()?;
-                        for part in breaks {
-                            text.push_str(part);
-                            let above = std::mem::take(text);
-                            self.save_lines(line - 1, line, Some(line + 1));
-                            self.add_line(line - 1, above);
-                            self.move_marks(line + 1, MAX, Some(1), 0);
+                        if let [first, more @ ..] = breaks {
+                            // All at once, since each line that goes in moves those below it.
+                            text.push_str(first);
+                            let mut above = vec![std::mem::take(text)];
+                            above.extend_from_slice(more);
+                            let count = above.len();
+                            self.save_lines(line - 1, line, Some(line + count));
+                            self.charge((self.last() - line) / 8);
+                            self.lines.splice(line - 1..line - 1, above);
+                            self.move_marks(line + 1, MAX, Some(count as isize), 0);
                             if first_changed == 0 {
                                 first_changed = line;
                             }
-                            line += 1;
-                            last += 1;
+                            line += count;
+                            last += count;
                             self.cursor.line = line;
                         }
                         text.push_str(tail);
