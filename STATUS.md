@@ -9,15 +9,15 @@ Run `2026-12-24-modal-editor-core`. Version 1 is done. `REPORT.md` closes the ru
 - One command, insert `CTRL-R CTRL-P`, had 17 of 20 in that run, under its limit of 90%. Alone on 299 cases it has 92.64%.
 - `make test`: 3,486 of 3,488. The two misses are accepted patterns. All 505 holdout checks pass.
 - Nine files in `exceptions/` explain the differences that stay.
-- Walkthrough: done, 573e6a4. `WALKTHROUGH.md` has 17 steps with pictures. A worker who did not know the project followed it from a fresh clone.
+- Walkthrough: done, 993b042. `/Users/asaucedo/Programming/agentic/modal-editor-core/WALKTHROUGH.md` has 17 steps with pictures. Every block has absolute paths and runs from any folder. A worker who did not know the project followed it from a fresh clone.
 
 ## What to try
 
-- **`WALKTHROUGH.md`** leads through every feature, quickest first.
-- **`make look`** opens a copy of a sample file. Try it in a ph pane and in a plain terminal. `:q!` leaves.
-- `make run FILE=notes.txt` edits a file. `:w` saves, `:q` leaves.
-- `make parity COUNT=100` asks Neovim and the engine about fresh cases.
-- `make test` replays the recorded answers without Neovim. `make stress` tries to break the engine.
+- **`/Users/asaucedo/Programming/agentic/modal-editor-core/WALKTHROUGH.md`** leads through every feature, quickest first.
+- **`make -C /Users/asaucedo/Programming/agentic/modal-editor-core look`** opens a copy of a sample file. Try it in a ph pane and in a plain terminal. `:q!` leaves.
+- `make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/notes.txt` edits a file. `:w` saves, `:q` leaves.
+- `make -C /Users/asaucedo/Programming/agentic/modal-editor-core parity COUNT=100` asks Neovim and the engine about fresh cases.
+- `make -C /Users/asaucedo/Programming/agentic/modal-editor-core test` replays the recorded answers without Neovim. `make -C /Users/asaucedo/Programming/agentic/modal-editor-core stress` tries to break the engine.
 
 ## Decisions taken in the owner's place
 
