@@ -20,10 +20,20 @@ impl Editor {
         let Key::Char(kind) = command.key else { return };
         let mut text = String::new();
         if kind == ':' {
-            if let Some((_, start)) = self.visual {
+            if let Some((mode, start)) = self.visual {
                 text.push_str("'<,'>");
                 self.leave_visual();
-                self.cursor = self.cursor.min(start);
+                let end = self.cursor;
+                self.cursor = start.min(end);
+                match mode {
+                    'V' if start.line <= end.line => self.cursor.col = 0,
+                    '\x16' => {
+                        let left = self.block_edges(start).0.min(self.block_edges(end).0);
+                        self.go_to_column(left);
+                    }
+                    _ => {}
+                }
+                self.want_cursor = true;
             } else if command.operator.is_none() && command.count > 0 {
                 text.push('.');
                 if command.count > 1 {

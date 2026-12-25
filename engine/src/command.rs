@@ -5,6 +5,7 @@ use crate::operator::Span;
 use crate::register::{Paste, is_register};
 use crate::text::{MAX, Pos, at_column, before, char_at, head, is_blank, len_at};
 use crate::undo::Area;
+use crate::visual::Size;
 use crate::{Editor, Key};
 
 /// A whole command. dw, "a3dd, gg and fx all fit in here.
@@ -13,11 +14,11 @@ pub(crate) struct Command {
     pub register: Option<char>,
     /// 0 if none was given. 2d3w has 6.
     pub count: usize,
-    /// d c y < >, and ~ u U for the three that change case
+    /// d c y < >, ~ u U for the three that change case, and on a selection also J, j for gJ, r, I and A
     pub operator: Option<char>,
     /// v, V or CTRL-V between an operator and its motion
     pub force: Option<char>,
-    /// g z [ or ]
+    /// g z [ or ], or i or a for a text object
     pub prefix: Option<char>,
     pub key: Key,
     /// dd, yy and the like, or an operator on a selection: there is no motion.
@@ -50,7 +51,9 @@ pub(crate) struct Repeat {
     pub command: Command,
     pub keys: Vec<Key>,
     /// The line behind / ? or : if the motion is one of these
-    line: String,
+    pub line: String,
+    /// How much was selected, if it was a selection
+    pub size: Option<Size>,
 }
 
 /// The last f, F, t or T.
@@ -134,7 +137,8 @@ pub(crate) fn literal(keys: &[Key]) -> Option<(Result<char, Key>, usize)> {
     None
 }
 
-fn parse(keys: &[Key], selecting: bool) -> Parsed {
+/// names says whether q is followed by the name of a register, as it is when it starts to record.
+fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
     let mut c = Command::of(Key::Esc);
     let mut at = 0;
     loop {
@@ -207,10 +211,23 @@ fn parse(keys: &[Key], selecting: bool) -> Parsed {
         } else {
             k
         };
+        if matches!(k, 'i' | 'a') && c.prefix.is_none() && (selecting || c.operator.is_some()) {
+            return match keys.get(at) {
+                None => wait(&c, true),
+                Some(kind @ Key::Char(_)) => {
+                    (c.prefix, c.key) = (Some(k), *kind);
+                    Parsed::Command(c)
+                }
+                _ => Parsed::Wrong,
+            };
+        }
         let operator = match (c.prefix, k) {
             (None, 'd' | 'c' | 'y' | '<' | '>') => Some(k),
-            (None, 'x') if selecting => Some('d'),
-            (None, 's') if selecting => Some('c'),
+            (None, 'x' | 'X' | 'D') if selecting => Some('d'),
+            (None, 's' | 'S' | 'C' | 'R') if selecting => Some('c'),
+            (None, 'Y') if selecting => Some('y'),
+            (None, 'J' | 'I' | 'A') if selecting => Some(k),
+            (Some('g'), 'J') if selecting => Some('j'),
             (None, '~' | 'u' | 'U') if selecting || c.operator == Some(k) => Some(k),
             (Some('g'), '~' | 'u' | 'U') => Some(k),
             (Some('z'), 'y') => Some('z'),
@@ -231,7 +248,11 @@ fn parse(keys: &[Key], selecting: bool) -> Parsed {
             c.force = Some(k);
             continue;
         }
-        if c.prefix.is_none() && matches!(k, 'f' | 'F' | 't' | 'T' | 'r') {
+        let by_mark = matches!(k, '\'' | '`') && matches!(c.prefix, None | Some('g'));
+        if by_mark
+            || c.prefix.is_none() && matches!(k, 'f' | 'F' | 't' | 'T' | 'r' | 'm' | '@')
+            || k == 'q' && names && c.operator.is_none()
+        {
             let Some(arg) = keys.get(at) else {
                 return Parsed::Waiting(Waiting {
                     operator: c.force.or(c.operator).or((k == 'r').then_some(k)),
@@ -246,6 +267,9 @@ fn parse(keys: &[Key], selecting: bool) -> Parsed {
                 c.arg = value.ok();
             } else {
                 c.arg = char_of(*arg).filter(|_| *arg != Key::Esc);
+            }
+            if selecting && k == 'r' {
+                (c.operator, c.whole) = (Some('r'), true);
             }
             return if c.arg.is_some() {
                 Parsed::Command(c)
@@ -281,16 +305,21 @@ fn shorthand(mut c: Command, k: char) -> Parsed {
 }
 
 impl Editor {
+    fn parse(&self) -> Parsed {
+        let names = self.macros.recording.is_none() && !self.macros.runs;
+        parse(&self.typed, self.visual.is_some(), names)
+    }
+
     /// The command that is not finished, if there is one.
     pub(crate) fn unfinished(&self) -> Option<Waiting> {
-        match parse(&self.typed, self.visual.is_some()) {
+        match self.parse() {
             Parsed::Waiting(w) if !self.typed.is_empty() => Some(w),
             _ => None,
         }
     }
 
     pub(crate) fn command_key(&mut self) {
-        let command = match parse(&self.typed, self.visual.is_some()) {
+        let command = match self.parse() {
             Parsed::Waiting(_) => return,
             Parsed::Wrong => None,
             Parsed::Command(c) => Some(c),
@@ -366,8 +395,13 @@ impl Editor {
             (Some('g'), Key::Char('n' | 'N')) => {
                 self.select_match(&c);
             }
-            (None, Key::Char(mode @ ('v' | 'V'))) => self.visual = Some((mode, self.cursor)),
-            (None, Key::Ctrl('v')) => self.visual = Some(('\x16', self.cursor)),
+            (None, Key::Char(mode @ ('v' | 'V'))) => self.start_visual(mode, c.count),
+            (None, Key::Ctrl('v' | 'q')) => self.start_visual('\x16', c.count),
+            (Some('g'), Key::Char('v')) => self.select_again(),
+            (None, Key::Char('m')) => self.set_mark(c.arg),
+            (None, Key::Char('q')) => self.record_macro(c.arg),
+            (None, Key::Char('@')) => self.play(c.arg, n),
+            (None, Key::Char('Q')) => self.play_recorded(n),
             _ => {
                 if self.motion(&c, repeating).is_none() {
                     self.fail();
@@ -381,6 +415,7 @@ impl Editor {
             command,
             keys: Vec::new(),
             line: self.line.clone(),
+            size: None,
         });
     }
 
@@ -400,7 +435,10 @@ impl Editor {
             self.push_keys(&last.keys, 1);
         }
         self.line = last.line;
-        self.run(last.command, true);
+        match last.size {
+            Some(size) => self.repeat_visual(last.command, size),
+            None => self.run(last.command, true),
+        }
         self.line.clear();
     }
 
@@ -414,12 +452,15 @@ impl Editor {
             if self.select_match(&c)
                 && let Some((mode, start)) = self.visual
             {
+                self.run_visual(Command { count: 0, ..c }, mode, start);
                 if operator != 'y' {
                     self.remember(c);
                 }
-                self.run_visual(Command { count: 0, ..c }, mode, start);
             }
             return;
+        }
+        if operator == 'd' && c.prefix.is_none() && matches!(c.key, Key::Char('o' | 'p')) {
+            return self.error("There is nothing to compare with");
         }
         let trims = operator == 'z';
         if trims {
@@ -438,6 +479,7 @@ impl Editor {
         let Some(mut moved) = moved else {
             return self.fail();
         };
+        let from = moved.start.unwrap_or(from);
         match c.force {
             Some('v') => {
                 moved.inclusive = moved.shape != Shape::Lines && !moved.inclusive;
@@ -462,6 +504,7 @@ impl Editor {
                 mode: '\x16',
                 start: from,
                 end: self.cursor,
+                want: self.want,
             });
         }
         self.cursor = start;
@@ -480,7 +523,17 @@ impl Editor {
             && start == end
             && (!span.inclusive || (operator == 'y' && end.col >= last.len()));
         if span.shape == Shape::Block {
-            self.square(&mut span);
+            self.square(&mut span, None);
+            self.last_size = Some(Size {
+                mode: '\x16',
+                lines: span.lines(),
+                columns: if span.to_line_end {
+                    MAX
+                } else {
+                    span.right + 1 - span.left
+                },
+                count: c.count,
+            });
         } else {
             // The mark at the end stands on the last byte of the last character.
             if span.inclusive && len_at(last, end.col) > 1 {
@@ -533,7 +586,6 @@ impl Editor {
             Some((start, end)) => {
                 self.visual = Some(('v', start));
                 self.cursor = end;
-                self.want_cursor = true;
             }
             None => self.fail(),
         }
@@ -547,11 +599,15 @@ impl Editor {
             .all(is_blank)
     }
 
-    /// The corners and the screen columns of a block between two places.
-    fn square(&mut self, span: &mut Span) {
+    /// The corners and the screen columns of a block between two places, or of one as wide as the last.
+    pub(crate) fn square(&mut self, span: &mut Span, columns: Option<usize>) {
         let (first, last) = (self.block_edges(span.start), self.block_edges(span.end));
         span.left = first.0.min(last.0);
         span.right = first.1.max(last.1);
+        if let Some(columns) = columns {
+            span.left = first.0;
+            span.right = (first.0 + columns - 1).min(MAX);
+        }
         span.to_line_end = self.want == MAX;
         if span.to_line_end {
             let ends = (span.start.line..=span.end.line)
@@ -564,95 +620,9 @@ impl Editor {
     }
 
     /// The first and the last screen column of the character at a place.
-    fn block_edges(&self, p: Pos) -> (usize, usize) {
+    pub(crate) fn block_edges(&self, p: Pos) -> (usize, usize) {
         let (first, after) = crate::text::columns(self.line(p.line), p.col);
         (first, if after > first { after - 1 } else { first })
-    }
-
-    // --- visual mode, so far only what copying a selection needs ---
-
-    fn run_visual(&mut self, c: Command, mode: char, start: Pos) {
-        if let Some(operator) = c.operator {
-            let mut span = Span {
-                start: start.min(self.cursor),
-                end: start.max(self.cursor),
-                inclusive: true,
-                visual: true,
-                ..Span::default()
-            };
-            self.leave_visual();
-            self.cursor = span.start;
-            match mode {
-                'v' => {
-                    let line = self.line(span.end.line);
-                    if span.end.col >= line.len() {
-                        span.inclusive = false;
-                        if span.end.line < self.last() {
-                            span.end = Pos {
-                                line: span.end.line + 1,
-                                col: 0,
-                            };
-                        }
-                    } else {
-                        span.end.col += len_at(line, span.end.col) - 1;
-                    }
-                    span.empty = span.start == span.end && !span.inclusive;
-                }
-                'V' => {
-                    span.shape = Shape::Lines;
-                    span.start.col = 0;
-                    span.end.col = self.line(span.end.line).len();
-                }
-                _ => {
-                    span.shape = Shape::Block;
-                    self.square(&mut span);
-                }
-            }
-            span.trims = operator == 'z';
-            self.apply(
-                if operator == 'z' { 'y' } else { operator },
-                c.register,
-                span,
-                c.count.max(1),
-            );
-            self.want_cursor = true;
-            return;
-        }
-        match (c.prefix, c.key) {
-            (None, Key::Esc | Key::Ctrl('c')) => {
-                self.leave_visual();
-                self.check_cursor();
-            }
-            (None, Key::Char('o')) => {
-                self.visual = Some((mode, self.cursor));
-                self.cursor = start;
-                self.want_cursor = true;
-            }
-            (None, Key::Char('v' | 'V') | Key::Ctrl('v')) => {
-                let new = char_of(c.key).unwrap_or('v');
-                if new == mode {
-                    self.leave_visual();
-                    self.check_cursor();
-                } else {
-                    self.visual = Some((new, start));
-                }
-            }
-            _ => {
-                if self.motion(&c, false).is_none() {
-                    self.fail();
-                }
-            }
-        }
-    }
-
-    pub(crate) fn leave_visual(&mut self) {
-        if let Some((mode, start)) = self.visual.take() {
-            self.marks.visual = Some(Area {
-                mode,
-                start,
-                end: self.cursor,
-            });
-        }
     }
 
     // --- commands that need no motion ---
@@ -811,7 +781,7 @@ impl Editor {
     }
 }
 
-fn paste_of(c: Command) -> Paste {
+pub(crate) fn paste_of(c: Command) -> Paste {
     let upper = c.key == Key::Char('P');
     Paste {
         before: if matches!(c.prefix, Some('[' | ']')) {
@@ -822,5 +792,6 @@ fn paste_of(c: Command) -> Paste {
         cursor_after: c.prefix == Some('g'),
         fix_indent: matches!(c.prefix, Some('[' | ']')),
         no_padding: c.prefix == Some('z'),
+        ..Paste::default()
     }
 }

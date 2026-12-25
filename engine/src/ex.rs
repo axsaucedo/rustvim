@@ -1,7 +1,7 @@
 //! Lines after a colon: ranges and the substitute command. Any other line is for the host.
 
 use crate::pattern::{Match, Pattern};
-use crate::search::{User, number, pattern_end};
+use crate::search::{User, number, read_until};
 use crate::text::{MAX, Pos, is_blank, len_at};
 use crate::{Editor, fold_case};
 
@@ -39,7 +39,7 @@ fn range_len(line: &str) -> usize {
             b'\\' if matches!(bytes.get(at + 1), Some(b'/' | b'?' | b'&')) => at += 2,
             b'/' | b'?' => {
                 let close = *b as char;
-                at += 1 + pattern_end(&line[at + 1..], close);
+                at += 1 + read_until(&line[at + 1..], close).1;
                 at += usize::from(at < bytes.len());
             }
             b' ' | b'\t' | b'0'..=b'9' | b'.' | b'$' | b'%' | b'-' | b'+' | b',' | b';' => at += 1,
@@ -81,6 +81,10 @@ impl Editor {
         let command = &body[range_len(body)..];
         let command = &command[start(command)..];
         let substitute = substitute_of(command);
+        // Neovim shows the first match while a pattern is typed.
+        if substitute.is_some_and(|(name, rest)| name == 's' && rest.starts_with('/')) {
+            self.see_column();
+        }
         if !command.is_empty() && substitute.is_none() {
             self.host = Some(line.to_string());
             return Some(());
@@ -208,6 +212,11 @@ impl Editor {
 
     /// g& does the last substitute on every line, with the last pattern of a search and the same flags.
     pub(crate) fn substitute_everywhere(&mut self) -> Option<()> {
+        // Here the flag e does not hide that there is no pattern.
+        if self.search.patterns == [None, None] {
+            self.error("No previous pattern");
+            return None;
+        }
         self.substitute_command('s', "//~/&", (1, self.last()))
     }
 
@@ -220,7 +229,7 @@ impl Editor {
     ) -> Option<()> {
         let close = text.chars().next().unwrap_or(' ');
         let mut rest = text;
-        let mut pattern = "";
+        let mut pattern = String::new();
         let mut from = if name == '~' {
             None
         } else {
@@ -235,8 +244,8 @@ impl Editor {
             }
             from = None;
             rest = &text[close.len_utf8()..];
-            let end = pattern_end(rest, close);
-            pattern = &rest[..end];
+            let end;
+            (pattern, end) = read_until(rest, close);
             rest = rest[end..].strip_prefix(close).unwrap_or("");
             let end = replacement_end(rest, close);
             let replacement = &rest[..end];
@@ -270,11 +279,16 @@ impl Editor {
             return None;
         }
         self.substitute.text = Some(replacement.clone());
-        let compiled = self.read_pattern(pattern, User::Substitute, from)?;
+        if !joins {
+            self.substitute.flags = flags;
+        }
+        if pattern.is_empty() && flags.quiet && self.search.patterns == [None, None] {
+            return None;
+        }
+        let compiled = self.read_pattern(&pattern, User::Substitute, from)?;
         if joins {
             return self.join_range(first, last);
         }
-        self.substitute.flags = flags;
         let replacement = self.fill_in_last(&replacement);
         let to_end = !is_new && self.want == MAX;
         self.substitute_lines(&compiled, &replacement, first, last, flags, to_end)
@@ -373,6 +387,8 @@ impl Editor {
                 self.set_jump();
                 matched = true;
             }
+            // Undo goes back to this place.
+            self.cursor.col = 0;
             // The new line grows in front of what is left of the old one.
             let mut new: Option<String> = None;
             let mut old = self.line(line).to_string();

@@ -9,6 +9,8 @@ pub(crate) struct Area {
     pub mode: char,
     pub start: Pos,
     pub end: Pos,
+    /// The wanted column, which is MAX after $.
+    pub want: usize,
 }
 
 /// The marks that move with the text. A mark on line 0 is not set.
@@ -78,7 +80,8 @@ impl Editor {
     }
 
     pub(crate) fn add_line(&mut self, after: usize, text: String) {
-        self.charge(text.len() + EACH);
+        // The lines below move up, which is quick but not free.
+        self.charge(text.len() + EACH + (self.last() - after) / 8);
         self.lines.insert(after, text);
         self.empty = false;
     }
@@ -126,8 +129,14 @@ impl Editor {
             gone(p, true);
         }
         if let Some(area) = &mut m.visual {
-            gone(&mut area.start, true);
-            gone(&mut area.end, true);
+            // These two stay on the line that takes the place of theirs.
+            for p in [&mut area.start, &mut area.end] {
+                if amount.is_none() && p.line >= first && p.line <= last {
+                    p.line = first;
+                } else {
+                    gone(p, true);
+                }
+            }
         }
     }
 
@@ -385,18 +394,7 @@ impl Editor {
             }
             let by = new as isize - old as isize;
             if by != 0 {
-                // The marks of the last selection stay on lines that go, other than after a delete.
-                let area = self.marks.visual;
                 self.move_marks(top + 1, top + old, None, by);
-                if let (Some(old_area), Some(new_area)) = (area, &mut self.marks.visual) {
-                    let gone = top + 1..=top + old;
-                    if gone.contains(&old_area.start.line) {
-                        new_area.start.line = old_area.start.line;
-                    }
-                    if gone.contains(&old_area.end.line) {
-                        new_area.end.line = old_area.end.line;
-                    }
-                }
                 for p in [&mut self.marks.start, &mut self.marks.end] {
                     if p.line > top + old {
                         p.line = p.line.saturating_add_signed(by);
@@ -421,11 +419,6 @@ impl Editor {
         let last = self.last();
         self.marks.start.line = self.marks.start.line.min(last);
         self.marks.end.line = self.marks.end.line.min(last);
-        if let Some(area) = &mut self.marks.visual {
-            area.start.line = area.start.line.min(last);
-            area.end.line = area.end.line.min(last);
-        }
-
         self.cursor = target.unwrap_or(Pos { line: MAX, col: 0 });
         self.cursor.line = self.cursor.line.min(last);
         if was_empty && self.lines == [""] {

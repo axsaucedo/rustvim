@@ -3,7 +3,7 @@
 use crate::Editor;
 use crate::motion::{CHARS, LINES, Moved, Step};
 use crate::pattern::{Match, Pattern};
-use crate::text::{MAX, Pos, before, char_at, class, columns, is_word, len_at};
+use crate::text::{MAX, Pos, before, char_at, class, is_word, len_at};
 
 /// Who used a pattern. An empty pattern means the last one of either, and some commands want their own.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,38 +59,36 @@ struct Hit {
     wrapped: bool,
 }
 
-/// The end of a pattern in front of the character that closes it, counted in bytes.
-pub(crate) fn pattern_end(text: &str, close: char) -> usize {
-    let mut set_until = 0;
-    let mut magic = ' ';
-    let mut chars = text.char_indices();
-    while let Some((i, c)) = chars.next() {
-        if i < set_until {
-            continue;
-        }
-        if c == close {
-            return i;
-        }
-        let mut set = c == '[' && magic != 'V';
-        let mut from = i + 1;
-        if c == '\\' {
-            match chars.next() {
-                Some((_, '[')) => {
-                    set = magic == 'V';
-                    from = i + 2;
-                }
-                Some((_, c @ ('v' | 'V'))) => magic = c,
+/// Reads a pattern up to the character that closes it, and says how many bytes that took. In ?x? it spells its own ? with a backslash.
+pub(crate) fn read_until(text: &str, close: char) -> (String, usize) {
+    let mut out = String::new();
+    let mut magic = true;
+    let mut at = 0;
+    while let Some(c) = text[at..].chars().next().filter(|c| *c != close) {
+        let mut set = c == '[' && magic;
+        let mut len = c.len_utf8();
+        if c == '\\'
+            && let Some(next) = text[at + 1..].chars().next()
+        {
+            len += next.len_utf8();
+            match next {
+                '?' if close == '?' => at += 1,
+                '[' => set = !magic,
+                'v' => magic = true,
+                'V' => magic = false,
                 _ => {}
             }
+            len -= usize::from(next == '?' && close == '?');
         }
         if set {
-            match crate::pattern::set_len(&text[from..]) {
-                Some(len) => set_until = from + len + 1,
-                None => return text.len(),
-            }
+            // The character that closes the pattern may stand in a set.
+            len =
+                crate::pattern::set_len(&text[at + len..]).map_or(text.len() - at, |n| len + n + 1);
         }
+        out.push_str(&text[at..at + len]);
+        at += len;
     }
-    text.len()
+    (out, at)
 }
 
 /// A number at the start of a text and what is behind it.
@@ -320,11 +318,8 @@ impl Editor {
             let mut left = None;
             if let Some(line) = &rest {
                 let close = if forward { '/' } else { '?' };
-                let end = pattern_end(line, close);
-                text = line[..end].to_string();
-                if close == '?' {
-                    text = unescape(&text);
-                }
+                let end;
+                (text, end) = read_until(line, close);
                 if !line.is_empty() {
                     let after = line[end..].strip_prefix(close).unwrap_or("");
                     let (offset, tail) = read_offset(after, in_range);
@@ -435,15 +430,11 @@ impl Editor {
             _ => !self.search.forward,
         };
         let typed = matches!(key, '/' | '?');
+        if typed {
+            self.see_column();
+        }
         let line = typed.then_some(line.as_str());
-        let Some(mut found) = self.search(line, forward, count, false) else {
-            // The wanted column was seen while the line was typed, where the cursor is at the start of a tab.
-            let column = columns(self.line(from.line), from.col).0;
-            if typed || self.want == column {
-                (self.want, self.want_cursor) = (column, false);
-            }
-            return None;
-        };
+        let mut found = self.search(line, forward, count, false)?;
         if !typed && !found.1 && self.cursor == from && found.0.shape != LINES.shape {
             // An offset at the end of the text can lead back to the same place.
             found = self.search(line, forward, count + 1, false)?;
@@ -481,6 +472,43 @@ impl Editor {
         let found = self.search(Some(&text), key == '*', count, false)?;
         self.check_cursor();
         Some(found.0)
+    }
+
+    /// * and # look for the selected text as it is.
+    pub(crate) fn search_selected(&mut self, forward: bool, count: usize, mode: char, start: Pos) {
+        let cursor = self.cursor;
+        let (from, to) = (start.min(cursor), start.max(cursor));
+        let span = self.selected(mode, from, to, None);
+        let mut lines = self.copy(&span).lines;
+        if span.end.line > to.line {
+            // The line end behind the last character does not count.
+            lines.pop();
+        }
+        self.cursor = cursor;
+        self.leave_visual();
+        self.check_cursor();
+        self.old_column = None;
+        self.want_cursor = true;
+        let text = lines.join("\n").len();
+        if text == 0 || !self.charge(text) {
+            return;
+        }
+        let escaped: Vec<String> = lines.iter().map(|l| l.replace('\\', "\\\\")).collect();
+        let text = format!("\\V{}", escaped.join("\\n"));
+        self.search.patterns[0] = Some(text.clone());
+        self.registers.set('/', text);
+        (self.search.last, self.search.forward) = (User::Search, forward);
+        self.search.offset = Offset::default();
+        // Backwards from the end of the selection, the first match is the selection.
+        let behind = match mode {
+            'V' => cursor.col > 0 || cursor.line > start.line,
+            'v' => cursor > start,
+            _ => cursor.line > start.line || cursor.col > start.col,
+        };
+        let count = count + usize::from(!forward && behind);
+        if self.search_motion('n', count).is_none() {
+            self.fail();
+        }
     }
 
     /// The word under the cursor or behind it, or else anything that is not blank.
@@ -581,28 +609,6 @@ fn behind(text: &str, m: &Match) -> usize {
     } else {
         m.end.col
     }
-}
-
-/// In ?x? the pattern spells its own ? with a backslash.
-fn unescape(text: &str) -> String {
-    let mut out = String::new();
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            match chars.next() {
-                Some('?') => {}
-                next => {
-                    out.push(c);
-                    out.extend(next);
-                    continue;
-                }
-            }
-            out.push('?');
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 /// Reads e+1, -2 and the like. In a range only a number of lines may stand there.

@@ -6,13 +6,17 @@ mod cmdline;
 mod command;
 mod ex;
 mod insert;
+mod macros;
+mod marks;
 mod motion;
+mod object;
 mod operator;
 mod pattern;
 mod register;
 mod search;
 mod text;
 mod undo;
+mod visual;
 
 use command::{Find, Repeat};
 use insert::Insert;
@@ -106,6 +110,8 @@ pub struct Editor {
     returns: bool,
     /// The mode and the start of a visual selection.
     visual: Option<(char, Pos)>,
+    /// How much was selected last, for a count in front of v.
+    last_size: Option<visual::Size>,
     find: Option<Find>,
     repeat: Option<Repeat>,
     /// While a line is typed after : / or ?
@@ -113,6 +119,7 @@ pub struct Editor {
     /// That line once it is done, for the command that wanted it.
     line: String,
     search: search::Search,
+    macros: macros::Macros,
     substitute: ex::Substitute,
     /// A line for the host.
     host: Option<String>,
@@ -158,11 +165,13 @@ impl Editor {
             back: None,
             returns: false,
             visual: None,
+            last_size: None,
             find: None,
             repeat: None,
             cmdline: None,
             line: String::new(),
             search: search::Search::default(),
+            macros: macros::Macros::default(),
             substitute: ex::Substitute::default(),
             host: None,
             message: None,
@@ -180,9 +189,20 @@ impl Editor {
         self.text_changed = false;
         self.steps = STEPS;
         self.by_hand = true;
+        if let Some((_, keys)) = &mut self.macros.recording {
+            keys.push(key);
+        }
         self.take(key);
         self.by_hand = false;
-        while let Some(key) = self.pushed.pop_front() {
+        loop {
+            let key = if let Some(key) = self.pushed.pop_front() {
+                key
+            } else if let Some(key) = self.macros.playing.pop_front() {
+                self.macros.runs = true;
+                key
+            } else {
+                break;
+            };
             // Most keys walk over their line once.
             if !self.charge(EACH + self.line(self.cursor.line).len() / 8) {
                 self.stop();
@@ -190,6 +210,9 @@ impl Editor {
             }
             self.take(key);
         }
+        self.macros.runs = false;
+        // What was seen of the column counts only while the cursor stays there.
+        self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
     }
 
     /// Takes work off what the typed key may set off. False if that is used up. Called before anything is written, and the answer matters
@@ -203,7 +226,7 @@ impl Editor {
     /// Ends everything as CTRL-C does, since the command takes too long.
     fn stop(&mut self) {
         self.typed.clear();
-        self.pushed.clear();
+        self.fail();
         if self.insert.is_some() {
             self.plain_key(Key::Ctrl('c'));
         }
@@ -260,6 +283,7 @@ impl Editor {
     /// The command failed, so what was to come after it does not.
     fn fail(&mut self) {
         self.pushed.clear();
+        self.macros.playing.clear();
     }
 
     fn error(&mut self, message: &str) {
@@ -284,15 +308,15 @@ impl Editor {
         if let Some(insert) = &self.insert {
             return if insert.replace { "R" } else { "i" };
         }
-        if let Some((mode, _)) = self.visual {
+        let operator = self.unfinished().and_then(|w| w.operator);
+        if let Some((mode, _)) = self.visual.filter(|_| operator != Some('r')) {
             return match mode {
                 'v' => "v",
                 'V' => "V",
                 _ => "\x16",
             };
         }
-        let waiting = self.unfinished();
-        match waiting.and_then(|w| w.operator) {
+        match operator {
             Some('r') => "R",
             Some('v') => "nov",
             Some('V') => "noV",
@@ -411,6 +435,13 @@ impl Editor {
         self.insert.is_some() || self.back.is_some() || self.visual.is_some()
     }
 
+    /// While a pattern is typed Neovim sees the cursor at the start of a tab, and it goes on with that until the cursor moves.
+    fn see_column(&mut self) {
+        let column = columns(self.line(self.cursor.line), self.cursor.col).0;
+        self.old_column = Some((self.cursor, column));
+        self.want_cursor = true;
+    }
+
     /// The screen column of the cursor. On a tab it is the last one, but the first while typing or selecting.
     fn cursor_column(&self) -> usize {
         if let Some((at, column)) = self.old_column
@@ -421,7 +452,7 @@ impl Editor {
         let line = self.line(self.cursor.line);
         let (first, after) = columns(line, self.cursor.col);
         let on_tab = line.as_bytes().get(self.cursor.col) == Some(&b'\t');
-        if on_tab && self.insert.is_none() && self.visual.is_none() {
+        if on_tab && self.insert.is_none() && self.visual.is_none_or(|(_, p)| p < self.cursor) {
             after - 1
         } else {
             first

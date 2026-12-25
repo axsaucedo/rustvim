@@ -2,7 +2,7 @@
 
 use crate::command::char_of;
 use crate::insert::special_name;
-use crate::text::{Pos, before, char_at, columns, len_at, width};
+use crate::text::{Pos, at_column, before, char_at, columns, len_at, width};
 use crate::{EACH, Editor, Key};
 use std::collections::BTreeMap;
 
@@ -104,6 +104,26 @@ impl Registers {
         );
     }
 
+    /// Writes a macro, which "" does not follow.
+    pub fn record(&mut self, name: char, text: String) {
+        let (kind, last) = (RegisterKind::Chars, self.last);
+        let lines = vec![text];
+        self.write(name, Register { kind, lines });
+        self.last = last;
+    }
+
+    /// The text of a register with its line ends.
+    pub fn text(&self, name: char) -> String {
+        self.get(Some(name)).map_or(String::new(), |r| {
+            let end = if r.kind == RegisterKind::Lines {
+                "\n"
+            } else {
+                ""
+            };
+            r.lines.join("\n") + end
+        })
+    }
+
     pub fn get(&self, name: Option<char>) -> Option<&Register> {
         let name = name.filter(|n| *n != '"').or(self.last).unwrap_or('0');
         self.named.get(&name.to_ascii_lowercase())
@@ -139,10 +159,26 @@ pub(crate) struct Paste {
     pub fix_indent: bool,
     /// The lines of a block are not filled up with blanks.
     pub no_padding: bool,
+    /// It takes the place of a selection of this mode.
+    pub over: Option<char>,
+    /// Whole lines go below the block that was selected.
+    pub below_block: bool,
 }
 
 impl Editor {
     pub(crate) fn paste(&mut self, name: Option<char>, count: usize, how: Paste) {
+        let register = self.registers.get(name).cloned();
+        self.paste_text(name, register, count, how);
+    }
+
+    /// Puts in the text of a register that was read before.
+    pub(crate) fn paste_text(
+        &mut self,
+        name: Option<char>,
+        register: Option<Register>,
+        count: usize,
+        mut how: Paste,
+    ) {
         (self.marks.start, self.marks.end) = (self.cursor, self.cursor);
         if name == Some('.') {
             return self.paste_inserted(count, how);
@@ -156,7 +192,7 @@ impl Editor {
         let register = if name == Some('_') {
             Some(nothing)
         } else {
-            self.registers.get(name).cloned()
+            register
         };
         let Some(register) = register.filter(|r| !r.lines.is_empty()) else {
             return self.error(&format!("Nothing in register {}", name.unwrap_or('"')));
@@ -166,8 +202,14 @@ impl Editor {
             return self.stop();
         }
         match register.kind {
+            _ if how.over == Some('V') => self.paste_lines(&register.lines, count, how),
             RegisterKind::Block(wide) => self.paste_block(&register.lines, wide, count, how),
-            RegisterKind::Lines => self.paste_lines(&register.lines, count, how),
+            RegisterKind::Lines => {
+                if how.over.is_some() {
+                    how.before = self.split_for_lines(how);
+                }
+                self.paste_lines(&register.lines, count, how);
+            }
             RegisterKind::Chars => self.paste_chars(&register.lines, count, how),
         }
         self.want_cursor = true;
@@ -183,6 +225,10 @@ impl Editor {
         self.push_keys(&end[..1 + usize::from(how.cursor_after)], 1);
         if self.push_keys(&keys, count) {
             self.push_keys(&[Key::Char(if how.before { 'i' } else { 'a' })], 1);
+        }
+        // The key of its mode ends a selection.
+        if let Some((mode, _)) = self.visual {
+            self.push_keys(&[key_of(mode)], 1);
         }
     }
 
@@ -207,11 +253,24 @@ impl Editor {
                 self.marks.end = self.cursor;
                 return;
             }
+            // Over a selection of more lines it goes into each of them.
+            let last_line = self.lines_pasted_over(how);
+            if !self.charge(all.len().saturating_mul(last_line - line)) {
+                return self.stop();
+            }
+            let column = columns(self.line(line), col).0;
             self.splice(Pos { line, col }, 0, &all);
+            for line in line + 1..=last_line {
+                let text = self.line(line);
+                let col = at_column(text, column, true);
+                if columns(text, col).0 >= column {
+                    self.splice(Pos { line, col }, 0, &all);
+                }
+            }
             let end = col + all.len();
             let last = before(self.line(line), end);
             self.marks.end = Pos { line, col: last };
-            self.cursor.col = if how.cursor_after || self.past_end() {
+            self.cursor.col = if how.cursor_after || self.insert.is_some() || self.back.is_some() {
                 end
             } else {
                 last
@@ -230,9 +289,7 @@ impl Editor {
         self.set_line(line, head);
         self.lines.splice(line..line, new);
         let all = added * count;
-        if line + all < self.last() {
-            self.move_marks(line + 1, usize::MAX, Some(all as isize), 0);
-        }
+        self.move_marks(line + 1, usize::MAX, Some(all as isize), 0);
         self.changed(line, col);
         let mut cut = 0;
         if how.fix_indent {
@@ -290,9 +347,7 @@ impl Editor {
             line: after + 1,
             col: 0,
         };
-        if after + all < self.last() {
-            self.move_marks(after + 1, usize::MAX, Some(all as isize), 0);
-        }
+        self.move_marks(after + 1, usize::MAX, Some(all as isize), 0);
         self.changed(after + 1, 0);
         let text = &lines[lines.len() - 1];
         // On the first byte of the last character, less what the indent lost.

@@ -74,8 +74,6 @@ pub(crate) struct Pattern {
     ignore_case: Option<bool>,
     /// A group that is matched again makes a failure depend on more than the place.
     has_same: bool,
-    /// Only characters, which then do not match in front of a mark.
-    plain: bool,
     loops: usize,
 }
 
@@ -150,15 +148,11 @@ impl Pattern {
         if r.peek().is_some() {
             return Err("Unmatched ) in the pattern".into());
         }
-        let plain = nodes.iter().all(|n| {
-            matches!(n, Node::One(Cell { kind: Kind::Literal(c), line_end: false }) if c.chars().count() == 1)
-        });
         nodes.push(Node::Found);
         Ok(Pattern {
             nodes,
             ignore_case: r.ignore_case,
             has_same: r.has_same,
-            plain,
             loops: r.loops,
         })
     }
@@ -882,6 +876,14 @@ impl Run<'_> {
             *self.steps -= STEP;
             let go = |on: bool| on.then_some((at + 1, p));
             let next = match &pattern.nodes[at] {
+                Node::Found
+                    if at + 1 == pattern.nodes.len()
+                        && p.col > 0
+                        && combining(char_at(self.line(p), p.col)) =>
+                {
+                    // A match does not end between a character and its marks.
+                    None
+                }
                 Node::Found => {
                     if kept[1].line == 0 {
                         kept[1] = p;
@@ -1049,17 +1051,14 @@ impl Pattern {
             kept[0] = start;
             if run.run(0, start, &mut kept, &mut failed)? {
                 let end = kept[1].max(kept[0]);
-                if !(self.plain && combining(char_at(run.line(end), end.col))) {
-                    let group = |n: usize| {
-                        Some((kept[2 * n], kept[2 * n + 1]))
-                            .filter(|(a, b)| a.line > 0 && b.line > 0)
-                    };
-                    return Ok(Some(Match {
-                        start: kept[0],
-                        end,
-                        groups: (1..10).map(group).collect(),
-                    }));
-                }
+                let group = |n: usize| {
+                    Some((kept[2 * n], kept[2 * n + 1])).filter(|(a, b)| a.line > 0 && b.line > 0)
+                };
+                return Ok(Some(Match {
+                    start: kept[0],
+                    end,
+                    groups: (1..10).map(group).collect(),
+                }));
             }
             col += len_at(text, col).max(1);
         }
