@@ -47,6 +47,9 @@ fn main() -> ExitCode {
 /// How long keys are read in one go. A paste is one picture then, and a long one still shows that something happens.
 const TOGETHER: Duration = Duration::from_millis(16);
 
+/// The time between two pictures while something moves.
+const FRAME: Duration = Duration::from_millis(16);
+
 struct Session {
     editor: Editor,
     file: File,
@@ -84,6 +87,9 @@ impl Session {
             };
             let (grid, cursor) = view.draw((size.0.into(), size.1.into()), &self.editor, &facts);
             screen.show(grid, cursor)?;
+            if view.moves() && !poll(FRAME)? {
+                continue;
+            }
             let start = Instant::now();
             loop {
                 match read()? {

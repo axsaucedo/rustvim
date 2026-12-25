@@ -4,6 +4,7 @@ use crate::look::{Look, Part};
 use crate::screen::{Grid, Style};
 use engine::{Editor, cells};
 use std::ops::Range;
+use std::time::Instant;
 
 const BLOCK: u8 = 2;
 const UNDERLINE: u8 = 4;
@@ -23,6 +24,9 @@ pub struct Facts<'a> {
     pub message: Option<&'a Message>,
 }
 
+/// How long the piece of the mode takes to its new width and colour.
+const MOVE: f64 = 0.2;
+
 pub struct View {
     look: Look,
     /// The first line and the first column that are seen, from 0.
@@ -30,12 +34,23 @@ pub struct View {
     left: usize,
     width: usize,
     mode: &'static str,
+    /// The width and the colour of its piece: at the start of the motion, now, and at its end.
+    from: [f64; 4],
+    piece: [f64; 4],
+    to: [f64; 4],
+    since: Instant,
 }
 
 impl View {
     pub fn new() -> View {
+        let look = Look::new();
+        let piece = shape_of(look, "NORMAL");
         View {
-            look: Look::new(),
+            look,
+            from: piece,
+            piece,
+            to: piece,
+            since: Instant::now(),
             top: 0,
             left: 0,
             width: 0,
@@ -63,6 +78,23 @@ impl View {
         };
     }
 
+    pub fn moves(&self) -> bool {
+        self.piece != self.to
+    }
+
+    /// Fast at first, then settling. The mode has changed already, only its piece is on the way.
+    fn step(&mut self) {
+        let to = shape_of(self.look, self.mode);
+        if to != self.to {
+            (self.from, self.to, self.since) = (self.piece, to, Instant::now());
+        }
+        let left = (1.0 - self.since.elapsed().as_secs_f64() / MOVE).max(0.0);
+        self.piece = match left {
+            0.0 => to, // exactly, or it would never be there
+            _ => std::array::from_fn(|i| to[i] - (to[i] - self.from[i]) * left.powi(4)),
+        };
+    }
+
     /// The picture, and the cursor in it with its shape.
     pub fn draw(
         &mut self,
@@ -70,6 +102,7 @@ impl View {
         editor: &Editor,
         facts: &Facts,
     ) -> (Grid, (usize, usize, u8)) {
+        self.step();
         let mut grid = Grid::new(width, height);
         let rows = height.saturating_sub(2);
         let (line, byte) = editor.cursor();
@@ -143,8 +176,9 @@ impl View {
         let changed = if facts.changed { " [+]" } else { "" };
         let recording = editor.recording();
         let recording = recording.map_or(String::new(), |name| format!("  recording @{name}"));
-        let end = columns(self.mode) + 2;
-        let piece = look.piece(look.lead(self.mode));
+        let [end, r, g, b] = self.piece.map(|n| n.round());
+        let end = end as usize;
+        let piece = look.piece((r as u8, g as u8, b as u8));
         grid.fill(y, 0..end, piece);
         grid.text(y, 1..end, 0, self.mode, |_, _| piece);
         let right = width.saturating_sub(place.len()).max(end);
@@ -219,6 +253,12 @@ impl View {
             }
         }
     }
+}
+
+/// The width of the piece of a mode and its colour, as numbers that can be on the way to others.
+fn shape_of(look: Look, mode: &str) -> [f64; 4] {
+    let (r, g, b) = look.lead(mode);
+    [columns(mode) as f64 + 2.0, r.into(), g.into(), b.into()]
 }
 
 fn columns(text: &str) -> usize {

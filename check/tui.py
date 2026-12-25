@@ -36,7 +36,7 @@ class Term:
             if s[i] != "\x1b": self.put(s[i]); i += 1; continue
             m = re.compile(r"\x1b\[([?]?)([0-9;]*)( ?)([a-zA-Z])").match(s, i)
             if not m:
-                if len(s) - i < 30: break  # the rest of it is still to come
+                if len(s) - i < 60: break  # the rest of it is still to come
                 raise RuntimeError("unknown escape code %r" % s[i:i + 20])
             self.code(m[1], [int(n or 0) for n in m[2].split(";")], m[3] + m[4]); i = m.end()
         self.rest = s[i:]
@@ -366,6 +366,21 @@ def colours():
         yield "%s: the raw output has %s colour" % (where, "no" if plain else "exact"), (b"[38;" in m.raw or b";38;" in m.raw) != plain
 
 
+def motion():
+    path("motion", b"text\n"); m = Modal("motion"); m.ready(); m.settle()
+    seen, start = [], time.time(); m.type("ia")
+    while m.pump(0.3): seen.append((time.time() - start, m.term.cells[22][0][1][1], m.term.row(0)))
+    between = {g for _, g, _ in seen} - {PURPLE, BLUE}
+    yield "the piece of the mode goes to its colour in steps", len(between) > 2 and seen[-1][1] == BLUE and m.term.row(22).startswith(" INSERT   motion")
+    yield "in 200 ms, and then nothing is drawn: %d ms" % (seen[-1][0] * 1000), 0.1 < seen[-1][0] < 0.35
+    yield "a key does not wait for it", any(text == "atext" and ground != BLUE for _, ground, text in seen)
+    x = lambda: m.term.row(22).index("motion")
+    seen = {x()}; m.type("<C-o>")
+    while m.pump(0.3): seen.add(x())
+    yield "it goes to its width, and the name with it", seen >= {10, 11, 12} and x() == 12
+    m.type("<Esc>:q!<CR>"); m.end()
+
+
 def selection():
     f = path("select", "one two\n\n\tx日本y\nlonger line here\n".encode()); m = Modal(f); m.ready()
     def lit(*rows):
@@ -383,7 +398,7 @@ def selection():
     m.type(":q!<CR>"); m.end()
 
 
-RULES = [opening, leaving, saving, screen, size, colours, selection]
+RULES = [opening, leaving, saving, screen, size, colours, motion, selection]
 
 
 def results():
