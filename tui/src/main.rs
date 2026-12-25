@@ -2,6 +2,7 @@
 
 mod file;
 mod keys;
+mod look;
 mod screen;
 mod view;
 

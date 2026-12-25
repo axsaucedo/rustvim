@@ -333,7 +333,57 @@ def size():
     m.type(":q<CR>"); m.end()
 
 
-RULES = [opening, leaving, saving, screen, size]
+# research/look.md, written out here again on purpose: a check that reads the colours from the program would prove nothing.
+NEON, DEEP = (184, 44, 255), (55, 13, 77)
+PURPLE, BLUE, PINK, BAR, CHOSEN, RED = (168, 112, 255), (0, 176, 255), (255, 94, 135), (30, 20, 48), (50, 34, 77), (255, 92, 92)
+BRIGHT, NAME, DIM = (230, 230, 230), (176, 176, 186), (150, 150, 150)
+
+
+def colours():
+    path("colours", b"one two\nthree\n"); f = "./colours"
+    for where, env in (("in a ph pane", {"PH_PANE": "1"}), ("elsewhere", {}), ("with NO_COLOR", {"NO_COLOR": "1"})):
+        pane, plain = "PH_PANE" in env, "NO_COLOR" in env
+        m = Modal(f, env=env); m.ready(); m.settle()
+        style = lambda text, y=22: m.term.cells[y][m.term.row(y).index(text)][1]
+        grounds = {s[1] for _, s in m.term.cells[22]}
+        for keys, word, colour in (("", "NORMAL", PURPLE), ("i", "INSERT", BLUE), ("<Esc>R", "REPLACE", BLUE), ("<Esc>v", "VISUAL", PINK), ("<Esc>:", "COMMAND", PURPLE), ("<Esc>", "NORMAL", PURPLE)):
+            m.type(keys); m.until(lambda: word in m.status()); m.settle()
+            want = PLAIN if plain else (NEON, DEEP, True, False) if pane else (BAR, colour, True, False)
+            yield "%s: the piece of %s" % (where, word), style(word) == want
+        yield "%s: the ground of the status line" % where, grounds == ({None} if plain else {DEEP} if pane else {BAR, PURPLE})
+        m.type("qaA!<Esc>:nope<CR>"); m.says("nope"); m.settle()
+        bar = None if plain else DEEP if pane else BAR
+        for text, own, neon in (("./", DIM, BRIGHT), ("colours", NAME, BRIGHT), ("[+]", PINK, NEON), ("recording @a", BLUE, NEON), ("2 lines", DIM, BRIGHT), ("1:8", BRIGHT, BRIGHT)):
+            yield "%s: %s in the status line" % (where, text), style(text)[:2] == (None if plain else neon if pane else own, bar)
+        yield "%s: an error is red" % where, style("nope", 23) == (PLAIN if plain else (RED, None, False, False))
+        m.type(":x"); m.until(lambda: m.message() == ":x")
+        yield "%s: the sign in front of a typed line" % where, style(":", 23)[0] == (None if plain else NEON if pane else PURPLE)
+        m.type("<Esc>jv"); m.until(lambda: "VISUAL" in m.status()); m.settle()
+        yield "%s: what is selected" % where, m.term.cells[1][m.term.x][1] == ((None, None, False, True) if plain else (BRIGHT, DEEP if pane else CHOSEN, False, False))
+        used = {c for row in m.term.cells for _, s in row for c in s[:2]} - {None}
+        yield "%s: no other colour on the screen" % where, used <= (set() if plain else {NEON, DEEP, BRIGHT} if pane else {BAR, CHOSEN, PURPLE, BLUE, PINK, BRIGHT, NAME, DIM})
+        m.type("<Esc>:q!<CR>"); m.end()
+        yield "%s: the raw output has %s colour" % (where, "no" if plain else "exact"), (b"[38;" in m.raw or b";38;" in m.raw) != plain
+
+
+def selection():
+    f = path("select", "one two\n\n\tx日本y\nlonger line here\n".encode()); m = Modal(f); m.ready()
+    def lit(*rows):
+        """Whether these columns of the first rows stand on the ground of the selection, and nothing else does."""
+        return m.until(lambda: [[x for x in range(80) if m.term.cells[y][x][1][1] == CHOSEN] for y in range(5)] == [list(r) for r in rows] + [[]] * (5 - len(rows)))
+    m.type("wvh"); yield "v from the right to the left", lit(range(3, 5))
+    m.type("<Esc>0vl"); yield "v to the right", lit(range(0, 2))
+    m.type("jj"); yield "v over lines, their ends and a tab", lit(range(8), range(1), range(8))
+    m.type("l"); yield "one more", lit(range(8), range(1), range(9))
+    m.type("l"); yield "a wide character is selected as a whole", lit(range(8), range(1), range(11))
+    m.type("V"); yield "V takes whole lines and their ends", lit(range(8), range(1), range(15))
+    m.type("<Esc>gg0l<C-v>jjj"); yield "a block has its columns in every line that is long enough", lit(*[range(1, 2), [], range(1, 2), range(1, 2)])
+    m.type("<Esc>gg0<C-v>jjj$"); yield "a block to the ends of its lines", lit(range(7), [], range(14), range(16))
+    m.type("<Esc>"); yield "and nothing after it", lit()
+    m.type(":q!<CR>"); m.end()
+
+
+RULES = [opening, leaving, saving, screen, size, colours, selection]
 
 
 def results():
