@@ -1,22 +1,24 @@
 # Status
 
-Run `2026-12-24-modal-editor-core`. Phase 3 of 6 is done. Phases 4 (search, substitute, macros, marks) and 5 (the terminal program) are being built.
+Run `2026-12-24-modal-editor-core`. Phases 1 to 5 of 6 are done. The last one closes the gap to Neovim and adds no features.
 
 ## What landed
 
-- Text objects, and visual mode by character, line and block. The engine has 7,000 lines of Rust and no dependencies.
-- It agrees with live Neovim on 1,695 of 1,706 fresh cases (99.36%), run by the orchestrator on the merged result. No family is under 98.9%.
-- Weak spot: 15 text object commands never did anything in those cases, so the number says little about them. The builder ran some of them alone, and they agree. The generator gets better texts in phase 6.
-- A reviewer found a crash, two hangs and memory without end that the comparison had not shown. All are fixed, and `make stress` looks for more. Several runs with over 18,000 cases find nothing.
-- All 253 holdout checks for the features built so far pass. 122 more wait for phase 4, and 90 for the terminal program.
+- Search with Vim's patterns, substitute, macros and marks. All 13 engine features are in: about 10,200 lines of Rust with no dependencies.
+- The terminal program: it opens, edits and saves one file, in the phactory look. 934 lines.
+- Agreement with live Neovim on 1,826 of 1,833 fresh cases (99.62%) over all families, run by the orchestrator on the merged result before the terminal program came in. The lowest family is macros with 98.05%.
+- Holdout checks: 374 of 375 for the engine, 90 of 90 for the terminal program. The one that fails is about stray bytes that Neovim itself records in a macro. Its writer is judging whether the check or the engine is wrong.
+- Weak spot: 30 of the commands, nearly all text objects, never did anything in those cases. Phase 6 starts with that.
+- Two accepted differences, in `exceptions/`.
 
 ## What to try
 
-- `python3 check/check.py one 'say (one, two) now\n' 'fnci(x<Esc>u'` shows one case in Neovim and in the engine.
-- `make parity PHASE=3` asks both about 800 fresh cases.
-- `make stress SECONDS=60` tries to break the engine.
-- The look: `make look` will show the terminal program with a sample file. It arrives with phase 5 and does not work yet. Only the owner can judge it.
+- **`make look`** opens a copy of a sample file in the terminal program. Only the owner can judge the look. Try it in a ph pane and in a plain terminal. `:q!` leaves. No worker has seen it in a real ph pane with the light on.
+- `make run FILE=notes.txt` edits a file. `:w` saves, `:q` leaves.
+- `make pictures` draws its screens into `./tmp/pictures`.
+- `make parity` asks Neovim and the engine about 800 fresh cases.
+- `make test` replays 2,607 checks without Neovim. `make stress` tries to break the engine.
 
 ## Decisions taken in the owner's place
 
-See `DECISIONS.md`, each with how to undo it. The newest: `:w` refuses when the file changed on disk, one key may do 30 million bytes of work before the engine stops it, and accepted differences still count as misses. Nothing waits on him.
+See `DECISIONS.md`, each with how to undo it. The newest: `signal-hook` is allowed in the terminal program, patterns where Neovim's own two engines disagree are an accepted difference, and `:w` refuses when the file changed on disk. Missing on purpose: scrolling keys such as CTRL-D and `zz`, CTRL-A, and Ex commands other than `:s`. Nothing waits on him.
