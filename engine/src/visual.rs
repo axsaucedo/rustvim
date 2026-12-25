@@ -567,7 +567,7 @@ impl Editor {
                     self.cursor.col += len_at(line, self.cursor.col);
                 }
             }
-            return self.enter_insert_after(None, false, count);
+            return self.enter_insert_beside(None, count);
         }
         let line = span.start.line;
         let mut first = slice(self.line(line), &span, how);
@@ -592,7 +592,16 @@ impl Editor {
             }
         }
         fill.cursor = self.cursor;
-        self.enter_insert_after(Some(fill), false, count);
+        self.enter_insert_beside(Some(fill), count);
+    }
+
+    /// Unlike other commands that type, these go back to the insert that CTRL-O left.
+    fn enter_insert_beside(&mut self, fill: Option<Fill>, count: usize) {
+        let back = self.back.take();
+        self.enter_insert_after(fill, false, count);
+        if let Some(insert) = &mut self.insert {
+            insert.back = back;
+        }
     }
 
     /// Notes a block whose text c took out, before the new text is typed.

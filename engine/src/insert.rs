@@ -315,8 +315,9 @@ impl Editor {
             if let Some(fill) = insert.block.take().filter(|_| !insert.interrupted) {
                 self.fill_block(fill, &insert);
             }
-            if back.is_none() {
+            if back.is_none() && !insert.interrupted {
                 self.back = insert.back;
+                self.returns = self.back.is_some();
             }
         }
     }
