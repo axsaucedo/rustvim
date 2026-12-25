@@ -783,7 +783,8 @@ impl Editor {
         };
         let at_end = |p: Pos| p.col >= self.line(p.line).len();
         let mut p = self.cursor;
-        let mut left = n;
+        // Back from some places leads to the same one for ever, and no text has more sentences than bytes.
+        let mut left = n.min(self.lines.iter().map(|l| l.len() + 1).sum());
         while left > 0 {
             left -= 1;
             let from = p;

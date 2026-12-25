@@ -5,7 +5,8 @@
 ## Opening
 
 - A file that does not exist opens empty and is made by the first save.
-- Text is UTF-8. A file that is not is refused with a message and exit code 1, before the screen changes, and is not touched. A folder or an unreadable file is refused the same way.
+- Text is UTF-8. A file that is not is refused with a message and exit code 1, before the screen changes, and is not touched. A folder or an unreadable file is refused the same way, and so is a file with characters from U+10FF80 on, which the engine has for bytes that are not UTF-8.
+- Such bytes can only come from a macro that is recorded and pasted. They show as `<80>` and are saved as the bytes they are, as in Neovim. The file is then no longer UTF-8 and does not open again.
 - When every line ends in CRLF the text is shown without the CR, and saving puts it back, as Neovim does. In a file with both kinds the CR stays in the text.
 - Without a file, with more than one, or when the output is not a terminal, it prints one plain line on how to use it and exits with 2. `--help` prints it too and exits with 0. Neither has colour.
 - A byte order mark is hidden and kept, as Neovim does.
@@ -23,7 +24,7 @@ Every key goes to the engine. Lines after `:` that the engine hands over are the
 | `:q!` | Leave and drop the changes. |
 | `:wq`, `:x` | Save and leave. `:wq` always writes, `:x` only when something changed. |
 
-A save that fails, for example in a folder that may not be written, says why, keeps the text and does not leave. Saving writes into the same file, so permissions, links to it and hard links stay. That is not safe against a crash in the middle of a write, which is accepted. A missing final newline alone is no change. Every way out ends with 0. SIGTERM and SIGHUP put the terminal back and save nothing. Text counts as unsaved when it differs from what is on disk after the last save or load, so undoing back to it is clean again.
+A save that fails, for example in a folder that may not be written, says why, keeps the text and does not leave. Saving writes into the same file, so permissions, links to it and hard links stay. That is not safe against a crash in the middle of a write, which is accepted. A missing final newline alone is no change. In a macro each of these lines acts at once, and one that fails ends the macro. Every way out ends with 0. SIGTERM and SIGHUP put the terminal back and save nothing. Text counts as unsaved when it differs from what is on disk after the last save or load, so undoing back to it is clean again.
 
 Pasted text counts as typed keys, so a paste in insert mode gets automatic indent on top of its own. That is a known limit.
 

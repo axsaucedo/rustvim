@@ -16,6 +16,11 @@ pub struct File {
     crlf: bool,
 }
 
+/// The engine keeps each byte that is not UTF-8, as a recorded macro can hold, as one of the last 128 characters.
+fn stands_for_byte(c: char) -> bool {
+    c >= '\u{10ff80}'
+}
+
 impl File {
     /// The file and its text, or why it cannot be edited.
     pub fn open(path: PathBuf) -> Result<(File, String), String> {
@@ -29,6 +34,11 @@ impl File {
         };
         let text = std::str::from_utf8(disk.as_deref().unwrap_or(b""))
             .map_err(|_| problem("not UTF-8"))?;
+        if text.contains(stands_for_byte) {
+            return Err(problem(
+                "it has characters from U+10FF80 on, and a save would change them",
+            ));
+        }
         let mark = text.starts_with(MARK);
         let text = text.strip_prefix(MARK).unwrap_or(text);
         let ends = text.matches('\n').count();
@@ -64,7 +74,17 @@ impl File {
         if self.mark {
             text.insert_str(0, MARK);
         }
-        text.into_bytes()
+        let mut bytes = Vec::with_capacity(text.len());
+        for part in text.split_inclusive(stands_for_byte) {
+            match part.chars().next_back().filter(|c| stands_for_byte(*c)) {
+                Some(c) => {
+                    bytes.extend_from_slice(&part.as_bytes()[..part.len() - c.len_utf8()]);
+                    bytes.push(c as u8);
+                }
+                None => bytes.extend_from_slice(part.as_bytes()),
+            }
+        }
+        bytes
     }
 
     /// Whether the text says something else than the file did when it was last read or saved.

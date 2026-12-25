@@ -51,9 +51,11 @@ holdout: build ## the checks written by a separate worker: the engine, the termi
 	  perl -e 'alarm 300; exec @ARGV' $(CARGO) build --release --quiet --offline --manifest-path $(CURDIR)/holdout/embed/Cargo.toml --target-dir $(EMBED) && \
 	  perl -e 'alarm 30; exec @ARGV' $(EMBED)/release/embed --brief && exit $$((engine + tui))
 
-lint: build debug ## format, clippy, FORBIDDEN.md, and no escape codes in plain output
+lint: build debug ## format, clippy, the documentation and its example, FORBIDDEN.md, and no escape codes in plain output
 	@$(CARGO) fmt --check -- --color never
 	@$(CARGO) clippy --quiet --all-targets -- -D warnings
+	@RUSTDOCFLAGS='-D warnings' $(CARGO) doc --quiet --no-deps -p engine
+	@$(CARGO) test --quiet --doc -p engine
 	@python3 $(CURDIR)/check/lint.py
 
 count: ## commits by what they touch: product, checks, records

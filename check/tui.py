@@ -158,7 +158,8 @@ EDGES = [("no final newline", "one\ntwo", "x"), ("an empty file", "", "ihello<Es
          ("CR alone", "ab\rcd\n", "x"), ("one CRLF", "\r\n", "ix<Esc>"), ("CRLF, all deleted", "a\r\n", "dd"), ("a CR typed in", "ab\n", "i<C-v><CR><Esc>"),
          ("a byte order mark", BOM + "héllo\n", "x"), ("a byte order mark alone", BOM, "ia<Esc>"), ("a byte order mark and all deleted", BOM + "a\n", "dd"), ("a byte order mark and CRLF", BOM + "a\r\nb\r\n", "Ax<Esc>"),
          ("tabs, wide and combining characters", "\tfoo 日本語 bar\ne%sa%sx\n" % (chr(0x301), chr(0x308)), "wwix<Esc>jlx$aü<Tab>é<Esc>j"), ("tabs in the middle", "a\tb\tc\n", "f<Tab>;ix<Esc>l"),
-         ("control characters", "a\x01b\x7f\x85c\x00d\n", "lx$"), ("undone again", "ab\ncd\n", "xjddu"), ("a long line", "word " * 60 + "\n", "$bix<Esc>0fo")]
+         ("control characters", "a\x01b\x7f\x85c\x00d\n", "lx$"), ("undone again", "ab\ncd\n", "xjddu"), ("a long line", "word " * 60 + "\n", "$bix<Esc>0fo"),
+         ("a pasted macro, which has bytes that are not UTF-8", "a bcb\nx\n", "qafbxqjo<Esc>\"ap$"), ("such bytes in a block", "a bcb\nxy\nz\n", "qafbxqj\"apyyjVp0l<C-v>jd$")]
 
 
 def cases():
@@ -185,8 +186,10 @@ def record():
         for k in tokens(keys): ed.key(k)
         last = where()
         for k in tokens(":w<CR>"): ed.key(k)
-        lines.append(json.dumps({"id": name, "text": text, "keys": keys, "first": first, "last": last, "saved": read(f).decode()}, ensure_ascii=False))
+        # A byte that is not UTF-8 is a lone surrogate here, which only fits into the file as an escape.
+        lines.append(json.dumps({"id": name, "text": text, "keys": keys, "first": first, "last": last, "saved": read(f).decode("utf-8", "surrogateescape")}, ensure_ascii=False))
     ed.close()
+    lines = [re.sub("[%s-%s]" % (chr(0xDC80), chr(0xDCFF)), lambda m: chr(92) + "u%04x" % ord(m[0]), l) for l in lines]
     with open(RECORDED, "w") as f: f.write("\n".join(lines) + "\n")
     print("recorded/tui.jsonl: %d files that Neovim saved" % len(lines))
 
@@ -200,7 +203,7 @@ def beside_neovim():
         last = m.type(c["keys"]).until(lambda: c["last"] in m.status().split())
         m.type(":w<CR>"); m.says("saved"); m.type(":q<CR>")
         code, got = m.end(), read(f) if os.path.exists(f) else None
-        yield "%s: the bytes on disk" % c["id"], got == c["saved"].encode() and code == 0
+        yield "%s: the bytes on disk" % c["id"], got == c["saved"].encode("utf-8", "surrogateescape") and code == 0
         yield "%s: the cursor at the start and at the end, %s and %s" % (c["id"], c["first"], c["last"]), first and last
 
 
@@ -269,6 +272,37 @@ def saving():
     m.type(":s/x/y/<CR>:foo<CR>")
     yield "an unknown line is an error", m.says("foo") and m.term.row(0) == "y"
     m.type(":q!<CR>"); m.end()
+
+
+def stray():
+    f = path("stray", b"a bcb\nx\n"); m = Modal(f); m.ready(); m.type("qafbxqj\"ap")
+    yield "bytes that are not UTF-8 are drawn as Neovim draws them", m.until(lambda: m.term.row(1) == "xfb<80><fd>5x")
+    m.type(":w<CR>"); m.says("saved")
+    yield "saving them makes the text clean, and u unsaved again", m.until(lambda: "[+]" not in m.status()) and m.type("u") and m.until(lambda: "[+]" in m.status())
+    m.type("<C-r>:q<CR>"); yield "and :q leaves when they are back", m.end() == 0
+    f = path("private", ("a%s\n" % chr(0x10FFFD)).encode()); before = read(f); m = Modal(f); code = m.end()
+    yield "a file that has the characters which stand for them is refused, since a save would change them", code == 1 and read(f) == before
+
+
+def macros():
+    def play(macro, keys, lines=b"one\ntwo\n", spoil=False):
+        """Takes the macro from the first line of the file into register a and types the keys on the second."""
+        f = path("macro", macro + b"\n" + lines); m = Modal(f); m.ready(); m.type("0\"ay$j0")
+        if spoil: path("macro", b"other\n")
+        m.type(keys); return m, f
+    m, f = play(b"x:w\r:q\r", "@a")
+    yield "a macro with :w and :q saves and then leaves", m.end() == 0 and read(f) == b"x:w\r:q\r\nne\ntwo\n"
+    m, f = play(b"x:w\rx", "@a"); m.says("saved"); m.type(":q<CR>"); held = m.says("not saved"); m.type(":q!<CR>"); m.end()
+    yield ":w in a macro saves the text as it is at that moment, and the macro goes on", held and read(f) == b"x:w\rx\nne\ntwo\n"
+    m, f = play(b"x:w\rx", "@a", spoil=True)
+    yield "a :w that fails ends the macro", m.says("changed on disk") and m.term.row(1) == "ne" and read(f) == b"other\n"
+    m.type("u"); yield "and u takes back what it did", m.until(lambda: m.term.row(1) == "one")
+    m.type(":q!<CR>"); m.end()
+    m, f = play(b"x:nope\rx", "3@a")
+    yield "a line that nobody knows ends a macro with a count", m.says("nope") and m.term.row(1) == "ne"
+    m.type(":q!<CR>"); m.end()
+    m, f = play(b"x:w\rx", "Vj@a"); m.says("saved"); m.type(":q!<CR>"); m.end()
+    yield "a macro on selected lines saves in each of them", read(f) == b"x:w\rx\ne\nwo\n"
 
 
 def screen():
@@ -415,7 +449,7 @@ def selection():
     m.type(":q!<CR>"); m.end()
 
 
-RULES = [opening, leaving, saving, screen, early, size, colours, motion, selection]
+RULES = [opening, leaving, saving, stray, macros, screen, early, size, colours, motion, selection]
 
 
 def results():
