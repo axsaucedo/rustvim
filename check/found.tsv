@@ -90,3 +90,7 @@ abcdefghij\n	vldiy<C-o>.<Esc>
 abcdefghij\n	xcwy<C-o>.<Esc>.
 a\n	A<C-o>b
 ab cd\n	A<C-o>yl
+a\n\nb\n\n	V3ap
+a\n\n	V3ip
+a\n	v$oldn
+a\n	v$old/<CR>
