@@ -435,6 +435,7 @@ impl Editor {
         }
         let line = typed.then_some(line.as_str());
         let mut found = self.search(line, forward, count, false)?;
+        self.check_cursor();
         if !typed && !found.1 && self.cursor == from && found.0.shape != LINES.shape {
             // An offset at the end of the text can lead back to the same place.
             found = self.search(line, forward, count + 1, false)?;
@@ -478,7 +479,11 @@ impl Editor {
     pub(crate) fn search_selected(&mut self, forward: bool, count: usize, mode: char, start: Pos) {
         let cursor = self.cursor;
         let (from, to) = (start.min(cursor), start.max(cursor));
+        // A block goes to the column of the cursor, also after $.
+        self.settle_wanted_column();
+        let want = std::mem::take(&mut self.want);
         let span = self.selected(mode, from, to, None);
+        self.want = want;
         let mut lines = self.copy(&span).lines;
         if span.end.line > to.line {
             // The line end behind the last character does not count.
