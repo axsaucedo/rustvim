@@ -479,7 +479,11 @@ impl Editor {
         let Some(mut moved) = moved else {
             return self.fail();
         };
-        let from = moved.start.unwrap_or(from);
+        // A line after : may have changed the text around the place.
+        let mut from = moved.start.unwrap_or(from);
+        from.line = from.line.min(self.last());
+        let text = self.line(from.line);
+        from.col = head(text, from.col.min(text.len()));
         match c.force {
             Some('v') => {
                 moved.inclusive = moved.shape != Shape::Lines && !moved.inclusive;

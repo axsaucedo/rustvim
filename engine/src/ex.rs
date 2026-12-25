@@ -496,7 +496,7 @@ impl Editor {
                         self.save_lines(line, below + joined, Some(after));
                         self.lines.drain(line..line + joined);
                         self.move_marks(below, line + joined, None, -(joined as isize));
-                        last -= joined;
+                        last = last.saturating_sub(joined);
                     }
                     if first_changed == 0 {
                         first_changed = line;
