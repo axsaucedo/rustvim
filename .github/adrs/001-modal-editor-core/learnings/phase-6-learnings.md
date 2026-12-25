@@ -18,3 +18,6 @@
 - 2026-12-25. An orchestrator that waits without a limit was taken for a hung command a second time. Each wait now lasts nine minutes at most and its label says what it waits for.
 - 2026-12-25. One run of 8,000 cases passed the limits for families and the next did not. A gate on a random sample needs its rule for a small group written before the run. Ours came after.
 - 2026-12-25. The orchestrator's own run found what the builder's four seeds had not: substitute under its limit. Its cause, the cursor while `:s` is typed, had been accepted as an exception, and took one hour to remove.
+- 2026-12-25. `make parity COUNT=100`, which `STATUS.md` suggests, ends in a `ZeroDivisionError`: with fewer cases than the 367 commands a whole family can get none. Every gate used far more, so nobody saw it.
+- 2026-12-25. `CTRL-W s` deletes a character, since the engine ignores `CTRL-W` and then takes `s` as a command. A prefix that is left out should swallow its next key. Only trying the missing keys by hand showed it.
+- 2026-12-25. The pictures of the walkthrough are drawn from the commands and keys on the page itself, so the page cannot promise a screen that its keys do not give. A fresh clone gives the same files byte for byte, apart from the live comparison.
