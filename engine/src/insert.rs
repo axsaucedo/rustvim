@@ -126,6 +126,7 @@ impl Editor {
         // Only a command that types by itself, such as . and r, goes back to the insert that CTRL-O left.
         let back = self.back.take().filter(|_| !self.pushed.is_empty());
         let one = c.key == Key::Char('r');
+        self.seen_column = None;
         self.insert = Some(Insert {
             replace: c.key == Key::Char('R'),
             start: if opened {
@@ -178,6 +179,7 @@ impl Editor {
     }
 
     pub(crate) fn continue_insert(&mut self, back: Back) {
+        let fresh = self.want_cursor;
         self.settle_wanted_column();
         let line = self.line(self.cursor.line);
         let start = self.cursor;
@@ -201,6 +203,10 @@ impl Editor {
             resumed: true,
             ..Insert::default()
         });
+        if fresh {
+            // A tab counts from its first column again.
+            (self.want_cursor, self.seen_column) = (true, None);
+        }
     }
 
     /// Records a key for . and for ".
@@ -298,6 +304,8 @@ impl Editor {
             self.want_cursor = true;
         }
         self.marks.insert = self.cursor;
+        // A tab counts from its first column while typing, and from its last again now.
+        self.seen_column = self.seen_column.filter(|_| back.is_some());
         if self.cursor.col > 0 && (back.is_none() || self.at_line_end()) {
             self.cursor.col = before(self.line(self.cursor.line), self.cursor.col);
         }
