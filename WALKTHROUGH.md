@@ -473,3 +473,63 @@ make parity
 - **Broken:** Several misses in one family, or a last line under 99%. A family with few cases falls far with one miss, so look at the count and not only at the percentage.
 
 Do not use a much smaller `COUNT`. With `make parity COUNT=100` a family can get no case at all, and the program then stops with a `ZeroDivisionError` where the total should be. That is a fault in the check and not in the engine.
+
+## Try it on your own things
+
+Nobody has typed in `modal` yet, and it has never opened one of your files. Only sample files and generated texts went through it. So start with a copy:
+
+```sh
+cp README.md tmp/mine.md
+make run FILE=tmp/mine.md
+```
+
+Put a note or a source file of yours in the place of `README.md`. Edit for a few minutes as you normally do, save with `:w`, leave with `:q`, and look at what changed:
+
+```sh
+diff README.md tmp/mine.md
+```
+
+Only your edits should be there. The next step is a file in a git repository with nothing uncommitted: `git diff` shows what `modal` did, and `git restore FILE` undoes it.
+
+- **What it reads:** the one file you name, and nothing else. No configuration, and not your Neovim setup.
+- **What it writes:** the same file, only at `:w`, `:w!`, `:wq` and `:x`. No swap file, no backup, no undo file. A file whose last line has no line end gets one, as in Neovim.
+- **How to undo it:** `u` while it is open. After you leave, only your copy or git brings the old text back.
+
+## What is not there
+
+We tried each of these keys, and they do nothing unless the line says otherwise.
+
+- **Scrolling.** `CTRL-D`, `CTRL-U`, `CTRL-F`, `CTRL-B`, `CTRL-E`, `CTRL-Y`, `zz`, `zt`, `zb`, `H`, `M` and `L`. The view follows the cursor. You will miss this first.
+- **Numbers and layout.** `CTRL-A`, `CTRL-X`, `gq` and `=`.
+- **Windows and more than one file.** No `:e`, no `:split`. Take care with `CTRL-W` and a letter: `CTRL-W` is ignored and the letter counts, so `CTRL-W s` deletes a character and starts to insert.
+- **Most lines after `:`.** There are `:s` with its repeats, a line number, `:w`, `:w!`, `:q`, `:q!`, `:wq` and `:x`. The rest, such as `:g`, `:d`, `:sort`, `:set`, `:noh` and `:!`, says `no such command here`.
+- **The system clipboard.** `"+` and `"*` are ordinary registers inside the program, so nothing reaches other programs.
+- **Other habits.** `ZZ`, `CTRL-Z`, folds, completion with `CTRL-N`, spelling and `gf`.
+- **On the screen.** No mouse, no syntax colours, no line numbers, no marking of all matches of a search. Long lines are cut at the edge and not wrapped.
+- **Configuration.** None at all. A tab is 8 columns wide.
+- **Paste from the terminal.** It counts as typed keys. In insert mode, indented text gets more indent on every line. In normal mode, the text runs as commands.
+- **Safety in a crash.** Saving writes into the file itself. If the machine stops in the middle of it, the file can be cut short.
+
+Where the engine differs from Neovim, `exceptions/` says how and why.
+
+Only you can judge these:
+
+- **The look** in a real ph pane with the shader on, and in your own terminal. Nobody has seen either.
+- **The feel.** Whether your fingers find what they expect.
+
+## If something looks wrong
+
+`make test` is the one command. It takes about 75 seconds and does not need Neovim. It ends with a table and two accepted misses, `pattern 26` and `pattern 73`. Anything else that misses is a fault.
+
+To ask Neovim about the exact thing you saw, give it the text and the keys:
+
+```sh
+python3 check/check.py one 'one two\n' dwu
+```
+
+It prints the state in both and says whether they agree. If they do, it is what Neovim does too. If they do not, that line is all a report needs.
+
+- `check/` has the checks, `recorded/` the answers of Neovim, and `exceptions/` the differences we know. Read `exceptions/README.md` first.
+- For the screen, the colours and saving, read `tui/README.md`. It says what `modal` should do.
+- `REPORT.md` says how well all of this is checked, and where it is not.
+- `python3 docs/walkthrough/render.py` draws the pictures of this page again.
