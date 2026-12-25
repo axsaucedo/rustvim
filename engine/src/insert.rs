@@ -1,7 +1,7 @@
 //! Typing text: insert and replace mode, and the keys that correct what was typed.
 
 use crate::command::{Command, char_of, literal};
-use crate::register::Paste;
+use crate::register::{Paste, RegisterKind};
 use crate::text::{
     MAX, Pos, before, char_at, class, columns, indent_len, is_blank, is_word, len_at, width,
 };
@@ -650,19 +650,33 @@ impl Editor {
             if self.registers.get(Some(name)).is_none() && !inline {
                 return;
             }
-            // The register is recorded and not its text, so that . puts in what is there then.
-            self.record(Key::Ctrl('r'));
-            if inline {
-                self.record(how);
-            }
-            self.record(Key::Char(name));
-            let how = Paste {
+            // Without CTRL-O or CTRL-P Neovim puts in the whole register once for each of its lines, and then types the line ends.
+            let (times, ends) = match self.registers.get(Some(name)) {
+                Some(r) if !inline => {
+                    let lines = r.lines.len();
+                    (lines, lines - usize::from(r.kind != RegisterKind::Lines))
+                }
+                _ => (1, 0),
+            };
+            let paste = Paste {
                 before: true,
                 cursor_after: true,
                 fix_indent: how == Key::Ctrl('p'),
                 ..Paste::default()
             };
-            self.paste(Some(name), 1, how);
+            for _ in 0..times {
+                if self.insert.is_none() {
+                    return; // it took too long
+                }
+                // The register is recorded and not its text, so that . puts in what is there then.
+                self.record(Key::Ctrl('r'));
+                if inline {
+                    self.record(how);
+                }
+                self.record(Key::Char(name));
+                self.paste(Some(name), 1, paste);
+            }
+            self.push_keys(&[Key::NewLine], ends);
             return;
         }
         let Some(typed) = self.typed_register(name) else {
