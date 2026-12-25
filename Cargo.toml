@@ -1,5 +1,5 @@
 [workspace]
-members = ["engine"]
+members = ["engine", "tui"]
 resolver = "2"
 
 # The checks run this build for its overflow checks, over texts of 100,000 lines.
