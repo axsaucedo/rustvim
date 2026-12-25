@@ -34,3 +34,110 @@ mkdir -p tmp
 - `mkdir -p tmp` makes the folder for the files of the tour.
 
 Then `make run FILE=notes.txt` edits a file, and `make look` opens a sample.
+
+## Feature tour
+
+Stay in the folder of the clone. Every step makes its own small file in `tmp/`, which git ignores, and opens it with the cursor on the first character. Then type the keys. A new line in the block of keys is only a pause to look: the picture shows the screen before the first line and after each one. Do not press Enter between them.
+
+`<Esc>` is Escape, `<CR>` is Enter, `<C-v>` is Ctrl and v together. Leave each step with `<Esc>:q!<CR>`.
+
+The pictures use a small terminal, so yours shows more rows and maybe more of a line. Apart from the second picture of step 1 they have the colours that `modal` sends in a ph pane.
+
+The keys of steps 2 to 13 also ran in Neovim, and it ends in the same state each time.
+
+### 1. See the look
+
+This opens a copy of a sample file, `tmp/look.txt`, so change what you like. The keys go to the table and select its four lines.
+
+```sh
+make look
+```
+
+Type:
+
+```keys
+15jVjjj
+```
+
+![The sample file with four table lines selected on dark purple, and V-LINE in neon purple in the status line. This is what the program sends inside a ph pane.](docs/walkthrough/02-look-ph.svg)
+
+*`make look` in a terminal of 80x24. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+![The same file and selection outside ph: V-LINE stands on a hot pink ground, and the status line and the selection are a greyer purple.](docs/walkthrough/03-look-plain.svg)
+
+*`make look` in a terminal of 80x24. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** The selection covers four whole lines and the mode says `V-LINE`. In a ph pane the program sends the colours of the first picture and the light comes on top. In another terminal it looks like the second. When you type `i`, `v`, `V` or `<Esc>`, the piece with the mode slides to its new width.
+- **Broken:** The selection stops short of a line, letters on purple are hard to read, a coloured fringe stands around the neon, or the table columns do not line up.
+
+### 2. Change a word and repeat it with a dot
+
+The first line of keys changes `red` to `blue`. Each dot does the same on the next line.
+
+```sh
+printf 'let colour = red;\nlet border = red;\nlet shadow = red;\n' > tmp/dot.txt
+make run FILE=tmp/dot.txt
+```
+
+Type:
+
+```keys
+$bciwblue<Esc>
+jb.
+jb.
+```
+
+![Four screens: red becomes blue on the first line, then on the second, then on the third.](docs/walkthrough/04-dot.svg)
+
+*`make run FILE=tmp/dot.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** All three lines say `blue`, and each dot takes one key.
+- **Broken:** The dot changes only a letter, types `blue` beside `red`, or leaves you in `INSERT`.
+
+### 3. Change what is inside quotes, brackets and tags
+
+`ci"` works from the start of the line. You need not go to the quotes first.
+
+```sh
+printf 'say("hello there");\nkeep this (and drop this)\n<b>an old title</b>\n' > tmp/objects.txt
+make run FILE=tmp/objects.txt
+```
+
+Type:
+
+```keys
+ci"goodbye<Esc>
+jda(
+jditiNew<Esc>
+```
+
+![Four screens: hello there becomes goodbye inside its quotes, the bracket with its content is gone, and the title inside the b tag becomes New.](docs/walkthrough/05-text-objects.svg)
+
+*`make run FILE=tmp/objects.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** `say("goodbye");` keeps both quotes, the brackets are gone with what was in them, and `New` stands between the two tags.
+- **Broken:** A quote, a bracket or a tag is missing or left over at an edge, or `ci"` does nothing because the cursor is not inside the quotes.
+
+### 4. Edit many lines at once with a block
+
+`<C-v>` starts a block and `$` stretches it to the end of every line, however long it is.
+
+```sh
+printf 'apples\npears\nplums\nfigs\n' > tmp/block.txt
+make run FILE=tmp/block.txt
+```
+
+Type:
+
+```keys
+<C-v>3j$
+A, fresh<Esc>
+0<C-v>3jI- <Esc>
+```
+
+![Four screens: a block over four fruits of different length, then ", fresh" behind each, then a dash in front of each.](docs/walkthrough/06-block.svg)
+
+*`make run FILE=tmp/block.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+
+- **Right:** After `<Esc>` the text is on all four lines, right behind each word.
+- **Broken:** Only the first line changes, or the added text stands in one straight column with blanks before it.
