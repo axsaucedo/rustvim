@@ -394,18 +394,7 @@ impl Editor {
             }
             let by = new as isize - old as isize;
             if by != 0 {
-                // The marks of the last selection stay on lines that go, other than after a delete.
-                let area = self.marks.visual;
                 self.move_marks(top + 1, top + old, None, by);
-                if let (Some(old_area), Some(new_area)) = (area, &mut self.marks.visual) {
-                    let gone = top + 1..=top + old;
-                    if gone.contains(&old_area.start.line) {
-                        new_area.start.line = old_area.start.line;
-                    }
-                    if gone.contains(&old_area.end.line) {
-                        new_area.end.line = old_area.end.line;
-                    }
-                }
                 for p in [&mut self.marks.start, &mut self.marks.end] {
                     if p.line > top + old {
                         p.line = p.line.saturating_add_signed(by);

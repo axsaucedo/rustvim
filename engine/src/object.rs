@@ -219,7 +219,7 @@ impl Editor {
         let from = self.cursor;
         self.go_sentence(true);
         if let Some((_, other)) = self.visual.filter(|(_, p)| *p != from) {
-            return self.more_sentences(from, other, count, around);
+            return self.more_sentences(from, from, other, count, around);
         }
         let mut p = from;
         while is_blank(self.at(p)) && self.step_char(&mut p) != Step::Stop {}
@@ -253,7 +253,7 @@ impl Editor {
         if self.visual.is_some() {
             if start == self.cursor {
                 // A single blank in front of a sentence would stay selected for ever.
-                return self.more_sentences(from, start, count, around);
+                return self.more_sentences(p, start, from, count, around);
             }
             return self.found(start, true, Some('v'));
         }
@@ -262,9 +262,11 @@ impl Editor {
         self.found(start, at_end, None)
     }
 
-    /// Grows a selection whose other end is not the cursor. The cursor is at the next sentence, from is where it was.
+    /// Grows a selection whose other end is not the cursor. The cursor is at the next sentence, from is where it was, and p is behind the
+    /// blanks there if they were looked at.
     fn more_sentences(
         &mut self,
+        mut p: Pos,
         from: Pos,
         other: Pos,
         count: usize,
@@ -275,7 +277,6 @@ impl Editor {
         } else {
             count
         };
-        let mut p = from;
         if from < other {
             self.step_char_back(&mut p);
             let mut at_start = self.blank_between(p, self.cursor);

@@ -37,6 +37,7 @@ impl Editor {
 
     /// v, V and CTRL-V. A count takes that many times what was selected last.
     pub(crate) fn start_visual(&mut self, mode: char, count: usize) {
+        self.old_column = Some((self.cursor, self.cursor_column()));
         let Some(size) = self.last_size.filter(|_| count > 0) else {
             self.visual = Some((mode, self.cursor));
             if count > 1 {
@@ -75,7 +76,9 @@ impl Editor {
     }
 
     pub(crate) fn leave_visual(&mut self) {
+        let column = self.cursor_column();
         if let Some((mode, start)) = self.visual.take() {
+            self.old_column = Some((self.cursor, column));
             self.marks.visual = Some(self.area(mode, start));
         }
     }
@@ -113,6 +116,7 @@ impl Editor {
     /// o, and O in a block, which goes to the other end of the same line.
     fn swap_ends(&mut self, mode: char, start: Pos, in_line: bool) {
         let old = self.cursor;
+        self.old_column = None;
         if !in_line || mode != '\x16' {
             self.visual = Some((mode, old));
             self.cursor = start;
@@ -142,12 +146,9 @@ impl Editor {
         }
         match (c.prefix, c.key) {
             (None, Key::Esc | Key::Ctrl('c')) => {
-                // On a tab the wanted column stays what it was while selecting.
-                let old = self.cursor;
-                self.want = self.cursor_column();
                 self.leave_visual();
                 self.check_cursor();
-                self.want_cursor = self.cursor != old;
+                self.want_cursor = true;
             }
             (None, Key::Char('o' | 'O')) => {
                 self.swap_ends(mode, start, c.key == Key::Char('O'));
@@ -301,6 +302,10 @@ impl Editor {
 
     /// last is the end of the selection as it was, and old_want the wanted column.
     fn run_on(&mut self, c: Command, operator: char, mut span: Span, last: Pos, old_want: usize) {
+        if matches!(operator, '<' | '>' | 'J' | 'j') && span.shape == Shape::Chars {
+            // For whole lines the line end does not count as the next line.
+            (span.end, span.inclusive) = (last, true);
+        }
         let same = span.start == span.end;
         span.empty = span.shape != Shape::Lines
             && same
@@ -404,7 +409,8 @@ impl Editor {
                 if cuts {
                     self.set_line(line, head);
                     self.add_line(line, tail);
-                    self.move_marks(line + 1, MAX, Some(1), 0);
+                    // As in Neovim, the marks of the next line stay.
+                    self.move_marks(line + 2, MAX, Some(1), 0);
                     line += 1;
                     last += 1;
                 } else {
@@ -472,7 +478,7 @@ impl Editor {
                     self.go_to_column(MAX);
                 }
             }
-            self.changed(last + 1, 0);
+            self.changed(self.last() + 1, 0);
         }
     }
 
@@ -527,7 +533,10 @@ impl Editor {
                 self.cursor = last;
                 self.check_cursor();
                 let line = self.line(self.cursor.line);
-                if self.block_edges(last).1 > 0 {
+                // Neovim goes behind the character only if the two ends are in different columns, and never after $.
+                let size = self.repeat.as_ref().and_then(|r| r.size);
+                if size.is_some_and(|s| s.columns != MAX && s.columns != usize::from(s.lines == 1))
+                {
                     self.cursor.col += len_at(line, self.cursor.col);
                 }
             }

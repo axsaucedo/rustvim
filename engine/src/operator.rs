@@ -460,12 +460,12 @@ impl Editor {
     fn shift_block(&mut self, line: usize, span: &Span, left: bool, amount: usize) {
         let text = self.line(line);
         let s = slice(text, span, '>');
-        if s.len == 0 {
+        if s.short {
             return;
         }
         let total = 8 * amount;
         let new = if left {
-            let start = s.col + if s.before > 0 { len_at(text, s.col) } else { 0 };
+            let start = s.col;
             let gap = indent_len(&text[start..]);
             let from = columns(text, start).0;
             let to = if start + gap < text.len() {
@@ -473,18 +473,18 @@ impl Editor {
             } else {
                 columns(text, MAX).1
             };
-            let free = to - from;
-            let keep = free - free.min(total);
+            // Only the blanks behind the left edge of the block can go.
+            let stop = to - total.min(to - from.max(span.left).min(to));
             // Blanks that stay as they are, and then spaces for the rest of a tab.
             let (mut at, mut column) = (start, from);
             while at < start + gap {
                 let next = column + width(char_at(text, at), column);
-                if next > from + keep {
+                if next > stop {
                     break;
                 }
                 (at, column) = (at + 1, next);
             }
-            text[..at].to_string() + &" ".repeat(from + keep - column) + &text[start + gap..]
+            text[..at].to_string() + &" ".repeat(stop - column) + &text[start + gap..]
         } else {
             let column = columns(text, s.col).0;
             let gap = indent_len(&text[s.col..]);
@@ -628,14 +628,11 @@ impl Editor {
                 .extend(vec![String::new(); indent_text.len()]);
         }
         let new_line = if below { line + 1 } else { line };
-        let was_last = new_line > self.last();
         self.add_line(
             new_line - 1,
             indent_text.clone() + if typing { &rest } else { "" },
         );
-        if !was_last {
-            self.move_marks(new_line, MAX, Some(1), 0);
-        }
+        self.move_marks(new_line, MAX, Some(1), 0);
         if typing {
             let head = if drops_indent {
                 head.trim_end_matches(is_blank).to_string()

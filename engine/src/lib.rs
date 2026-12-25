@@ -177,6 +177,8 @@ impl Editor {
             }
             self.take(key);
         }
+        // What was seen of the column counts only while the cursor stays there.
+        self.old_column = self.old_column.filter(|(at, _)| *at == self.cursor);
     }
 
     /// Takes work off what the typed key may set off. False if that is used up. Called before anything is written, and the answer matters

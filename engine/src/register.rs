@@ -258,9 +258,7 @@ impl Editor {
         self.set_line(line, head);
         self.lines.splice(line..line, new);
         let all = added * count;
-        if line + all < self.last() {
-            self.move_marks(line + 1, usize::MAX, Some(all as isize), 0);
-        }
+        self.move_marks(line + 1, usize::MAX, Some(all as isize), 0);
         self.changed(line, col);
         let mut cut = 0;
         if how.fix_indent {
@@ -318,9 +316,7 @@ impl Editor {
             line: after + 1,
             col: 0,
         };
-        if after + all < self.last() {
-            self.move_marks(after + 1, usize::MAX, Some(all as isize), 0);
-        }
+        self.move_marks(after + 1, usize::MAX, Some(all as isize), 0);
         self.changed(after + 1, 0);
         let text = &lines[lines.len() - 1];
         // On the first byte of the last character, less what the indent lost.
