@@ -183,14 +183,15 @@ fn parse(keys: &[Key], selecting: bool) -> Parsed {
         };
         c.key = key;
         if k == '"' {
+            if c.operator.is_some() {
+                return Parsed::Wrong;
+            }
             let Some(name) = keys.get(at) else {
                 return wait(&c, true);
             };
             at += 1;
             match name {
-                Key::Char(name) if c.operator.is_none() && is_register(*name) => {
-                    c.register = Some(*name)
-                }
+                Key::Char(name) if is_register(*name) => c.register = Some(*name),
                 _ => return Parsed::Wrong,
             }
             continue;
