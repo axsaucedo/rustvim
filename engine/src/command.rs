@@ -215,7 +215,7 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
         if matches!(k, 'i' | 'a') && c.prefix.is_none() && (selecting || c.operator.is_some()) {
             return match keys.get(at) {
                 None => wait(&c, true),
-                Some(kind @ Key::Char(_)) => {
+                Some(kind) => {
                     (c.prefix, c.key) = (Some(k), *kind);
                     Parsed::Command(c)
                 }

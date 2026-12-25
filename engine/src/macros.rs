@@ -184,6 +184,7 @@ impl Editor {
         let playing = std::mem::take(&mut self.macros.playing);
         let by_hand = std::mem::replace(&mut self.by_hand, false);
         let back = self.back.take();
+        self.want_cursor = true;
         for line in first..=last {
             self.cursor = Pos { line, col: 0 };
             self.check_cursor();

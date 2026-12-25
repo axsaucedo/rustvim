@@ -249,8 +249,8 @@ impl Editor {
     pub(crate) fn motion(&mut self, c: &Command, repeating: bool) -> Option<Moved> {
         let n = c.count.max(1);
         let operator = c.operator.is_some();
-        if let (Some(which @ ('i' | 'a')), Key::Char(kind)) = (c.prefix, c.key) {
-            let moved = self.object(kind, which == 'a', n)?;
+        if let Some(which @ ('i' | 'a')) = c.prefix {
+            let moved = self.object(c.key, which == 'a', n)?;
             self.last_shape = moved.shape;
             if moved.shape != Shape::Lines {
                 self.last_inclusive = moved.inclusive;

@@ -1,14 +1,15 @@
 //! Text objects: words, sentences, paragraphs, brackets, tags and quotes. Behind an operator an object says where it starts, and while
 //! selecting it moves both ends of the selection.
 
-use crate::Editor;
 use crate::motion::{Moved, Shape, Step};
 use crate::text::{MAX, Pos, before, char_at, indent_len, is_blank, is_word, len_at};
+use crate::{Editor, Key};
 
 impl Editor {
     /// Finds an object from the cursor on. None if there is none, and then the cursor stays wherever the search got to.
-    pub(crate) fn object(&mut self, kind: char, around: bool, count: usize) -> Option<Moved> {
+    pub(crate) fn object(&mut self, kind: Key, around: bool, count: usize) -> Option<Moved> {
         self.want_cursor = true;
+        let Key::Char(kind) = kind else { return None };
         let moved = match kind {
             'w' | 'W' => self.word_object(count, around, kind == 'W'),
             's' => self.sentence_object(count, around),
