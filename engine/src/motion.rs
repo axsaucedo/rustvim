@@ -31,7 +31,7 @@ pub(crate) struct Moved {
 /// How many jumps are kept.
 const JUMPS: usize = 100;
 
-const CHARS: Moved = Moved {
+pub(crate) const CHARS: Moved = Moved {
     shape: Shape::Chars,
     inclusive: false,
     big: false,
@@ -41,7 +41,7 @@ const ONTO: Moved = Moved {
     inclusive: true,
     ..CHARS
 };
-const LINES: Moved = Moved {
+pub(crate) const LINES: Moved = Moved {
     shape: Shape::Lines,
     ..CHARS
 };
@@ -49,7 +49,7 @@ const BIG: Moved = Moved { big: true, ..CHARS };
 
 /// What one step over the text met.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Step {
+pub(crate) enum Step {
     Inside,
     /// It stands on the end of the line now.
     LineEnd,
@@ -123,7 +123,7 @@ impl Editor {
     }
 
     /// The next character. The end of a line counts only if the line is empty.
-    fn step_char(&self, p: &mut Pos) -> Step {
+    pub(crate) fn step_char(&self, p: &mut Pos) -> Step {
         match self.step(p) {
             Step::Inside => Step::Inside,
             Step::Stop => Step::Stop,
@@ -358,6 +358,12 @@ impl Editor {
                 Some(CHARS)
             }
             (None, 'f' | 'F' | 't' | 'T' | ';' | ',') => self.find_char(c, key, n, repeating),
+            (None, '/' | '?' | 'n' | 'N') => self.search_motion(key, n),
+            (None | Some('g'), '*' | '#') => self.search_word(key, c.prefix.is_some(), n),
+            (None, ':') => {
+                let line = std::mem::take(&mut self.line);
+                self.run_line(&line).map(|_| CHARS)
+            }
             _ => return None,
         };
         if let Some(m) = moved.filter(|m| m.shape != Shape::Lines) {

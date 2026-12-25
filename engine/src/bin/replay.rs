@@ -72,6 +72,12 @@ fn state(editor: &Editor) -> String {
             s.start.0, s.start.1, s.cursor.0, s.cursor.1
         );
     }
+    if let Some(line) = editor.command_line() {
+        let _ = writeln!(out, "cmdline {}", escape(&line));
+    }
+    if let Some(line) = editor.host_line() {
+        let _ = writeln!(out, "host {}", escape(line));
+    }
     if let Some(message) = editor.message() {
         let _ = writeln!(out, "message {}", escape(message));
     }

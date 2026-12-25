@@ -2,11 +2,15 @@
 //!
 //! Make an [`Editor`] from a text, send it one [`Key`] at a time, and read what became of the text, the cursor and the rest after any of them.
 
+mod cmdline;
 mod command;
+mod ex;
 mod insert;
 mod motion;
 mod operator;
+mod pattern;
 mod register;
+mod search;
 mod text;
 mod undo;
 
@@ -104,6 +108,14 @@ pub struct Editor {
     visual: Option<(char, Pos)>,
     find: Option<Find>,
     repeat: Option<Repeat>,
+    /// While a line is typed after : / or ?
+    cmdline: Option<cmdline::CmdLine>,
+    /// That line once it is done, for the command that wanted it.
+    line: String,
+    search: search::Search,
+    substitute: ex::Substitute,
+    /// A line for the host.
+    host: Option<String>,
     message: Option<String>,
 }
 
@@ -148,6 +160,11 @@ impl Editor {
             visual: None,
             find: None,
             repeat: None,
+            cmdline: None,
+            line: String::new(),
+            search: search::Search::default(),
+            substitute: ex::Substitute::default(),
+            host: None,
             message: None,
         }
     }
@@ -159,6 +176,7 @@ impl Editor {
             self.close_step();
         }
         self.message = None;
+        self.host = None;
         self.text_changed = false;
         self.steps = STEPS;
         self.by_hand = true;
@@ -190,6 +208,7 @@ impl Editor {
             self.plain_key(Key::Ctrl('c'));
         }
         self.back = None;
+        self.cmdline = None;
         self.leave_visual();
         self.check_cursor();
         self.error("The command takes too long");
@@ -217,7 +236,9 @@ impl Editor {
             Key::Char(c) => key_of(c),
             key => key,
         });
-        if self.insert.is_some() {
+        if self.cmdline.is_some() {
+            self.cmdline_key();
+        } else if self.insert.is_some() {
             self.insert_key();
         } else {
             self.command_key();
@@ -257,6 +278,9 @@ impl Editor {
 
     /// The mode in the short form that Neovim uses, such as "n" for normal mode and "no" behind an operator. CTRL-V is U+0016 in it.
     pub fn mode(&self) -> &'static str {
+        if self.cmdline.is_some() {
+            return "c";
+        }
         if let Some(insert) = &self.insert {
             return if insert.replace { "R" } else { "i" };
         }
@@ -285,7 +309,9 @@ impl Editor {
     /// Whether the middle of a command waits for more keys, as after f or a count. After an operator and after a register it does not count.
     pub fn pending(&self) -> bool {
         !self.typed.is_empty()
-            && (self.insert.is_some() || self.unfinished().is_some_and(|w| w.blocks))
+            && (self.insert.is_some()
+                || self.cmdline.is_some()
+                || self.unfinished().is_some_and(|w| w.blocks))
     }
 
     /// Line from 1 and byte offset in it from 0.
@@ -304,7 +330,7 @@ impl Editor {
 
     /// The visual selection.
     pub fn selection(&self) -> Option<Selection> {
-        let (mode, start) = self.visual?;
+        let (mode, start) = self.visual.filter(|_| self.cmdline.is_none())?;
         Some(Selection {
             mode,
             start: (start.line, start.col),
@@ -357,6 +383,17 @@ impl Editor {
     /// The keys of the command that is not finished, such as "2d for a register, a count and an operator. Empty if none is.
     pub fn unfinished_command(&self) -> String {
         self.typed.iter().map(|key| insert::name_of(*key)).collect()
+    }
+
+    /// The line that is being typed, with the : / or ? in front of it.
+    pub fn command_line(&self) -> Option<String> {
+        let line = self.cmdline.as_ref()?;
+        Some(format!("{}{}", line.kind, line.text))
+    }
+
+    /// A line typed after : that the engine does not know, such as w or q, without the colon. It is there until the next key.
+    pub fn host_line(&self) -> Option<&str> {
+        self.host.as_deref()
     }
 
     /// Whether the last typed key changed the text, also if it reads the same again.

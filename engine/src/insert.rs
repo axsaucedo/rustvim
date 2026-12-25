@@ -83,7 +83,7 @@ pub(crate) fn name_of(key: Key) -> String {
 }
 
 /// What CTRL-V puts into the text for a key without a character.
-fn typed_name(key: Key) -> &'static str {
+pub(crate) fn typed_name(key: Key) -> &'static str {
     match key {
         Key::Backspace => "<BS>",
         Key::Delete => "<Del>",

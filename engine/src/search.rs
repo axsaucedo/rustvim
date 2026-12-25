@@ -1,0 +1,633 @@
+//! Searching: the last patterns, offsets, and the commands that look for a match.
+
+use crate::Editor;
+use crate::motion::{CHARS, LINES, Moved, Step};
+use crate::pattern::{Match, Pattern};
+use crate::text::{MAX, Pos, before, char_at, class, columns, is_word, len_at};
+
+/// Who used a pattern. An empty pattern means the last one of either, and some commands want their own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum User {
+    Search,
+    Substitute,
+}
+
+pub(crate) struct Search {
+    /// The last pattern of each user, and who was last.
+    pub patterns: [Option<String>; 2],
+    last: User,
+    pub forward: bool,
+    offset: Offset,
+    /// What ~ stands for.
+    pub replacement: Option<String>,
+}
+
+impl Default for Search {
+    fn default() -> Search {
+        Search {
+            patterns: [None, None],
+            last: User::Search,
+            forward: true,
+            offset: Offset::default(),
+            replacement: None,
+        }
+    }
+}
+
+/// What stands behind a pattern, as in /x/e+1.
+#[derive(Clone, Copy, Default)]
+struct Offset {
+    lines: bool,
+    from_end: bool,
+    by: isize,
+}
+
+/// How to look for a match.
+#[derive(Clone, Copy)]
+struct Way {
+    forward: bool,
+    /// Go to the last character of the match.
+    to_end: bool,
+    /// Go on at the other end of the text.
+    wrap: bool,
+}
+
+/// Where a search ended: the place it goes to, the other end of the match, and whether it went around the end of the text.
+struct Hit {
+    at: Pos,
+    other: Pos,
+    wrapped: bool,
+}
+
+/// The end of a pattern in front of the character that closes it, counted in bytes.
+pub(crate) fn pattern_end(text: &str, close: char) -> usize {
+    let mut set_until = 0;
+    let mut magic = ' ';
+    let mut chars = text.char_indices();
+    while let Some((i, c)) = chars.next() {
+        if i < set_until {
+            continue;
+        }
+        if c == close {
+            return i;
+        }
+        let mut set = c == '[' && magic != 'V';
+        let mut from = i + 1;
+        if c == '\\' {
+            match chars.next() {
+                Some((_, '[')) => {
+                    set = magic == 'V';
+                    from = i + 2;
+                }
+                Some((_, c @ ('v' | 'V'))) => magic = c,
+                _ => {}
+            }
+        }
+        if set {
+            match crate::pattern::set_len(&text[from..]) {
+                Some(len) => set_until = from + len + 1,
+                None => return text.len(),
+            }
+        }
+    }
+    text.len()
+}
+
+/// A number at the start of a text and what is behind it.
+pub(crate) fn number(text: &str) -> Option<(usize, &str)> {
+    let len = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    (len > 0).then(|| (text[..len].parse().unwrap_or(MAX).min(MAX), &text[len..]))
+}
+
+impl Editor {
+    /// Reads a pattern, or takes the last one if it is empty, and remembers it.
+    pub(crate) fn read_pattern(
+        &mut self,
+        text: &str,
+        user: User,
+        from: Option<User>,
+    ) -> Option<Pattern> {
+        let from = from.unwrap_or(self.search.last);
+        let known = &self.search.patterns[from as usize];
+        let text = match known {
+            _ if !text.is_empty() => text.to_string(),
+            Some(known) => known.clone(),
+            None => {
+                self.error("No previous pattern");
+                return None;
+            }
+        };
+        if known.as_ref() != Some(&text) || from != user {
+            self.search.patterns[user as usize] = Some(text.clone());
+            self.search.last = user;
+            self.registers.set('/', text.clone());
+        }
+        match Pattern::new(&text, self.search.replacement.as_deref()) {
+            Ok(pattern) => Some(pattern),
+            Err(why) => {
+                self.error(&why);
+                None
+            }
+        }
+    }
+
+    /// The first match in a line. None if it took too long, which has stopped everything then.
+    pub(crate) fn find_match(
+        &mut self,
+        pattern: &Pattern,
+        line: usize,
+        col: usize,
+        ignore_case: bool,
+    ) -> Option<Option<Match>> {
+        match pattern.find(&self.lines, line, col, ignore_case, &mut self.steps) {
+            Ok(found) => Some(found),
+            Err(_) => {
+                self.stop();
+                None
+            }
+        }
+    }
+
+    /// Looks for a match from a place on, so many times. The place may be line 0, or a column MAX behind any line end.
+    fn look(&mut self, pattern: &Pattern, mut at: Pos, count: usize, way: Way) -> Option<Hit> {
+        let mut hit: Option<Hit> = None;
+        let mut wrapped = false;
+        for nth in 0..count {
+            if !self.charge(crate::EACH) {
+                self.stop();
+                return None;
+            }
+            let start = at;
+            let step = match self.lines.get(at.line.wrapping_sub(1)) {
+                _ if at.col == MAX => 0,
+                Some(line) if at.col < line.len() => len_at(line, at.col),
+                _ => 1,
+            };
+            let mut first = at.line > 0;
+            let mut line = at.line.max(1);
+            if !way.forward && at.col == 0 {
+                line -= 1;
+                first = false;
+            }
+            let mut found = None;
+            'rounds: for round in 0..2 {
+                while line > 0 && line <= self.last() {
+                    let m = if way.forward {
+                        let after = first.then_some(start.col + step);
+                        self.match_after(pattern, line, after, way.to_end && nth == 0)?
+                    } else {
+                        let until = (round == 0).then_some(start);
+                        self.match_before(pattern, line, until, way.to_end)?
+                    };
+                    if m.is_some() {
+                        found = m;
+                        break 'rounds;
+                    }
+                    first = false;
+                    line = if way.forward { line + 1 } else { line - 1 };
+                }
+                if !way.wrap {
+                    break;
+                }
+                first = false;
+                line = if way.forward { 1 } else { self.last() };
+                wrapped |= round == 0;
+            }
+            let m = found?;
+            let mut end = m.end;
+            if way.to_end && m.start != m.end {
+                if end.col > 0 {
+                    if end.line <= self.last() {
+                        end.col = before(self.line(end.line), end.col);
+                    }
+                } else if end.line > 1 {
+                    end.line -= 1;
+                    end.col = self.line(end.line).len();
+                }
+                (at, end) = (end, m.start);
+            } else {
+                at = m.start;
+            }
+            hit = Some(Hit {
+                at,
+                other: end,
+                wrapped,
+            });
+        }
+        let mut hit = hit?;
+        if hit.at.line > self.last() {
+            let line = self.last();
+            hit.at = Pos {
+                line,
+                col: self.line(line).len().saturating_sub(1),
+            };
+        }
+        Some(hit)
+    }
+
+    /// The first match in a line that starts at a column or behind it, or that ends there.
+    fn match_after(
+        &mut self,
+        pattern: &Pattern,
+        line: usize,
+        after: Option<usize>,
+        by_end: bool,
+    ) -> Option<Option<Match>> {
+        let mut col = 0;
+        loop {
+            let Some(m) = self.find_match(pattern, line, col, false)? else {
+                return Some(None);
+            };
+            let Some(after) = after.filter(|_| m.start.line == line) else {
+                return Some(Some(m));
+            };
+            let text = self.line(line);
+            let good = if by_end {
+                m.end.line > line || m.end.col > after
+            } else {
+                // The cursor cannot stand on the line end, so /$ would find the same one again.
+                m.start.col >= after + usize::from(m.start.col >= text.len())
+            };
+            if good {
+                return Some(Some(m));
+            }
+            if m.end.line > line {
+                return Some(None);
+            }
+            col = behind(text, &m);
+            if col >= text.len() {
+                return Some(None);
+            }
+        }
+    }
+
+    /// The last match in a line that starts before a place, or that ends there.
+    fn match_before(
+        &mut self,
+        pattern: &Pattern,
+        line: usize,
+        until: Option<Pos>,
+        by_end: bool,
+    ) -> Option<Option<Match>> {
+        let (mut col, mut from, mut best) = (0, line, None);
+        loop {
+            let Some(m) = self.find_match(pattern, from, col, false)? else {
+                return Some(best);
+            };
+            let good = until.is_none_or(|p| {
+                if by_end {
+                    m.end.line < p.line || (m.end.line == p.line && m.end.col <= p.col)
+                } else {
+                    m.start < p
+                }
+            });
+            if !good {
+                return Some(best);
+            }
+            if m.end.line > from {
+                return Some(Some(m));
+            }
+            from = m.start.line;
+            let text = self.lines.get(from - 1).map_or("", |l| l);
+            col = behind(text, &m);
+            let at_end = col >= text.len();
+            best = Some(m);
+            if at_end {
+                return Some(best);
+            }
+        }
+    }
+
+    /// / and ? with all that may stand behind them, n and N. Without a line it goes on with the last pattern and its offset.
+    /// Says whether it went around the end of the text. The cursor stays if anything fails.
+    fn search(
+        &mut self,
+        line: Option<&str>,
+        mut forward: bool,
+        count: usize,
+        in_range: bool,
+    ) -> Option<(Moved, bool, usize)> {
+        let mut at = self.cursor;
+        let whole = line.unwrap_or("").len();
+        let mut rest = line.map(String::from);
+        if line.is_some() {
+            self.search.forward = forward;
+        }
+        let mut moved = Moved { big: true, ..CHARS };
+        let mut wrapped = false;
+        loop {
+            let mut text = String::new();
+            let mut left = None;
+            if let Some(line) = &rest {
+                let close = if forward { '/' } else { '?' };
+                let end = pattern_end(line, close);
+                text = line[..end].to_string();
+                if close == '?' {
+                    text = unescape(&text);
+                }
+                if !line.is_empty() {
+                    let after = line[end..].strip_prefix(close).unwrap_or("");
+                    let (offset, tail) = read_offset(after, in_range);
+                    self.search.offset = offset;
+                    left = Some(tail.to_string());
+                }
+            }
+            if text.is_empty()
+                && self.search.patterns[0].is_none()
+                && let Some(other) = &self.search.patterns[1]
+            {
+                text = other.clone();
+            }
+            let pattern = self.read_pattern(&text, User::Search, None)?;
+            let offset = self.search.offset;
+            // Starting that much aside keeps ?x?e+2 from finding the same match again.
+            if !offset.lines && at.col < MAX {
+                at = self.aside(at, -offset.by).unwrap_or(if offset.by > 0 {
+                    Pos { line: 0, col: MAX }
+                } else {
+                    Pos {
+                        line: self.last() + 1,
+                        col: 0,
+                    }
+                });
+            }
+            let way = Way {
+                forward,
+                to_end: offset.from_end,
+                wrap: true,
+            };
+            let hit = self.look(&pattern, at, count, way);
+            let Some(hit) = hit else {
+                if self.message.is_none() {
+                    self.error(&format!(
+                        "Pattern not found: {}",
+                        self.search.patterns[0].clone().unwrap_or_default()
+                    ));
+                }
+                return None;
+            };
+            at = hit.at;
+            wrapped |= hit.wrapped;
+            moved.inclusive |= offset.from_end;
+            moved.shape = CHARS.shape;
+            if offset.lines {
+                at = Pos {
+                    line: at
+                        .line
+                        .saturating_add_signed(offset.by)
+                        .clamp(1, self.last()),
+                    col: 0,
+                };
+                moved.shape = LINES.shape;
+            } else {
+                at = self.walk(at, offset.by).0;
+            }
+            match left {
+                Some(tail) if !in_range && tail.starts_with(';') => {
+                    forward = match tail[1..].chars().next() {
+                        Some('/') => true,
+                        Some('?') => false,
+                        _ => {
+                            self.error("Expected ? or / after ;");
+                            return None;
+                        }
+                    };
+                    rest = Some(tail[2..].to_string());
+                }
+                left => {
+                    self.cursor = at;
+                    self.want_cursor = true;
+                    return Some((moved, wrapped, whole - left.map_or(0, |l| l.len())));
+                }
+            }
+        }
+    }
+
+    /// So many characters to the right or to the left, as far as the text goes, and whether that was all of them.
+    fn walk(&self, mut p: Pos, by: isize) -> (Pos, bool) {
+        for _ in 0..by.unsigned_abs() {
+            let ok = if by > 0 {
+                self.step_char(&mut p) != Step::Stop
+            } else {
+                self.step_char_back(&mut p)
+            };
+            if !ok {
+                return (p, false);
+            }
+        }
+        (p, true)
+    }
+
+    fn aside(&self, p: Pos, by: isize) -> Option<Pos> {
+        let (p, all) = self.walk(p, by);
+        all.then_some(p)
+    }
+
+    /// / ? n and N as motions.
+    pub(crate) fn search_motion(&mut self, key: char, count: usize) -> Option<Moved> {
+        let from = self.cursor;
+        self.want_cursor = true;
+        let line = std::mem::take(&mut self.line);
+        let forward = match key {
+            '/' => true,
+            '?' => false,
+            'n' => self.search.forward,
+            _ => !self.search.forward,
+        };
+        let typed = matches!(key, '/' | '?');
+        let line = typed.then_some(line.as_str());
+        let Some(mut found) = self.search(line, forward, count, false) else {
+            // The wanted column was seen while the line was typed, where the cursor is at the start of a tab.
+            let column = columns(self.line(from.line), from.col).0;
+            if typed || self.want == column {
+                (self.want, self.want_cursor) = (column, false);
+            }
+            return None;
+        };
+        if !typed && !found.1 && self.cursor == from && found.0.shape != LINES.shape {
+            // An offset at the end of the text can lead back to the same place.
+            found = self.search(line, forward, count + 1, false)?;
+        }
+        let to = std::mem::replace(&mut self.cursor, from);
+        self.set_jump();
+        self.cursor = to;
+        self.check_cursor();
+        Some(found.0)
+    }
+
+    /// * # g* and g#
+    pub(crate) fn search_word(&mut self, key: char, part: bool, count: usize) -> Option<Moved> {
+        let Some((col, end)) = self.word_here() else {
+            self.error("No string under cursor");
+            return None;
+        };
+        self.set_jump();
+        let line = self.line(self.cursor.line);
+        let word = &line[col..end];
+        let mut text = String::new();
+        if !part && is_word(char_at(word, 0)) {
+            text.push_str("\\<");
+        }
+        for c in word.chars() {
+            if "/.*~[^$\\".contains(c) || (c == '?' && key == '#') {
+                text.push('\\');
+            }
+            text.push(c);
+        }
+        if !part && is_word(char_at(word, before(word, word.len()))) {
+            text.push_str("\\>");
+        }
+        self.cursor.col = col;
+        let found = self.search(Some(&text), key == '*', count, false)?;
+        self.check_cursor();
+        Some(found.0)
+    }
+
+    /// The word under the cursor or behind it, or else anything that is not blank.
+    fn word_here(&self) -> Option<(usize, usize)> {
+        let line = self.line(self.cursor.line);
+        let class_at = |col| class(char_at(line, col));
+        for any in [false, true] {
+            let mut col = self.cursor.col;
+            while col < line.len() && (class_at(col) == 0 || (!any && class_at(col) == 1)) {
+                col += len_at(line, col);
+            }
+            if col >= line.len() {
+                continue;
+            }
+            let here = class_at(col);
+            while col > 0 && class_at(before(line, col)) == here {
+                col = before(line, col);
+            }
+            let mut end = col;
+            while end < line.len() && (class_at(end) == here || (here == 1 && class_at(end) != 0)) {
+                end += len_at(line, end);
+            }
+            return Some((col, end));
+        }
+        None
+    }
+
+    /// The line that /x/ or ?x? in a range goes to, counted from a line, and how many bytes of the text that took.
+    pub(crate) fn search_for_range(
+        &mut self,
+        line: &str,
+        forward: bool,
+        from: usize,
+    ) -> Option<(usize, usize)> {
+        let cursor = self.cursor;
+        self.cursor = Pos {
+            line: from.min(self.last()),
+            col: if forward && from > 0 { MAX } else { 0 },
+        };
+        let found = self.search(Some(line), forward, 1, true);
+        let to = std::mem::replace(&mut self.cursor, cursor);
+        found.map(|(_, _, used)| (to.line, used))
+    }
+
+    /// gn and gN: the match at the cursor or the next one, as the start of a selection and the cursor in it.
+    pub(crate) fn next_match(&mut self, forward: bool, count: usize) -> Option<(Pos, Pos)> {
+        let last = self.search.last as usize;
+        let Some(text) = self.search.patterns[last].clone() else {
+            self.error("No previous pattern");
+            return None;
+        };
+        let pattern = match Pattern::new(&text, self.search.replacement.as_deref()) {
+            Ok(pattern) => pattern,
+            Err(why) => {
+                self.error(&why);
+                return None;
+            }
+        };
+        let mut way = Way {
+            forward: true,
+            to_end: false,
+            wrap: true,
+        };
+        let first = self.look(&pattern, Pos::default(), 1, way)?;
+        let is_empty = first.at == first.other;
+        // Once back and once forward finds a match that the cursor is in.
+        way = Way {
+            forward: !forward,
+            to_end: forward && !is_empty,
+            wrap: false,
+        };
+        let from = match self.look(&pattern, self.cursor, 1, way) {
+            Some(hit) => hit.at,
+            None if forward => Pos::default(),
+            None => Pos {
+                line: self.last(),
+                col: self.line(self.last()).len(),
+            },
+        };
+        way = Way {
+            forward,
+            to_end: !forward && !is_empty,
+            wrap: true,
+        };
+        let hit = self.look(&pattern, from, count, way)?;
+        let mut end = hit.other;
+        if forward && hit.at < end {
+            self.step_char_back(&mut end);
+        }
+        Some((hit.at, end))
+    }
+}
+
+/// Where to look for the next match behind one.
+fn behind(text: &str, m: &Match) -> usize {
+    if m.end == m.start {
+        m.end.col + len_at(text, m.end.col)
+    } else {
+        m.end.col
+    }
+}
+
+/// In ?x? the pattern spells its own ? with a backslash.
+fn unescape(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('?') => {}
+                next => {
+                    out.push(c);
+                    out.extend(next);
+                    continue;
+                }
+            }
+            out.push('?');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Reads e+1, -2 and the like. In a range only a number of lines may stand there.
+fn read_offset(text: &str, in_range: bool) -> (Offset, &str) {
+    let mut offset = Offset::default();
+    let mut rest = text;
+    match text.chars().next() {
+        Some('+' | '-' | '0'..='9') => offset.lines = true,
+        Some(c @ ('e' | 's' | 'b')) if !in_range => {
+            offset.from_end = c == 'e';
+            rest = &text[1..];
+        }
+        _ => {}
+    }
+    let sign = rest.chars().next().filter(|c| matches!(c, '+' | '-'));
+    let digits = if sign.is_some() { &rest[1..] } else { rest };
+    if let Some((n, tail)) = number(digits) {
+        offset.by = n as isize;
+        rest = tail;
+    } else if sign.is_some() {
+        offset.by = 1;
+        rest = digits;
+    }
+    if sign == Some('-') {
+        offset.by = -offset.by;
+    }
+    (offset, rest)
+}

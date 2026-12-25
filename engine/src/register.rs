@@ -93,6 +93,17 @@ impl Registers {
         }
     }
 
+    /// Sets a register that nobody can write to by hand.
+    pub fn set(&mut self, name: char, text: String) {
+        self.named.insert(
+            name,
+            Register {
+                kind: RegisterKind::Chars,
+                lines: vec![text],
+            },
+        );
+    }
+
     pub fn get(&self, name: Option<char>) -> Option<&Register> {
         let name = name.filter(|n| *n != '"').or(self.last).unwrap_or('0');
         self.named.get(&name.to_ascii_lowercase())

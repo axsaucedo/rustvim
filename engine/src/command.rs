@@ -49,6 +49,8 @@ impl Command {
 pub(crate) struct Repeat {
     pub command: Command,
     pub keys: Vec<Key>,
+    /// The line behind / ? or : if the motion is one of these
+    line: String,
 }
 
 /// The last f, F, t or T.
@@ -296,6 +298,9 @@ impl Editor {
         self.typed.clear();
         self.settle_wanted_column();
         match command {
+            Some(c) if c.prefix.is_none() && matches!(c.key, Key::Char('/' | '?' | ':')) => {
+                return self.open_cmdline(c);
+            }
             Some(c) => self.run(c, false),
             None => self.fail(),
         }
@@ -304,7 +309,7 @@ impl Editor {
     }
 
     /// Runs a command. While repeating it does not change what ; does.
-    fn run(&mut self, c: Command, repeating: bool) {
+    pub(crate) fn run(&mut self, c: Command, repeating: bool) {
         if let Some((mode, start)) = self.visual {
             return self.run_visual(c, mode, start);
         }
@@ -348,6 +353,19 @@ impl Editor {
                 }
             }
             (None, Key::Char('.')) => self.repeat_last(c.count),
+            (None, Key::Char('&')) => {
+                let line = match c.count {
+                    0 | 1 => "&&".to_string(),
+                    n => format!(".,.+{}&&", n - 1),
+                };
+                self.run_line(&line);
+            }
+            (Some('g'), Key::Char('&')) => {
+                self.substitute_everywhere();
+            }
+            (Some('g'), Key::Char('n' | 'N')) => {
+                self.select_match(&c);
+            }
             (None, Key::Char(mode @ ('v' | 'V'))) => self.visual = Some((mode, self.cursor)),
             (None, Key::Ctrl('v')) => self.visual = Some(('\x16', self.cursor)),
             _ => {
@@ -362,6 +380,7 @@ impl Editor {
         self.repeat = Some(Repeat {
             command,
             keys: Vec::new(),
+            line: self.line.clone(),
         });
     }
 
@@ -380,7 +399,9 @@ impl Editor {
         if last.command.key != Key::Char('r') {
             self.push_keys(&last.keys, 1);
         }
+        self.line = last.line;
         self.run(last.command, true);
+        self.line.clear();
     }
 
     // --- operators ---
@@ -389,6 +410,17 @@ impl Editor {
         let Some(mut operator) = c.operator else {
             return;
         };
+        if c.prefix == Some('g') && matches!(c.key, Key::Char('n' | 'N')) {
+            if self.select_match(&c)
+                && let Some((mode, start)) = self.visual
+            {
+                if operator != 'y' {
+                    self.remember(c);
+                }
+                self.run_visual(Command { count: 0, ..c }, mode, start);
+            }
+            return;
+        }
         let trims = operator == 'z';
         if trims {
             operator = 'y';
@@ -492,6 +524,20 @@ impl Editor {
             self.go_to_column(old_want);
         }
         self.want_cursor = true;
+    }
+
+    /// gn and gN select a match.
+    fn select_match(&mut self, c: &Command) -> bool {
+        let found = self.next_match(c.key == Key::Char('n'), c.count.max(1));
+        match found {
+            Some((start, end)) => {
+                self.visual = Some(('v', start));
+                self.cursor = end;
+                self.want_cursor = true;
+            }
+            None => self.fail(),
+        }
+        found.is_some()
     }
 
     /// Whether only blanks are in front of the cursor.

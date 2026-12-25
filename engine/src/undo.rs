@@ -214,7 +214,7 @@ impl Editor {
     }
 
     /// Bottom is where the block ends after the change, if that is known.
-    fn save_lines(&mut self, top: usize, bottom: usize, new_bottom: Option<usize>) {
+    pub(crate) fn save_lines(&mut self, top: usize, bottom: usize, new_bottom: Option<usize>) {
         let count = self.last();
         if !self.undo.open {
             self.undo.steps.truncate(self.undo.done);
