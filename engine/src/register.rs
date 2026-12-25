@@ -308,9 +308,9 @@ impl Editor {
             col: last.len().saturating_add_signed(-cut),
         };
         self.marks.end = Pos {
-            // As in Neovim, gp leaves it behind a single character.
-            col: if how.cursor_after && end.col == 1 {
-                1
+            // As in Neovim, gp leaves it on the last byte, or behind a single one.
+            col: if how.cursor_after && end.col > 0 {
+                (end.col - 1).max(1)
             } else {
                 before(last, last.len()).saturating_add_signed(-cut)
             },
