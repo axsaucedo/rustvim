@@ -116,7 +116,9 @@ impl Editor {
     /// o, and O in a block, which goes to the other end of the same line.
     fn swap_ends(&mut self, mode: char, start: Pos, in_line: bool) {
         let old = self.cursor;
-        self.old_column = None;
+        // The screen column of the cursor is not worked out again while it stays.
+        let stays = start == old && (!in_line || mode != '\x16');
+        self.old_column = self.old_column.filter(|_| stays);
         if !in_line || mode != '\x16' {
             self.visual = Some((mode, old));
             self.cursor = start;
