@@ -336,9 +336,12 @@ impl Editor {
                 || matches!(operator, 'y' | 'z')
                     && self.at(span.end) == '\0'
                     && self.at_line_end());
-        if matches!(operator, 'y' | 'z') {
+        let yanks = matches!(operator, 'y' | 'z');
+        if yanks {
             self.trims = operator == 'z';
         }
+        // Neovim says so when it takes more than two lines, and looks at the cursor while that is still behind the end of the line.
+        let seen = (yanks && span.lines() > 2 && self.at_line_end()).then(|| self.cursor_column());
         self.last_inclusive = true;
         let count = c.count.max(1);
         match operator {
@@ -359,7 +362,8 @@ impl Editor {
         if span.shape == Shape::Lines && matches!(operator, 'd' | '<' | '>') {
             self.go_to_column(old_want);
         }
-        self.want_cursor = true;
+        self.want_cursor = seen.is_none();
+        self.want = seen.unwrap_or(self.want);
     }
 
     // --- r ---
