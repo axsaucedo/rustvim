@@ -104,9 +104,15 @@ impl Registers {
         );
     }
 
-    /// Writes a macro, which "" does not follow. Recorded to " it goes to 0.
+    /// Writes a macro, which "" does not follow. Recorded to " it goes to 0. It goes on behind the last line of whole lines.
     pub fn record(&mut self, name: char, text: String) {
         let name = if name == '"' { '0' } else { name };
+        if name.is_ascii_uppercase()
+            && let Some(old) = self.named.get_mut(&name.to_ascii_lowercase())
+            && let Some(line) = old.lines.last_mut()
+        {
+            return line.push_str(&text);
+        }
         let (kind, last) = (RegisterKind::Chars, self.last);
         let lines = vec![text];
         self.write(name, Register { kind, lines });

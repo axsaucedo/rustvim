@@ -32,10 +32,14 @@ pub(crate) struct Macros {
     pub recording: Option<(char, String)>,
     /// Whether the last key was the character of an f, F, t, T or r.
     after_char: bool,
+    /// Whether the key at hand came after such a character.
+    waited: bool,
     /// Keys that wait to be typed again. What a command puts in comes before them.
     pub playing: VecDeque<Key>,
-    /// Whether the key at hand is one of them.
+    /// Whether one of them was typed since the last key by hand.
     pub runs: bool,
+    /// Whether the default mappings of Neovim see the key at hand: it is typed by hand or by a macro.
+    pub mapped: bool,
     /// How many macros on lines run inside each other.
     depth: usize,
     pub recorded: Option<char>,
@@ -47,6 +51,9 @@ const DEPTH: usize = 50;
 
 /// Neovim records this in front of the key that comes after the character of f, F, t, T and r. Played, it does nothing.
 const NOTHING: &str = "\u{10ff80}\u{10fffd}5";
+
+/// How CTRL-@ is recorded
+const NUL: &str = "\u{10ff80}\u{10ffff}X";
 
 /// The keys that a text in a register stands for.
 fn keys_of(text: &str) -> Vec<Key> {
@@ -60,6 +67,8 @@ fn keys_of(text: &str) -> Vec<Key> {
         let named = NAMED.iter().find(|k| rest.starts_with(special_name(**k)));
         let (key, len) = match named {
             Some(key) => (*key, special_name(*key).len()),
+            None if rest.starts_with(NUL) => (Key::Ctrl('@'), NUL.len()),
+            None if c == '\0' => (Key::NewLine, 1),
             None => (key_of(c), c.len_utf8()),
         };
         keys.push(key);
@@ -77,15 +86,26 @@ impl Editor {
             Some(Key::Char('f' | 'F' | 't' | 'T' | 'r'))
         );
         let is_char = is_command && waits && self.pending();
-        let after_char = std::mem::replace(&mut self.macros.after_char, is_char);
+        self.macros.waited = self.macros.after_char;
+        self.record_nothing();
+        self.macros.after_char = is_char;
         if let Some((_, text)) = &mut self.macros.recording {
-            if after_char {
-                text.push_str(NOTHING);
-            }
             match char_of(key) {
+                // As everywhere in a text, a NUL stands for a line end.
+                Some('\n') => text.push('\0'),
+                Some('\0') => text.push_str(NUL),
                 Some(c) => text.push(c),
                 None => text.push_str(special_name(key)),
             }
+        }
+    }
+
+    /// Neovim does it with the key after the character. After an r that goes through insert mode, it does it at once.
+    pub(crate) fn record_nothing(&mut self) {
+        if std::mem::take(&mut self.macros.after_char)
+            && let Some((_, text)) = &mut self.macros.recording
+        {
+            text.push_str(NOTHING);
         }
     }
 
@@ -103,7 +123,10 @@ impl Editor {
         };
         // The q that ends it is no part of it.
         text.pop();
-        let mut text = text.strip_suffix(NOTHING).unwrap_or(&text);
+        if self.macros.waited {
+            text.truncate(text.len() - NOTHING.len());
+        }
+        let mut text = text.as_str();
         if self.back.is_some() {
             text = text.strip_suffix('\x0f').unwrap_or(text);
         }
@@ -147,6 +170,11 @@ impl Editor {
         self.typed.clear();
         self.leave_visual();
         let (first, last) = (start.min(self.cursor).line, start.max(self.cursor).line);
+        // The mapping of Neovim types a line. ESC ends that, and its <CR> is a command then.
+        if name == Some('\x1b') {
+            self.push_keys(&[Key::Enter], 1);
+            return;
+        }
         // A macro can hold the same command again.
         if self.macros.depth == DEPTH {
             return self.stop();

@@ -402,8 +402,8 @@ impl Editor {
             Key::Enter | Key::NewLine => self.type_line_end(),
             Key::Backspace | Key::Ctrl('h') => self.backspace(key, Reach::Char),
             Key::Ctrl('w' | 'u') => {
-                // Typed by hand they are an undo step of their own, by the default mappings.
-                if self.by_hand {
+                // By the default mappings they are an undo step of their own, but not when . does them.
+                if self.macros.mapped {
                     self.close_step();
                     let cursor = self.cursor;
                     if let Some(insert) = &mut self.insert {

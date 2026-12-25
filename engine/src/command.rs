@@ -268,6 +268,10 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
             } else {
                 c.arg = char_of(*arg).filter(|_| *arg != Key::Esc);
             }
+            if selecting && k == '@' {
+                c.arg = char_of(*arg);
+                return Parsed::Command(c);
+            }
             if selecting && k == 'r' {
                 (c.operator, c.whole) = (Some('r'), true);
             }
@@ -678,6 +682,7 @@ impl Editor {
         // A tab may depend on the options, so it goes through replace mode.
         if new == '\t' && !c.literal {
             self.push_keys(&[Key::Tab, Key::Esc], 1);
+            self.record_nothing();
             return self.start_insert(Command {
                 key: Key::Char('R'),
                 arg: None,
@@ -689,6 +694,7 @@ impl Editor {
             let at = self.cursor;
             self.splice(at, end - at.col, "");
             self.push_keys(&[Key::Enter, Key::Esc], 1);
+            self.record_nothing();
             return self.start_insert(c);
         }
         self.remember(c);
@@ -713,7 +719,9 @@ impl Editor {
         self.cursor.col = before(self.line(self.cursor.line), self.cursor.col);
         self.marks.end = self.cursor;
         self.want_cursor = true;
-        self.registers.set_inserted(&[Key::Char(new)]);
+        let quote = (c.literal && new == '\r').then_some(Key::Ctrl('v'));
+        let keys: Vec<Key> = quote.into_iter().chain([Key::Char(new)]).collect();
+        self.registers.set_inserted(&keys);
     }
 
     fn join_command(&mut self, c: Command) {

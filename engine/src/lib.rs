@@ -189,6 +189,7 @@ impl Editor {
         self.text_changed = false;
         self.steps = STEPS;
         self.by_hand = true;
+        self.macros.mapped = true;
         self.record_key(key);
         self.take(key);
         self.by_hand = false;
@@ -202,9 +203,10 @@ impl Editor {
     fn play_waiting(&mut self) {
         loop {
             let key = if let Some(key) = self.pushed.pop_front() {
+                self.macros.mapped = false;
                 key
             } else if let Some(key) = self.macros.playing.pop_front() {
-                self.macros.runs = true;
+                (self.macros.runs, self.macros.mapped) = (true, true);
                 key
             } else {
                 break;
@@ -335,7 +337,11 @@ impl Editor {
 
     /// Whether the middle of a command waits for more keys, as after f or a count. After an operator and after a register it does not count.
     pub fn pending(&self) -> bool {
+        // On selected lines @ is a mapping, and Neovim can be asked while it waits.
+        let is_mapping = self.visual.is_some_and(|(mode, _)| mode == 'V')
+            && self.typed.last() == Some(&Key::Char('@'));
         !self.typed.is_empty()
+            && !is_mapping
             && (self.insert.is_some()
                 || self.cmdline.is_some()
                 || self.unfinished().is_some_and(|w| w.blocks))
