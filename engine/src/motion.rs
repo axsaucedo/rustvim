@@ -177,6 +177,16 @@ impl Editor {
         let at_end = |e: &Self| e.jump_at == e.jumps.len();
         let was_at_end = at_end(self);
         self.thin_jumps();
+        // A jump to the line of the cursor would go nowhere.
+        if was_at_end
+            && self
+                .jumps
+                .last()
+                .is_some_and(|p| p.line == self.cursor.line)
+        {
+            self.jumps.pop();
+            self.jump_at -= 1;
+        }
         let to = self.jump_at.checked_add_signed(by)?;
         if to >= self.jumps.len() {
             return None;

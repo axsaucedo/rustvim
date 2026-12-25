@@ -48,7 +48,9 @@ impl Editor {
             Some(c @ ('(' | ')')) => self.sentence(c == ')', 1).map(|p| (p.line, p.col)),
             Some(c @ ('{' | '}')) => {
                 let from = self.cursor;
+                let (jump, old_jump) = (self.marks.jump, self.marks.old_jump);
                 self.paragraph(c == '}', 1);
+                (self.marks.jump, self.marks.old_jump) = (jump, old_jump);
                 let to = std::mem::replace(&mut self.cursor, from);
                 Some((to.line, to.col))
             }
@@ -79,7 +81,7 @@ impl Editor {
             return LINES;
         }
         self.check_cursor();
-        BIG
+        Moved { big: jumps, ..BIG }
     }
 
     /// [' and its kind go to the next line with a letter as its mark, and [` to the mark.
@@ -102,6 +104,11 @@ impl Editor {
             let Some(next) = next else { break };
             at = next;
         }
-        Some(self.move_to_mark(at, whole, true))
+        // Unlike a plain mark, a delete to it is small.
+        let moved = self.move_to_mark(at, whole, true);
+        Some(Moved {
+            big: false,
+            ..moved
+        })
     }
 }
