@@ -677,6 +677,8 @@ SAVES = [
     ('a byte order mark before CRLF', '\N{ZERO WIDTH NO-BREAK SPACE}one\r\ntwo\r\n', 'jx:w<CR>'),
     ('the cursor starts after the indent', '\t  one\n', 'x:w<CR>'),
     ('the cursor starts on a line of blanks', '   \none\n', 'iX<Esc>:w<CR>'),
+    ('a recorded macro is pasted, with the bytes that Neovim records behind f', 'a.b\n', 'qqf.r,qo<Esc>"qp:w<CR>'),
+    ('a macro saves and leaves', ':w\n:q\nxy\n', '"ayjGx@a'),
     ('a line of 20,000 characters', 'word ' * 4000 + '\nshort\n', '$xj~:w<CR>'),
 ]
 
@@ -685,9 +687,10 @@ def neovim(text, keys):
     n = run.Neovim()
     try:
         n.open(text)
-        if keys.endswith((':wq<CR>', ':x<CR>')):
-            n.type(split_keys(keys)[:-1])
-            n.send(pack([0, 0, 'nvim_input', ['<CR>']]))
+        if keys.endswith((':wq<CR>', ':x<CR>', '@a')):
+            *before, last = split_keys(keys)
+            n.type(before)
+            n.send(pack([0, 0, 'nvim_input', [last]]))
             n.job.wait(run.WAIT)
         else:
             n.type(split_keys(keys))

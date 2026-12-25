@@ -162,7 +162,7 @@ def unpack(b, i):
     if t < 0xa0:
         return many(t & 15), i
     if t < 0xc0:
-        return take(t & 31).decode('utf-8', 'replace'), i
+        return take(t & 31).decode('utf-8', 'surrogateescape'), i
     if t in (0xc0, 0xc2, 0xc3):
         return {0xc0: None, 0xc2: False, 0xc3: True}[t], i
     if t in (0xca, 0xcb):
@@ -176,7 +176,7 @@ def unpack(b, i):
     if 0xc7 <= t <= 0xc9:
         return take(num(1 << (t - 0xc7)) + 1), i
     if t in (0xd9, 0xda, 0xdb):
-        return take(num(1 << (t - 0xd9))).decode('utf-8', 'replace'), i
+        return take(num(1 << (t - 0xd9))).decode('utf-8', 'surrogateescape'), i
     if t in (0xc4, 0xc5, 0xc6):
         return take(num(1 << (t - 0xc4))), i
     return many(num(2 if t in (0xdc, 0xde) else 4) * (2 if t >= 0xde else 1)), i
@@ -213,7 +213,7 @@ local c = vim.fn.getpos('.')
 s.cursor = { c[2], c[3] - 1 }
 for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./:'):gmatch('.') do
   local kind = vim.fn.getregtype(r)
-  if vim.fn.getreg(r) ~= '' then s.reg[r] = { (kind:gsub('\22', '^V')), (vim.fn.getreg(r, 1):gsub('\128\253.', '')) } end
+  if vim.fn.getreg(r) ~= '' then s.reg[r] = { (kind:gsub('\22', '^V')), vim.fn.getreg(r, 1) } end
 end
 for m in ('abcdefghijklmnopqrstuvwxyz[]<>^.\''):gmatch('.') do
   local p = vim.fn.getpos("'" .. m)
@@ -356,6 +356,7 @@ def main():
     args.add_argument('--brief', action='store_true', help='only the counts, so that a builder does not learn the checks')
     args.add_argument('--reference', action='store_true', help='ask Neovim instead of the engine')
     args = args.parse_args()
+    sys.stdout.reconfigure(errors='backslashreplace')  # a byte that is not UTF-8 can be in what is printed
     if not args.reference and not os.access(args.engine, os.X_OK):
         sys.exit('no replay program at ' + args.engine)
     program = Neovim() if args.reference else Engine(args.engine)
