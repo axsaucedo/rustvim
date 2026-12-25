@@ -498,6 +498,8 @@ impl Editor {
                         let below = line + 1;
                         let after = if joined == self.last() { 2 } else { below };
                         self.save_lines(line, below + joined, Some(after));
+                        // The lines below move down, as in add_line.
+                        stopped |= !self.charge((self.last() - line) / 8);
                         self.lines.drain(line..line + joined);
                         self.move_marks(below, line + joined, None, -(joined as isize));
                         last = last.saturating_sub(joined);
@@ -512,7 +514,7 @@ impl Editor {
                 }
                 if !is_last && (joined > 0 || next.is_some()) {
                     let found = self.find_match(pattern, line, from, flags.ignore_case);
-                    stopped = found.is_none();
+                    stopped |= found.is_none();
                     next = found.flatten();
                 }
                 joined = 0;
