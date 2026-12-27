@@ -41,6 +41,7 @@ mod insert;
 mod macros;
 mod marks;
 mod motion;
+mod number;
 mod object;
 mod operator;
 mod pattern;

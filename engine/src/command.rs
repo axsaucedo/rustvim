@@ -375,6 +375,7 @@ impl Editor {
             (None, Key::Char('o' | 'O')) => self.open_line_command(c),
             (None, Key::Char('r')) => self.replace(c),
             (None, Key::Char('~')) => self.toggle_case(c),
+            (None, Key::Ctrl('a' | 'x')) => self.add_command(c),
             (None | Some('g'), Key::Char('J')) => self.join_command(c),
             (None | Some('g' | 'z'), Key::Char('p' | 'P'))
             | (Some('[' | ']'), Key::Char('p' | 'P')) => {
