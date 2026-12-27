@@ -116,7 +116,7 @@ impl Editor {
             if p.line >= first && p.line <= last {
                 match amount {
                     Some(n) => p.line = p.line.saturating_add_signed(n),
-                    None => p.line = if keep { first.max(2) - 1 } else { 0 },
+                    None => p.line = if keep { first } else { 0 },
                 }
             } else if p.line > last {
                 p.line = p.line.saturating_add_signed(below);

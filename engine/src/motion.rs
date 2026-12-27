@@ -232,8 +232,13 @@ impl Editor {
             self.jump_at -= 1;
         }
         self.jump_at = self.jump_at.checked_add_signed(by)?;
-        self.cursor = *self.jumps.get(self.jump_at)?;
-        self.cursor.line = self.cursor.line.min(self.last());
+        let to = *self.jumps.get(self.jump_at)?;
+        // A jump whose lines were deleted at the end of the text is an error, and the place in the list has moved all the same.
+        if to.line > self.last() {
+            self.error("E19: Mark has invalid line number");
+            return Some(());
+        }
+        self.cursor = to;
         self.check_cursor();
         self.want_cursor = true;
         Some(())
