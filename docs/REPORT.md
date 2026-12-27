@@ -1,12 +1,14 @@
 # Report
 
+This is the report of the run that built version 1, from December 2026. The project was named `modal-editor-core` then, its crates `engine` and `tui`, and its program `modal`. `STATUS.md`, `RUN.md` and `PH-FEEDBACK.md`, which it names, were working papers and are only in the history.
+
 Run `2026-12-24-modal-editor-core`, from 2026-12-24 17:37 to 2026-12-25 UTC. Version 1 is done: every one of its 15 intents has passing checks. On 7,918 fresh cases the engine ends in the same state as Neovim in 7,903, which is 99.81%. The largest reservation is that no person has used it yet.
 
-`WALKTHROUGH.md` shows how to try it. A worker who did not know the project followed it from a fresh clone, and all 17 steps worked.
+[WALKTHROUGH.md](../WALKTHROUGH.md) shows how to try it. A worker who did not know the project followed it from a fresh clone, and all 17 steps worked.
 
 ## What was built against the version 1 intents
 
-An editing engine in Rust: about 10,700 lines with no dependencies. A terminal program on top of it, `modal`: about 970 lines. The engine covers 367 of the 826 commands in Vim's index.
+An editing engine in Rust: about 10,700 lines with no dependencies. A terminal program on top of it, `rustvim`: about 970 lines. The engine covers 367 of the 826 commands in Vim's index.
 
 | Intents | What works | Agreement with Neovim, final run |
 |---|---|---|
@@ -104,7 +106,7 @@ The gate was passed 13.8 hours after the first commit. The limit was 192. These 
 
 - The look, in a ph pane with the light on and in a plain terminal. Nobody has seen either. The pictures come from a pseudo-terminal.
 - Whether it feels like Vim under his hands. Nobody has typed in it.
-- Whether stray macro bytes should reach a file, as in Neovim. The file then does not open again in `modal`. See `DECISIONS.md`.
+- Whether stray macro bytes should reach a file, as in Neovim. The file then does not open again in `rustvim`. See `DECISIONS.md`.
 - Whether anything will use the engine. ADR-001 says that work on it stops if nothing does within a month.
 
 ## Feedback on ph
