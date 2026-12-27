@@ -11,6 +11,7 @@ The engine's replay program (`engine/src/bin/replay.rs`, built to `target/releas
 | `state` | Print the state, then a line `end`. |
 | `indent N B` | A tab and one step of the indent are N columns wide from now on, and B is 1 if indents and the Tab key give spaces only, else 0. Neovim gets `tabstop=N shiftwidth=N` and `expandtab` or `noexpandtab`. A new editor has 8 and 0. |
 | `cursor L C` | The host puts the cursor on line L, from 1, and byte C of it, from 0, as a click of the mouse does. Neovim gets `nvim_win_set_cursor`, with a line that is outside the text moved to the nearest one, since Neovim refuses those. |
+| `register X T` | The host sets the register X to the text T, as when the clipboard has changed. A T that ends with a line end is whole lines. In the keys of a case T is in hex, as `<register + 610a>`. For `+` and `*` Neovim gets the text in the variable that stands for its clipboard here, and for any other register `setreg`. |
 | `matches F L P` | From now on the state has a line `matches` for the pattern P in the lines F to L. P is escaped as T is. Without P it is the pattern of the last search. In the keys of a case P is written in hex, as `<matches 1 9 666f6f>`, since it may hold any character. |
 
 An unknown line is answered with `error REASON`. Output is flushed after every `end`.
@@ -32,7 +33,7 @@ One `name value` a line, in any order.
 | `pending` | `1` when a command waits for more keys and Neovim would report blocking, else `0`. It is 1 after `3`, `"`, `f`, `r`, `g` and `d2`, and 0 after `d` and `"a`. While it is 1 only `mode` and `pending` are compared, since Neovim answers nothing else |
 | `cursor` | line from 1, byte column from 0 |
 | `want` | the wanted column from 0, as `winsaveview().curswant` gives it, 2147483647 after `$` |
-| `reg X` | type, a blank, and the text, for each register whose text is not empty. An empty one counts as not set. A linewise text ends in `\n`, as `getreg()` gives it. Type is `v`, `V` or `^V` with the width of the block |
+| `reg X` | type, a blank, and the text, for each register whose text is not empty. `+` is the register of the clipboard, and `*` is the same one and has no line of its own. Neovim runs with a `g:clipboard` that keeps the text in a variable, and a block has no width there, so it is as wide as its longest line. An empty one counts as not set. A linewise text ends in `\n`, as `getreg()` gives it. Type is `v`, `V` or `^V` with the width of the block |
 | `mark X` | line from 1, byte column from 0, for each mark that is set, as `getpos()` gives it less one. The mark `]` after a linewise yank has column 2147483646 |
 | `visual` | mode, then line and column of the start and of the cursor, while visual mode is on |
 | `recording` | the register, while a macro records |

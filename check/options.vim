@@ -22,6 +22,10 @@ set backspace=indent,eol,start whichwrap=b,s nostartofline virtualedit= matchpai
 set paragraphs=IPLPPPQPP\ TPHPLIPpLpItpplpipbp sections=SHNHH\ HUnhsh quoteescape=\\
 set selection=inclusive selectmode= keymodel= nrformats=bin,hex notildeop operatorfunc=
 set undolevels=1000 undoreload=10000 noundofile clipboard= nopaste maxmapdepth=1000
+" The clipboard is a variable in here and never the one of this machine. + and * are the same register, as on a Mac.
+let g:kept = [[], 'v']
+let s:copy = {lines, kind -> extend(g:, {'kept': [lines, kind]})}
+let g:clipboard = {'name': 'kept', 'copy': {'+': s:copy, '*': s:copy}, 'paste': {'+': {-> g:kept}, '*': {-> g:kept}}, 'cache_enabled': 0}
 
 " Search and substitute
 set magic noignorecase nosmartcase wrapscan nogdefault regexpengine=0 maxmempattern=1000

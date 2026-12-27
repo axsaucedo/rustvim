@@ -15,7 +15,9 @@ class Engine:
         self.send("text " + esc(t))
 
     def key(self, k):
-        if k.startswith("<matches "): f = k[1:-1].split(" "); k = "<%s>" % " ".join(f[:3] + [esc(unhex(x)) for x in f[3:]])
+        # The text that such a line ends with is hex in the keys of a case and escaped on the wire.
+        n = 3 if k.startswith("<matches ") else 2 if k.startswith("<register ") else 0
+        if n: f = k[1:-1].split(" "); k = "<%s>" % " ".join(f[:n] + [esc(unhex(x)) for x in f[n:]] + [""] * (len(f) == n == 2))
         self.send(k[1:-1] if k.startswith(SET) else "key " + k)
     def send(self, line): self.p.stdin.write(line.encode("utf-8", "surrogateescape") + b"\n")
 

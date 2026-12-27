@@ -114,7 +114,7 @@ TYPED = ["foo", "bar", "x", "a b", "two ", " ", "wet, ", "(b)", ".", "é", "日�
 
 
 def cnt(r): return opt(r.choice([""] * 5 + ["2", "2", "3", "4", "11"]))
-def reg(r): return opt(r.choice([""] * 6 + ['"' + r.choice(REGS), '"' + r.choice("AB"), '"_', '"-', '"3']))
+def reg(r): return opt(r.choice([""] * 7 + ['"' + r.choice(REGS), '"' + r.choice("AB"), '"_', '"-', '"3', '"+', '"+', '"*']))
 def char(r, t): return lt(r.choice([c for c in t if c not in "\n\t" and ord(c) < 0x300] or ["a"]))
 def find(r, t): return r.choice("fFtT") + char(r, t)
 def typed(r, n=3): return "".join(opt(r.choice(TYPED)) for _ in range(r.randint(1, n)))
@@ -129,7 +129,7 @@ def numbers(r, t):
 def inserted(r, n=4):
     """Text with the keys that only insert mode knows. Only behind a command that cannot fail."""
     keys = ["<CR>", "<CR>", "<Tab>", "<BS>", "<BS>", "<C-h>", "<C-w>", "<C-u>", "<C-t>", "<C-d>", "<C-e>", "<C-y>", "<Left>", "<Right>", "<Up>", "<Home>", "<End>", "<Del>",
-            "<C-g>u", "<C-v>065", "<C-v><Tab>", '<C-r>"', "<C-r>a", "<C-o>x", "<C-o>0", "<C-o>dw", "<C-o>2l"]
+            "<C-g>u", "<C-v>065", "<C-v><Tab>", '<C-r>"', "<C-r>a", "<C-r>+", "<C-o>x", "<C-o>0", "<C-o>dw", "<C-o>2l"]
     return "".join(opt(r.choice(TYPED if r.random() < 0.65 else keys)) for _ in range(r.randint(1, n)))
 
 
@@ -236,7 +236,7 @@ def name(k):
 def fill(r, t, k, ph):
     """The keys of a row with its placeholders filled in."""
     k = k.replace("CTRL-V {char}", "CTRL-V " + r.choice(["<Esc>", "<Tab>", "x", "<CR>"])).replace("{number}", r.choice(["065", "u00e9", "x41", "9"]))
-    parts = {"{char}": lambda: char(r, t), "{motion}": lambda: target(r, t, ph), "{register}": lambda: r.choice(['"', "a", "0", "-"]), "{regname}": lambda: r.choice(['"', "a", "0"]),
+    parts = {"{char}": lambda: char(r, t), "{motion}": lambda: target(r, t, ph), "{register}": lambda: r.choice(['"', "a", "0", "-", "+", "*"]), "{regname}": lambda: r.choice(['"', "a", "0", "+"]),
              "{a-z}": lambda: "a", "{mark}": lambda: "a", "{a-zA-Z0-9}": lambda: "a", "{A-Za-z}": lambda: r.choice("abA"), '{0-9a-zA-Z"}': lambda: r.choice("abA5"), "{pattern}": lambda: pattern(r, t)}
     whole = re.split(r"(\{[^{}]+\})", k)
     return "".join(parts[p]() if p in parts else "" if p == "{count}" else name(p) for p in whole)
@@ -381,6 +381,9 @@ def case(seed, i, row, phase):
     if mode != "command-line" and (os.environ.get("CLICK") == "all" or r2.random() < 0.1):
         ls = t.split("\n"); at = r2.randint(1, len(ls)); n = len(ls[at - 1].encode())
         pre += opt("<cursor %d %d>" % (r2.choice([at, at, at, 0, 99]), r2.choice([r2.randint(0, n + 1), r2.randint(0, n + 1), 0, n, 999])))
+    # Now and then the clipboard has changed, or the host sets another register.
+    if os.environ.get("CLIP") == "all" or r2.random() < (0.3 if family == "register" else 0.05):
+        before = opt("<register %s %s>" % (r2.choice("++*a"), r2.choice(["two", "a b\n", "x\ny", "  1\n2\n", "é", "日本 \n"]).encode().hex())) + before
     if r.random() < 0.08:  # stop in the middle, or just behind the command, where nothing hides the mode
         n = len(tokens(plain(keys)))
         return {"row": row, "text": t, "before": balance(before + pre), "focus": "".join(tokens(plain(keys))[:r.randint(1, n)]), "after": ""}

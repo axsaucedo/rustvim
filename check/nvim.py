@@ -91,7 +91,7 @@ local f, s = vim.fn, {regs = {}, marks = {}}
 local function pos(p) local q = f.getpos(p) return q[2] .. ' ' .. q[3] - 1 end
 s.lines, s.eol, s.empty = vim.api.nvim_buf_get_lines(0, 0, -1, true), vim.bo.eol, f.wordcount().bytes == 0
 s.cursor, s.want = pos('.'), f.winsaveview().curswant
-for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./:'):gmatch('.') do
+for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./:+'):gmatch('.') do
   local i = f.getreginfo(r)
   if i.regcontents then s.regs[r] = {i.regtype, i.regcontents} end
 end
@@ -133,6 +133,7 @@ local file, old = ...
 local f = vim.fn
 for r in ('0123456789-abcdefghijklmnopqrstuvwxyz"'):gmatch('.') do f.setreg(r, '', 'v') f.setreg(r, {}, 'v') end  -- an emptied register still remembers that it was linewise
 f.setreg('z', 'i' .. old .. '\27', 'v')
+vim.cmd("let g:kept = [[], 'v']")
 f.setreg('/', old)
 vim.v.searchforward, Leaked = 1, nil
 f.setcharsearch({char = '', forward = 1, ['until'] = 1})
@@ -156,7 +157,7 @@ def tokens(keys): return re.findall(r"<[^<>]+>|.", keys, re.S)
 
 
 # What a case does to the editor from outside, between two keys: a line of PROTOCOL.md that is no key, written in the keys as <indent 4 1>.
-SET = ("<indent ", "<matches ", "<cursor ")
+SET = ("<indent ", "<matches ", "<cursor ", "<register ")
 
 
 def unhex(s): return bytes.fromhex(s).decode()
@@ -270,6 +271,9 @@ class Nvim:
     def set(self, what, *a):
         """The lines of PROTOCOL.md that are no keys, with Neovim's own calls."""
         if what == "cursor": self.call("nvim_win_set_cursor", 0, [min(max(int(a[0]), 1), self.call("nvim_buf_line_count", 0)), int(a[1])])
+        if what == "register":
+            t = unhex(a[1]) if len(a) > 1 else ""; kind = "V" if t.endswith("\n") else "v"; lines = (t[:-1] if kind == "V" else t).split("\n")
+            self.lua("local name, lines, kind = ... if name == '+' or name == '*' then vim.g.kept = {lines, kind} else vim.fn.setreg(name, lines, kind) end", a[0], lines, kind)
         if what == "matches": self.asked = (int(a[0]), int(a[1]), unhex(a[2]) if len(a) > 2 else "")
         if what == "indent": self.call("nvim_command", "setlocal tabstop=%d shiftwidth=%d %sexpandtab" % (max(1, int(a[0])), max(1, int(a[0])), "" if a[1] == "1" else "no"))
 
