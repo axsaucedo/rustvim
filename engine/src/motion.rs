@@ -101,8 +101,8 @@ impl Editor {
     /// Where a screen column is in a line. As in Neovim, what it knows of the cursor's own column goes wrong here if there is no tab.
     pub(crate) fn find_column(&mut self, line: usize, column: usize, past_end: bool) -> usize {
         let text = self.line(line);
-        let col = at_column(text, column, past_end);
-        if column >= MAX || columns(text, col).0 != column {
+        let col = at_column(self.tab, text, column, past_end);
+        if column >= MAX || columns(self.tab, text, col).0 != column {
             self.seen_column = None;
         } else if char_at(text, col) != '\t'
             && let Some((_, seen)) = &mut self.seen_column
@@ -361,7 +361,7 @@ impl Editor {
                 Some(CHARS)
             }
             (Some('g'), 'M') => {
-                let (_, all) = columns(self.line(self.cursor.line), MAX);
+                let (_, all) = columns(self.tab, self.line(self.cursor.line), MAX);
                 self.go_to_column(if c.count > 0 && c.count <= 100 {
                     all * c.count / 100
                 } else {

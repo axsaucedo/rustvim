@@ -32,6 +32,13 @@ fn main() -> io::Result<()> {
                 }
                 None => "unknown key",
             },
+            "indent" => match rest.split_once(' ') {
+                Some((columns, blanks)) if columns.parse::<usize>().is_ok() => {
+                    editor.set_indent_step(columns.parse().unwrap_or(8), blanks == "1");
+                    continue;
+                }
+                _ => "indent wants the columns and 0 or 1",
+            },
             "state" => {
                 out.write_all(state(&editor, &hosts).as_bytes())?;
                 out.flush()?;

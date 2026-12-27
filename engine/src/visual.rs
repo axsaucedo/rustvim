@@ -413,14 +413,14 @@ impl Editor {
         let cuts = matches!(new, '\r' | '\n') && !literal;
         let (mut line, mut last) = (span.start.line, span.end.line);
         while line <= last {
-            let mut s = slice(self.line(line), span, 'r');
+            let mut s = slice(self.tab, self.line(line), span, 'r');
             if s.len > 0 {
                 let text = self.line(line);
                 let mut size = span.right + 1 - span.left;
                 if s.short {
                     size = size.saturating_sub(span.right + 1 - s.end_column);
                 }
-                if width(new, 0) > 1 && !new.is_ascii_control() {
+                if width(self.tab, new, 0) > 1 && !new.is_ascii_control() {
                     s.after += usize::from(size % 2 == 1 && !s.short);
                     size /= 2;
                 }
@@ -562,7 +562,7 @@ impl Editor {
             return self.enter_insert_beside(None, count);
         }
         let line = span.start.line;
-        let mut first = slice(self.line(line), &span, how);
+        let mut first = slice(self.tab, self.line(line), &span, how);
         let text = self.line(line);
         let behind = first.col + if how == 'A' { first.len } else { 0 };
         let mut fill = Fill {
@@ -645,7 +645,7 @@ impl Editor {
             return self.stop();
         }
         for other in line + 1..=last {
-            let s = slice(self.line(other), &span, 'c');
+            let s = slice(self.tab, self.line(other), &span, 'c');
             if !s.short {
                 self.lines[other - 1].insert_str(s.col, &typed);
             }
@@ -675,7 +675,7 @@ impl Editor {
             first.col += indent - fill.old_indent;
         }
         if !span.to_line_end && !indented {
-            let column = columns(text, from.col).0;
+            let column = columns(self.tab, text, from.col).0;
             let shift = column as isize - span.left as isize;
             if how == 'I' && span.start.col != from.col {
                 (span.start.col, span.left) = (from.col, column);
@@ -687,7 +687,7 @@ impl Editor {
             }
         }
         span.right = span.right.max(span.left);
-        let mut now = slice(text, &span, how);
+        let mut now = slice(self.tab, text, &span, how);
         if !span.to_line_end || now.len < first.len {
             if how == 'A' {
                 old_len += now.len as isize - first.len as isize;
@@ -735,7 +735,7 @@ impl Editor {
         }
         self.save(first, last + 1);
         for line in first + 1..=last {
-            let s = slice(self.line(line), span, how);
+            let s = slice(self.tab, self.line(line), span, how);
             if s.short && how == 'I' {
                 continue;
             }

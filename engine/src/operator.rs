@@ -56,12 +56,12 @@ pub(crate) struct Slice {
 
 /// Finds the slice of a line for an operator. To take it out, the blanks are what stays of a tab on the edge. To copy it (y), they are what
 /// is copied of it.
-pub(crate) fn slice(line: &str, span: &Span, how: char) -> Slice {
+pub(crate) fn slice(tab: usize, line: &str, span: &Span, how: char) -> Slice {
     let mut s = Slice::default();
     let (mut at, mut column, mut last_at) = (0, 0, 0);
     let size = (span.right + 1).saturating_sub(span.left);
     while column < span.left && at < line.len() {
-        s.start_width = width(char_at(line, at), column);
+        s.start_width = width(tab, char_at(line, at), column);
         column += s.start_width;
         last_at = at;
         at += len_at(line, at);
@@ -96,7 +96,7 @@ pub(crate) fn slice(line: &str, span: &Span, how: char) -> Slice {
         let mut last_end = end;
         while column <= span.right && end < line.len() {
             last_end = end;
-            s.end_width = width(char_at(line, end), column);
+            s.end_width = width(tab, char_at(line, end), column);
             column += s.end_width;
             end += len_at(line, end);
         }
@@ -163,7 +163,7 @@ impl Editor {
                     wide = wide.saturating_sub(1);
                 }
                 let cut = |line: &String| {
-                    let s = slice(line, span, 'y');
+                    let s = slice(self.tab, line, span, 'y');
                     let (text, after) = (
                         &line[s.col..s.col + s.len],
                         if self.trims { 0 } else { s.after },
@@ -305,7 +305,7 @@ impl Editor {
     fn delete_block(&mut self, span: &Span) {
         self.save(span.start.line - 1, span.end.line + 1);
         for line in span.start.line..=span.end.line {
-            let s = slice(self.line(line), span, 'd');
+            let s = slice(self.tab, self.line(line), span, 'd');
             if s.len == 0 {
                 continue;
             }
@@ -369,7 +369,7 @@ impl Editor {
         let mut changed = false;
         if span.shape == Shape::Block {
             for line in span.start.line..=span.end.line {
-                let s = slice(self.line(line), &span, 'y');
+                let s = slice(self.tab, self.line(line), &span, 'y');
                 changed |= self.change_case(line, s.col, s.col + s.len, how);
             }
             if changed {
@@ -437,9 +437,9 @@ impl Editor {
                 self.set_indent(
                     line,
                     if left {
-                        indent.saturating_sub(8 * amount)
+                        indent.saturating_sub(self.tab * amount)
                     } else {
-                        indent + 8 * amount
+                        indent + self.tab * amount
                     },
                 );
             }
@@ -459,26 +459,26 @@ impl Editor {
     /// Moves what is right of the left edge of a block. Only blanks there can go.
     fn shift_block(&mut self, line: usize, span: &Span, left: bool, amount: usize) {
         let text = self.line(line);
-        let s = slice(text, span, '>');
+        let s = slice(self.tab, text, span, '>');
         if s.short {
             return;
         }
-        let total = 8 * amount;
+        let total = self.tab * amount;
         let new = if left {
             let start = s.col;
             let gap = indent_len(&text[start..]);
-            let from = columns(text, start).0;
+            let from = columns(self.tab, text, start).0;
             let to = if start + gap < text.len() {
-                columns(text, start + gap).0
+                columns(self.tab, text, start + gap).0
             } else {
-                columns(text, MAX).1
+                columns(self.tab, text, MAX).1
             };
             // Only the blanks behind the left edge of the block can go.
             let stop = to - total.min(to - from.max(span.left).min(to));
             // Blanks that stay as they are, and then spaces for the rest of a tab.
             let (mut at, mut column) = (start, from);
             while at < start + gap {
-                let next = column + width(char_at(text, at), column);
+                let next = column + width(self.tab, char_at(text, at), column);
                 if next > stop {
                     break;
                 }
@@ -486,11 +486,11 @@ impl Editor {
             }
             text[..at].to_string() + &" ".repeat(stop - column) + &text[start + gap..]
         } else {
-            let column = columns(text, s.col).0;
+            let column = columns(self.tab, text, s.col).0;
             let gap = indent_len(&text[s.col..]);
-            let free = columns(text, s.col + gap).0.max(column) - column;
+            let free = columns(self.tab, text, s.col + gap).0.max(column) - column;
             let free = if s.col + gap >= text.len() {
-                columns(text, MAX).1 - column
+                columns(self.tab, text, MAX).1 - column
             } else {
                 free
             };
@@ -499,10 +499,10 @@ impl Editor {
             let start = text[..s.col].trim_end_matches(is_blank).len();
 
             let mut fill = String::new();
-            let mut at = columns(text, start).0;
-            while at / 8 < to / 8 {
+            let mut at = columns(self.tab, text, start).0;
+            while at / self.tab < to / self.tab && !self.spaces {
                 fill.push('\t');
-                at = (at / 8 + 1) * 8;
+                at = (at / self.tab + 1) * self.tab;
             }
             text[..start].to_string() + &fill + &" ".repeat(to - at) + &text[s.col + gap..]
         };
@@ -516,12 +516,12 @@ impl Editor {
         let text = self.line(line);
         text[..indent_len(text)]
             .chars()
-            .fold(0, |at, c| at + width(c, at))
+            .fold(0, |at, c| at + width(self.tab, c, at))
     }
 
     /// Changes the blanks a line starts with and puts the cursor behind them, if it is that line.
     pub(crate) fn set_indent(&mut self, line: usize, columns: usize) {
-        let new = blanks(columns);
+        let new = blanks(self.tab, self.spaces, columns);
         let old = indent_len(self.line(line));
         if self.line(line)[..old] != new {
             self.lines[line - 1].replace_range(..old, &new);
@@ -607,7 +607,7 @@ impl Editor {
         let indent = given_indent.unwrap_or_else(|| {
             head[..indent_len(head)]
                 .chars()
-                .fold(0, |at, c| at + width(c, at))
+                .fold(0, |at, c| at + width(self.tab, c, at))
         });
         let gap = if typing { indent_len(tail) } else { 0 };
         let (head, rest) = (head.to_string(), tail[gap..].to_string());
@@ -618,7 +618,7 @@ impl Editor {
                 .insert
                 .as_mut()
                 .is_some_and(|i| std::mem::take(&mut i.auto_indent));
-        let indent_text = blanks(indent);
+        let indent_text = blanks(self.tab, self.spaces, indent);
         if let Some(insert) = &mut self.insert
             && insert.replace
         {
@@ -662,7 +662,7 @@ impl Editor {
         };
         let text = self.lines.get(line.wrapping_sub(1))?;
         let column = self.cursor_column();
-        let col = crate::text::at_column(text, column, true);
+        let col = crate::text::at_column(self.tab, text, column, true);
         (col < text.len()).then(|| char_at(text, col))
     }
 }

@@ -665,7 +665,7 @@ impl Editor {
         span.to_line_end = self.want == MAX;
         if span.to_line_end {
             let ends = (span.start.line..=span.end.line)
-                .map(|l| crate::text::columns(self.line(l), MAX).1);
+                .map(|l| crate::text::columns(self.tab, self.line(l), MAX).1);
             span.right = ends.max().unwrap_or(0);
         }
         self.edges = (span.left, span.right);
@@ -676,7 +676,7 @@ impl Editor {
 
     /// The first and the last screen column of the character at a place.
     pub(crate) fn block_edges(&self, p: Pos) -> (usize, usize) {
-        let (first, after) = crate::text::columns(self.line(p.line), p.col);
+        let (first, after) = crate::text::columns(self.tab, self.line(p.line), p.col);
         (first, if after > first { after - 1 } else { first })
     }
 

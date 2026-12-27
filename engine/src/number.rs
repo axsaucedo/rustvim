@@ -39,7 +39,7 @@ impl Editor {
             match span.shape {
                 Shape::Lines => {}
                 Shape::Block => {
-                    let s = slice(text, &span, 'y');
+                    let s = slice(self.tab, text, &span, 'y');
                     (from, stop) = (s.col, s.col + s.len);
                 }
                 Shape::Chars => {

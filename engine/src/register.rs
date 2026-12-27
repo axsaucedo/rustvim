@@ -272,12 +272,12 @@ impl Editor {
             if !self.charge(all.len().saturating_mul(last_line - line)) {
                 return self.stop();
             }
-            let column = columns(self.line(line), col).0;
+            let column = columns(self.tab, self.line(line), col).0;
             self.splice(Pos { line, col }, 0, &all);
             for line in line + 1..=last_line {
                 let text = self.line(line);
-                let col = at_column(text, column, true);
-                if columns(text, col).0 >= column {
+                let col = at_column(self.tab, text, column, true);
+                if columns(self.tab, text, col).0 >= column {
                     self.splice(Pos { line, col }, 0, &all);
                 }
             }
@@ -395,7 +395,7 @@ impl Editor {
         let line = self.cursor.line;
         self.save(line - 1, (line + lines.len() + 1).min(self.last() + 1));
         let text = self.line(line);
-        let (first, after) = columns(text, self.cursor.col);
+        let (first, after) = columns(self.tab, text, self.cursor.col);
         let step = len_at(text, self.cursor.col);
         let column = if how.before || step == 0 {
             first
@@ -413,7 +413,7 @@ impl Editor {
             let old = self.line(line + i);
             let (mut at, mut here, mut last) = (0, 0, 0);
             while here < column && at < old.len() {
-                last = width(char_at(old, at), here);
+                last = width(self.tab, char_at(old, at), here);
                 here += last;
                 at += len_at(old, at);
             }
@@ -430,7 +430,7 @@ impl Editor {
                 }
             }
             // Every tab of the block counts as a whole one, wherever it lands.
-            let cells: usize = part.chars().map(|c| width(c, 0)).sum();
+            let cells: usize = part.chars().map(|c| width(self.tab, c, 0)).sum();
             let fill = if how.no_padding {
                 0
             } else {

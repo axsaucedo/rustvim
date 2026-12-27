@@ -1,7 +1,16 @@
 //! The terminal: it is taken over and put back here, and a picture of cells goes out as the difference to the one before.
 
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
-use rustvim_engine::cells;
+use rustvim_engine::Editor;
+use std::sync::LazyLock;
+
+/// The program never changes how wide a tab is, so any editor counts the columns of a text as the one on the screen does.
+static COUNTS: LazyLock<Editor> = LazyLock::new(|| Editor::new(""));
+
+/// Each character of a text: its byte offset, its first column and how many columns it takes.
+pub fn cells(text: &str) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
+    COUNTS.cells(text)
+}
 use signal_hook::{consts::SIGHUP, consts::SIGTERM, iterator::Signals};
 use std::fmt::Write as _;
 use std::io::{self, Write};

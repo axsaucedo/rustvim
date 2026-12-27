@@ -59,9 +59,9 @@ pub(crate) fn before(s: &str, i: usize) -> usize {
 }
 
 /// How many screen columns a character takes when it starts at the given one.
-pub(crate) fn width(c: char, column: usize) -> usize {
+pub(crate) fn width(tab: usize, c: char, column: usize) -> usize {
     match c {
-        '\t' => 8 - column % 8,
+        '\t' => tab - column % tab,
         c if (c as u32) < 32 || c as u32 == 127 => 2,
         c if (0x80..0xa0).contains(&(c as u32)) || c >= KEY_BYTE => 4,
         c if wide(c) => 2,
@@ -70,10 +70,10 @@ pub(crate) fn width(c: char, column: usize) -> usize {
 }
 
 /// The first screen column of the character at byte i, and the first one behind it.
-pub(crate) fn columns(s: &str, i: usize) -> (usize, usize) {
+pub(crate) fn columns(tab: usize, s: &str, i: usize) -> (usize, usize) {
     let (mut at, mut column) = (0, 0);
     while at < s.len() {
-        let w = width(char_at(s, at), column);
+        let w = width(tab, char_at(s, at), column);
         let next = at + len_at(s, at);
         if i < next {
             return (column, column + w);
@@ -83,12 +83,15 @@ pub(crate) fn columns(s: &str, i: usize) -> (usize, usize) {
     (column, column)
 }
 
-/// Each character of a line, its combining marks included: its byte offset, its first screen column and how many columns it takes. This is
-/// how the cursor and blocks count columns, so a host that draws by it agrees with them.
-pub fn cells(line: &str) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
+/// Each character of a line, its combining marks included: its byte offset, its first screen column and how many columns it takes.
+pub(crate) fn cells(tab: usize, line: &str) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
     let (mut at, mut column) = (0, 0);
     std::iter::from_fn(move || {
-        let cell = (at, column, width(line.get(at..)?.chars().next()?, column));
+        let cell = (
+            at,
+            column,
+            width(tab, line.get(at..)?.chars().next()?, column),
+        );
         at += len_at(line, at);
         column += cell.2;
         Some(cell)
@@ -96,10 +99,10 @@ pub fn cells(line: &str) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
 }
 
 /// The byte offset of the character that covers a screen column. Behind the end it is the last character, or the end itself.
-pub(crate) fn at_column(s: &str, want: usize, past_end: bool) -> usize {
+pub(crate) fn at_column(tab: usize, s: &str, want: usize, past_end: bool) -> usize {
     let (mut at, mut column) = (0, 0);
     while want < MAX && at < s.len() {
-        column += width(char_at(s, at), column);
+        column += width(tab, char_at(s, at), column);
         if column > want {
             return at;
         }
@@ -193,9 +196,10 @@ pub(crate) fn class(c: char) -> u32 {
     }
 }
 
-/// Blanks as wide as the given number of columns, with as many tabs as fit.
-pub(crate) fn blanks(columns: usize) -> String {
-    "\t".repeat(columns / 8) + &" ".repeat(columns % 8)
+/// Blanks as wide as the given number of columns, with as many tabs as fit, or with none.
+pub(crate) fn blanks(tab: usize, spaces: bool, columns: usize) -> String {
+    let tabs = if spaces { 0 } else { columns / tab };
+    "\t".repeat(tabs) + &" ".repeat(columns - tabs * tab)
 }
 
 /// What starts a comment, in the order of the default of 'comments', as flags and text. b wants a blank behind it, n may repeat, and m and e

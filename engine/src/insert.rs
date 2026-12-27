@@ -420,7 +420,7 @@ impl Editor {
                 }));
             }
             Key::Char(c) => self.type_char(c, false),
-            Key::Tab => self.type_char('\t', false),
+            Key::Tab => self.type_tab(),
             Key::Enter | Key::NewLine => self.type_line_end(),
             Key::Backspace | Key::Ctrl('h') => self.backspace(key, Reach::Char),
             Key::Ctrl('w' | 'u') => {
@@ -545,7 +545,7 @@ impl Editor {
         if if down { self.down(1) } else { self.up(1) } {
             if let Some(insert) = self.insert.as_ref().filter(|_| to_start) {
                 let start = insert.start;
-                let column = columns(self.line(start.line.min(self.last())), start.col).0;
+                let column = columns(self.tab, self.line(start.line.min(self.last())), start.col).0;
                 self.go_to_column(column);
             }
             self.moved(from);
@@ -631,6 +631,23 @@ impl Editor {
             self.record(Key::Char(c));
         }
         self.put(&text);
+    }
+
+    /// The Tab key: a tab, or spaces up to the next step if indents are made of spaces. It is the key that . types again.
+    fn type_tab(&mut self) {
+        if !self.spaces {
+            return self.type_char('\t', false);
+        }
+        self.begin_change();
+        self.record(Key::Tab);
+        if let Some(insert) = &mut self.insert {
+            insert.auto_indent = false;
+        }
+        let column = columns(self.tab, self.line(self.cursor.line), self.cursor.col).0;
+        // One at a time, so the mark of the last change is on the last of them.
+        for _ in 0..self.tab - column % self.tab {
+            self.put(" ");
+        }
     }
 
     /// Records a CTRL-V for the character that comes now. After a cursor key Neovim forgets it.
@@ -755,7 +772,7 @@ impl Editor {
         let (mut at, mut here) = (0, 0);
         let text = self.line(self.cursor.line);
         while at < text.len() {
-            let next = here + width(char_at(text, at), here);
+            let next = here + width(self.tab, char_at(text, at), here);
             if next > column {
                 break;
             }
@@ -802,11 +819,11 @@ impl Editor {
         let old_len = indent_len(text);
         let old = self.indent(line);
         let from_text = from as isize - old_len as isize;
-        let left_of_text = old - columns(text, from).0.min(old);
+        let left_of_text = old - columns(self.tab, text, from).0.min(old);
         let new = match key {
             _ if all => 0,
-            Key::Ctrl('d') => old.saturating_sub(1) / 8 * 8,
-            _ => (old / 8 + 1) * 8,
+            Key::Ctrl('d') => old.saturating_sub(1) / self.tab * self.tab,
+            _ => (old / self.tab + 1) * self.tab,
         };
         let before_it = self.line(line).len();
         self.set_indent(line, new);
@@ -975,15 +992,15 @@ impl Editor {
         }
     }
 
-    /// In the indent a backspace goes to the multiple of eight before it.
+    /// In the indent a backspace goes to the step of the indent before it.
     fn backspace_indent(&mut self) {
         let Pos { line, col } = self.cursor;
         let text = self.line(line);
-        let column = columns(text, col).0;
-        let want = column.saturating_sub(1) / 8 * 8;
+        let column = columns(self.tab, text, col).0;
+        let want = column.saturating_sub(1) / self.tab * self.tab;
         let (mut at, mut here) = (0, 0);
-        while here + width(char_at(text, at), here) <= want {
-            here += width(char_at(text, at), here);
+        while here + width(self.tab, char_at(text, at), here) <= want {
+            here += width(self.tab, char_at(text, at), here);
             at += 1;
         }
         while self.cursor.col > at {

@@ -1,8 +1,8 @@
 //! What the screen shows: the text, the status line, and the line of messages.
 
 use crate::look::{Look, Part};
-use crate::screen::{Grid, Style};
-use rustvim_engine::{Editor, cells};
+use crate::screen::{Grid, Style, cells};
+use rustvim_engine::Editor;
 use std::ops::Range;
 use std::time::Instant;
 
