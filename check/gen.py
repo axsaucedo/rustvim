@@ -320,8 +320,9 @@ def focus(r, t, row, ph):
     # Marks and jumps.
     if k[0] == "m": return "", keys, opt(motion(r, t, 2)) + r.choice("'`") + keys[1]
     jump = r.choice(["G", "gg", "2G", look(r, t)])
-    if k == "CTRL-O": return jump + opt(r.choice(["G", "gg", "3G"])), cnt(r) + keys, ""
-    if k in ("<Tab>", "CTRL-I"): return jump + opt("gg") + r.choice(["<C-o>", "<C-o><C-o>"]), keys, ""
+    cut = opt(r.choice(["dd", "2dd", "Gdd", "dk", "3dd"]))  # jumps move with deleted lines
+    if k == "CTRL-O": return jump + opt(r.choice(["G", "gg", "3G"])) + cut, cnt(r) + keys, ""
+    if k in ("<Tab>", "CTRL-I"): return jump + opt("gg") + cut + r.choice(["<C-o>", "<C-o><C-o>"]), keys, ""
     pre = "ma" + r.choice([motion(r, t, 2), goto(r, t), change(r, t, 2)]) if "a" in keys else ""
     if k[-1] in "<>": pre = area(r, t, ph) + "<Esc>" + goto(r, t)
     if k[-1] in "[]" and k[0] in "'`": pre = r.choice([change(r, t, 2), yank(r, t, 2)]) + goto(r, t)
