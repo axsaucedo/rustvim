@@ -86,6 +86,21 @@ fn delete_of(line: &str) -> Option<&str> {
     (!name.is_empty() && "delete".starts_with(name)).then_some(rest)
 }
 
+/// What stands behind :g or :v if a line is one of them, and whether it takes the lines without a match.
+fn global_of(line: &str) -> Option<(bool, &str)> {
+    let rest = line.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let name = &line[..line.len() - rest.len()];
+    let inverse = name.starts_with('v');
+    let known = if inverse { "vglobal" } else { "global" };
+    if name.is_empty() || !known.starts_with(name) {
+        return None;
+    }
+    match rest.strip_prefix('!') {
+        Some(rest) if !inverse => Some((true, rest)),
+        _ => Some((inverse, rest)),
+    }
+}
+
 /// The range and the command of a line, and the command alone.
 fn command_of(line: &str) -> (&str, &str) {
     let start = |s: &str| s.len() - s.trim_start_matches(|c| is_blank(c) || c == ':').len();
@@ -112,7 +127,11 @@ impl Editor {
 
     fn typed_match(&mut self, line: &mut CmdLine) -> Option<Pos> {
         let (body, command) = command_of(&line.text);
-        let (_, rest) = substitute_of(command).filter(|(name, _)| *name == 's')?;
+        let global = global_of(command).map(|(_, rest)| rest);
+        let rest = match global {
+            Some(rest) => rest,
+            None => substitute_of(command).filter(|(name, _)| *name == 's')?.1,
+        };
         let rest = rest.trim_start_matches(is_blank);
         let close = rest.chars().next().filter(|c| !c.is_alphabetic())?;
         let (mut text, used) = read_until(&rest[close.len_utf8()..], close);
@@ -131,23 +150,42 @@ impl Editor {
             return None;
         }
         let (here, end) = (self.cursor.line as isize, self.last());
+        let cursor = self.cursor;
         let range = self.range(body);
-        let (a, b) = range.map_or((here, here), |(r, _)| (r.first, r.last));
+        // A :g without a range looks from the cursor on and around the end, as a search does.
+        let free = global.is_some() && range.as_ref().is_some_and(|(r, _)| r.given == 0);
+        let (a, b) = match range {
+            Some(_) if free => (1, end as isize),
+            Some((r, _)) => (r.first, r.last),
+            None => (here, here),
+        };
         let (first, last) = (a.min(b), a.max(b));
         let inside = (1..=end as isize).contains(&first);
-        let start = if inside { first as usize } else { 1 };
+        let (start, skip) = match (free, inside) {
+            (true, _) => {
+                let text = self.line(cursor.line);
+                (
+                    cursor.line,
+                    (cursor.col + len_at(text, cursor.col)).min(text.len()),
+                )
+            }
+            (_, true) => (first as usize, 0),
+            _ => (1, 0),
+        };
         let pattern = Pattern::new(&text, self.search.replacement.as_deref()).ok();
         let found = pattern.and_then(|pattern| {
-            (start..=end).chain(1..start).find_map(|line| {
+            let lines = (start..=end).chain(1..start).chain(free.then_some(start));
+            lines.enumerate().find_map(|(i, line)| {
                 self.charge(EACH);
-                let found = pattern.find(&self.lines, line, 0, false, &mut self.steps);
+                let col = if i == 0 { skip } else { 0 };
+                let found = pattern.find(&self.lines, line, col, false, &mut self.steps);
                 found.ok().flatten()
             })
         });
         let Some(found) = found else {
             // It stays where the search began.
             let col = 0;
-            return (inside && !closed).then_some(Pos { line: start, col });
+            return (inside && !closed && !free).then_some(Pos { line: start, col });
         };
         line.matched = Some(true);
         // Behind the closing character the cursor is back.
@@ -167,7 +205,8 @@ impl Editor {
         let (body, command) = command_of(line);
         let substitute = substitute_of(command);
         let delete = delete_of(command);
-        if !command.is_empty() && substitute.is_none() && delete.is_none() {
+        let global = global_of(command);
+        if !command.is_empty() && substitute.is_none() && delete.is_none() && global.is_none() {
             if !self.charge(HOST) {
                 self.stop();
                 return None;
@@ -175,7 +214,7 @@ impl Editor {
             self.host = Some(line.to_string());
             return Some(());
         }
-        let (range, _) = self.range(body)?;
+        let (mut range, _) = self.range(body)?;
         let last = self.last() as isize;
         if command.is_empty() {
             if range.given == 0 {
@@ -189,6 +228,9 @@ impl Editor {
             self.go_to_wanted_column();
             return Some(());
         }
+        if global.is_some() && range.given == 0 {
+            (range.first, range.last) = (1, last);
+        }
         if range.first > range.last {
             self.error("Backwards range");
             return None;
@@ -198,10 +240,83 @@ impl Editor {
             return None;
         }
         let lines = (range.first.max(1) as usize, range.last.max(1) as usize);
-        match (substitute, delete) {
-            (Some((name, rest)), _) => self.substitute_command(name, rest, lines),
-            (None, rest) => self.delete_command(rest?, lines),
+        match (substitute, delete, global) {
+            (Some((name, rest)), ..) => self.substitute_command(name, rest, lines),
+            (_, Some(rest), _) => self.delete_command(rest, lines),
+            (.., global) => self.global_command(global?, lines),
         }
+    }
+
+    /// :g and :v: marks the lines of the range with a match, or without one, and then runs a :s or a :d on each that is still there.
+    fn global_command(
+        &mut self,
+        (inverse, text): (bool, &str),
+        (first, last): (usize, usize),
+    ) -> Option<()> {
+        let close = text.chars().next().unwrap_or(' ');
+        if close.is_alphanumeric() || matches!(close, ' ' | '\\' | '"' | '|') {
+            self.error("The pattern must stand between two other characters");
+            return None;
+        }
+        let rest = &text[close.len_utf8()..];
+        let (pattern, end) = read_until(rest, close);
+        let line = rest[end..].strip_prefix(close).unwrap_or("").to_string();
+        let (_, command) = command_of(&line);
+        let known = substitute_of(command).is_some() || delete_of(command).is_some();
+        if self.global.is_some() || !command.is_empty() && !known {
+            self.error("Only :s and :d can stand behind :g");
+            return None;
+        }
+        // Both users get the pattern, so n and an empty :s behind it look for it too.
+        let compiled = self.read_pattern(&pattern, User::Search, None)?;
+        self.read_pattern("", User::Substitute, Some(User::Search))?;
+        let mut marked = Vec::new();
+        for line in first..=last {
+            if !self.charge(EACH) {
+                self.stop();
+                return None;
+            }
+            let found = self.find_match(&compiled, line, 0, false)?;
+            if found.is_some_and(|m| m.start.line == line) != inverse {
+                marked.push(line);
+            }
+        }
+        if marked.is_empty() {
+            return Some(());
+        }
+        self.set_jump();
+        let want = self.want;
+        self.global = Some(marked);
+        let mut done = Some(());
+        let changed_before = take(&mut self.text_changed);
+        // A line that a command before took out has lost its mark, and the others have moved with the text.
+        while let Some(at) = self.next_marked() {
+            self.cursor = Pos { line: at, col: 0 };
+            if !self.charge(EACH) {
+                self.stop();
+                done = None;
+            } else if line.trim().is_empty() {
+                self.go_to_column(want);
+            } else {
+                done = self.run_line(&line);
+            }
+            if done.is_none() {
+                break;
+            }
+        }
+        self.global = None;
+        if self.text_changed {
+            // Once a command has changed a line, Neovim ends on the first text of the last line it went to.
+            self.go_to_text(false);
+        }
+        self.text_changed |= changed_before;
+        done
+    }
+
+    fn next_marked(&mut self) -> Option<usize> {
+        let marked = self.global.as_mut()?;
+        let at = marked.iter().position(|line| *line > 0)?;
+        Some(std::mem::take(&mut marked[at]))
     }
 
     /// :d with what may stand behind it: a register, and a count of lines from the last line of the range on.
@@ -658,7 +773,7 @@ impl Editor {
             } else {
                 self.go_to_text(false);
             }
-        } else if !matched && !flags.quiet && !stopped {
+        } else if !matched && !flags.quiet && !stopped && self.global.is_none() {
             let text = self.search.patterns[1].clone().unwrap_or_default();
             self.error(&format!("Pattern not found: {text}"));
             return None;

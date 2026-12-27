@@ -132,6 +132,14 @@ impl Editor {
         for p in &mut self.jumps {
             gone(p, true);
         }
+        for line in self.global.iter_mut().flatten() {
+            let mut p = Pos {
+                line: *line,
+                col: 0,
+            };
+            gone(&mut p, false);
+            *line = p.line;
+        }
         let mut stay: Vec<&mut Pos> = m.kept.iter_mut().collect();
         if let Some(area) = &mut m.visual {
             stay.extend([&mut area.start, &mut area.end]);

@@ -130,6 +130,8 @@ pub struct Editor {
     /// Where CTRL-O and CTRL-I go, the oldest first, and the place in it, which is behind the end after a new jump.
     jumps: Vec<Pos>,
     jump_at: usize,
+    /// The lines that a :g still has to visit, while one runs. 0 for a line that is gone or done.
+    global: Option<Vec<usize>>,
     /// How much the last motion would have taken. go forgets to say its own.
     last_shape: motion::Shape,
     /// Whether the last motion took the character under its end. Motions by line forget to say it.
@@ -202,6 +204,7 @@ impl Editor {
             seen_column: None,
             jumps: Vec::new(),
             jump_at: 0,
+            global: None,
             last_shape: motion::Shape::Chars,
             last_inclusive: false,
             marks: Marks {

@@ -197,8 +197,11 @@ impl Editor {
         }
     }
 
-    /// Remembers the cursor for ''.
+    /// Remembers the cursor for ''. A :g does that once, and its commands not at all.
     pub(crate) fn set_jump(&mut self) {
+        if self.global.is_some() {
+            return;
+        }
         self.marks.old_jump = self.marks.jump;
         self.marks.jump = self.cursor;
         if self.jumps.len() == JUMPS {
