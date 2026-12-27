@@ -20,7 +20,6 @@ insert	^<S%-Up>$	yes	scrolling
 insert	^<S%-Down>$	yes	scrolling
 insert	^<Page	yes	scrolling
 completion-menu	.	yes	completion
-normal	^CTRL%-[AX]$	yes	adding to a number: no intent names it
 normal	^CTRL%-[BDEFUY]$	yes	scrolling
 normal	^<S%-[NCUD+%-]	yes	scrolling
 normal	^<Page	yes	scrolling
@@ -86,8 +85,6 @@ z	^z{height}	never	changes the window
 z	^z[ACDEFMNORXacdfijkmnorvx]	yes	folds
 z	^z	yes	scrolling
 visual	^CTRL%-\	yes	only the harness needs it, to get back to normal mode
-visual	^CTRL%-[AX]$	yes	adding to a number: no intent names it
-visual	^g CTRL%-[AX]$	yes	adding to a number: no intent names it
 visual	^CTRL%-[GO]$	yes	select mode
 visual	^<BS>$	yes	select mode; in visual mode it moves like h
 visual	^CTRL%-H$	yes	select mode; in visual mode it moves like h

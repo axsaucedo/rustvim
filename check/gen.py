@@ -120,6 +120,12 @@ def find(r, t): return r.choice("fFtT") + char(r, t)
 def typed(r, n=3): return "".join(opt(r.choice(TYPED)) for _ in range(r.randint(1, n)))
 
 
+def numbers(r, t):
+    """Keys that put the cursor on or in front of a number, mostly one that they type first."""
+    n = lambda: r.choice(["7", "-3", "007", "-010", "0x1f", "0XfF", "0x0A", "0b101", "0B1", "99", "0", "-1", "x-5", "2020-01-02", "18446744073709551615", "0x", "08", "a1b2"])
+    return r.choice([goto(r, t, "0123456789"), "A " + n() + "<Esc>" + opt(r.choice(["0", "b", "h"])), "I" + n() + " " + n() + " <Esc>" + opt("jA " + n() + "<Esc>k") + opt(r.choice(["0", "w"]))])
+
+
 def inserted(r, n=4):
     """Text with the keys that only insert mode knows. Only behind a command that cannot fail."""
     keys = ["<CR>", "<CR>", "<Tab>", "<BS>", "<BS>", "<C-h>", "<C-w>", "<C-u>", "<C-t>", "<C-d>", "<C-e>", "<C-y>", "<Left>", "<Right>", "<Up>", "<Home>", "<End>", "<Del>",
@@ -261,6 +267,7 @@ def focus(r, t, row, ph):
         if k == "O": v = "<C-v>" + r.choice(["jl", "2jl", "kh", "je"])
         if k == ":": keys = sub(r, t, "")
         if k == "r": keys += r.choice(["x", "é", "<CR>"])
+        if k[-6:] in ("CTRL-A", "CTRL-X"): pre, keys = numbers(r, t), cnt(r) + keys
         if k in ("c", "s", "C", "S", "R", "A", "I"): keys += typed(r) + "<Esc>"
         elif k in ("d", "x", "D", "X", "y", "Y", "p", "P"): keys = reg(r) + keys
         elif k in ("<", ">"): keys = cnt(r) + keys
@@ -299,6 +306,7 @@ def focus(r, t, row, ph):
         y = r.choice(["yy", "2yy", "yw", "y$", "dd", "dw", "<C-v>jly", "<C-v>j$y", "yyx"] if k[0] != "z" else ["<C-v>jey", "<C-v>j$y", "yy"])
         if k[0] in "[]": y = r.choice(["yy", "yy", "2yy", "dd", "yw"])
         return y + goto(r, t), cnt(r) + keys, ""
+    if k in ("CTRL-A", "CTRL-X"): return numbers(r, t), cnt(r) + keys, ""
     if family == "operator" or family == "insert":
         tail = typed(r) + "<Esc>" if k in ("c{motion}",) else inserted(r) + "<Esc>" if k in ("C", "S", "cc", "s", "A", "I", "O", "R", "a", "i", "o", "gI", "gi", "<Insert>") else ""
         pre = "i" + typed(r) + "<Esc>" + goto(r, t) if k == "gi" and r.random() < 0.8 else ""

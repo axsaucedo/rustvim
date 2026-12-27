@@ -122,3 +122,8 @@ a\n  b\n    c\nd\n	v2j$yj[p
 1\n2\n3\n4\n5\n	3GG2Gjdd<C-o><C-o>
 1\n2\n3\n4\n5\n	GGdd<C-o>
 1\n2\n3\n4\n5\n	4GGggGdd<C-o><C-o>
+x 0x0F -7 007\n	3<C-a>w.w<C-x>w10<C-a>u
+9\n-1\n0b11\n	VGg<C-a>.
+99999999999999999999999\n	<C-x>
+-0x10 5\n	V2<C-x>
+ab\n\n	x<C-a>u
