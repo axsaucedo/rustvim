@@ -156,7 +156,7 @@ def our_rules():
     for p in out:
         rules += [("the pattern item in %s is out, so /%s is an error and moves nothing" % (p, p), refused("xab ab\n", "/" + patterns.keys(p) + "<CR>") and after("xab ab\n", "/" + patterns.keys(p) + "<CR>").get("cursor") == "1 0"),
                   ("the pattern item in %s is out, so :s is an error and changes nothing" % p, refused("xab ab\n", ":s/" + patterns.keys(p) + "/X/<CR>"))]
-    rules += [("%s is an error and changes nothing" % k, refused("ab\nab\nab\n", patterns.keys(k) + "<CR>")) for k in (r":s/a/\=1/", ":s/a/b/c", ":3,1s/a/b/", ":3,1d", ":s/a/b/x", ":9s/a/b/", r":s/\(a/b/")]
+    rules += [("%s is an error and changes nothing" % k, refused("ab\nab\nab\n", patterns.keys(k) + "<CR>")) for k in (r":s/a/\=1/", ":s/a/b/c", ":3,1s/a/b/", ":3,1d", ":g/a/w", ":g/a/normal x", ":g/a/g/b/d", ":3,1g/a/d", ":g a d", ":s/a/b/x", ":9s/a/b/", r":s/\(a/b/")]
     host = after("ab\nab\n", ":w<CR>")
     # The macro is typed while it records, so its text stands in the first line once already.
     four, says = "a\nb\nc\nd\n", "qaA!<Esc>:w<CR>:q<CR>A?<Esc>q$x"

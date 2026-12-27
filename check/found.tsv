@@ -132,3 +132,9 @@ a\n  b\nc\nd\n	jl:d<CR>up
 1\n2\n3\n	yy:%d " all<CR>p
 ab\n\ncd\n	lmaj:1delete<CR>u
 1\n2\n	:d 0<CR>
+a1\nb\na2\nb\na3\n	:g/a/d<CR>u
+a1\nb\na2\nb\na3\n	:v/a/d<CR>:g!#\d#s/a/X/<CR>
+a\nb\na\nb\n	/b<CR>:2,$g//s//[&]/<CR>n
+a\nb\na\nc\n	:g/a/.,+1d x<CR>"xp
+s\n  \n	:g@\n@s/\w/X/ge<CR>u
+ab\ncd\n	:g/zqz/d<CR>x

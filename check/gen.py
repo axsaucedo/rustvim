@@ -282,6 +282,13 @@ def focus(r, t, row, ph):
     if mode == "ex":
         if k == ":{range}": return "", sub(r, t, r.choice(["1", ".", "$", "%", "1,2", ".,$", ".,.+1", "1,/" + pattern(r, t) + "/", "/" + pattern(r, t) + "/", "$-1,$", "2;+1"])), ""
         if k == ":s": return "", sub(r, t), ""
+        if k in (":g", ":v"):
+            c = r.choice("//////#,;+=@")
+            pat = r.choice([pattern(r, t)] * 8 + [""]).replace(c, "") if c != "/" else r.choice([pattern(r, t)] * 8 + [""])
+            where = r.choice(["", "", "", "%", "1,2", "1,$", ".,+1", ".", "2", "1,/" + pattern(r, t) + "/"])
+            cmd = r.choice(["d", "d", "d", "d a", "delete", ".,+1d", "-1d", "d 2", sub(r, t, "")[1:-4], sub(r, t, "")[1:-4], "s/" + r.choice(["", "a", "\\w"]) + "/X/ge", "s//[&]/", "", "", "+1"])
+            name = {":g": ["g", "g", "g", "global", "g!", "gl"], ":v": ["v", "v", "vglobal", "vg"]}[k]
+            return opt(look(r, t)), ":" + opt(where) + r.choice(name) + c + pat + c + cmd + "<CR>", opt("u")
         if k == ":d":
             where = r.choice(["", "", "%", "1", "2", "$", ".", "1,2", "2,3", ".,$", ".,+1", "-1,.", "2;+1", "/" + pattern(r, t) + "/", "1,/" + pattern(r, t) + "/", "'a,.", "9", "0", "0,1"])
             tail = opt(" " + r.choice(["a", "b", "A", '"', "_", "-", "5"])) + opt(r.choice([" ", ""]) + r.choice(["1", "2", "3", "9", "0"])) + opt(r.choice([" !", " a x", " 2 2"]) if r.random() < 0.05 else "")

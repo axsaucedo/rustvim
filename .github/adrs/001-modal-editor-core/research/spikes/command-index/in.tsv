@@ -338,6 +338,8 @@ CTRL-W	1:1	/be ga	<C-W>
 :&&	1:1	:s/a/X/g<CR>	:2&&<CR>
 :~	1:1	:s/a/X/<CR>/e<CR>	:~<CR>
 :d	1:1		:2,3d<CR>
+:g	1:1		:g/i/d<CR>
+:v	1:1		:v/i/d<CR>
 @text-object 4 text-object
 a"	3:26	d	a"
 a'	3:20	d	a'
