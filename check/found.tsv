@@ -138,3 +138,8 @@ a\nb\na\nb\n	/b<CR>:2,$g//s//[&]/<CR>n
 a\nb\na\nc\n	:g/a/.,+1d x<CR>"xp
 s\n  \n	:g@\n@s/\w/X/ge<CR>u
 ab\ncd\n	:g/zqz/d<CR>x
+\x09a\n  b\nc\n	<indent 4 0>>>j>>j3>>k<lt><lt>
+a\n\x09b\n	<indent 4 1>A<Tab>x<Esc>j>>ox<C-t>y<C-d><C-d>z<Esc>
+a\x09b\x09c\nabcdefgh\n	<indent 3 0>$j<C-v>kld
+  a\n	<indent 2 1>A<CR><Tab>b<BS><BS><Esc>.
+a\x09b\n	<indent 0 0>$

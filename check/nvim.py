@@ -141,6 +141,10 @@ STARTS = tuple("\"123456789dcygzfFtTrmq@'`[]") + ("<lt>", ">", "\x16", "\x07", "
 def tokens(keys): return re.findall(r"<[^<>]+>|.", keys, re.S)
 
 
+# What a case does to the editor from outside, between two keys: a line of PROTOCOL.md that is no key, written in the keys as <indent 4 1>.
+SET = ("<indent ",)
+
+
 def esc(s):
     """The protocol's way to write a text on one line."""
     if s.isprintable() and "\\" not in s: return s
@@ -229,6 +233,7 @@ class Nvim:
         """Type one key and wait until Neovim waits for the next, and disturb it as little as possible. A key sent while a macro still plays,
         or a question between two keys, can change undo steps, marks and the text of a block insert."""
         # A recording keeps a control key given by name in another spelling than a typed one.
+        if k.startswith(SET): return self.set(*k[1:-1].split(" "))
         if re.fullmatch(r"<C-[a-z\[\]^_]>", k): k = chr(ord(k[3].upper()) & 31)
         if k == "<": k = "<lt>"
         need, start, last, self.last = self.taken + 1, time.time(), self.last, k
@@ -244,6 +249,10 @@ class Nvim:
             m = self.call("nvim_get_mode"); ask = now + 0.05
             middle = m["mode"][:2] in ("no", "ni") or last == '"' or k == "@" and m["mode"] == "V"
             if m["blocking"] or middle and last != "@" or now > start + 1 and self.taken >= need: return
+
+    def set(self, what, *a):
+        """The lines of PROTOCOL.md that are no keys, with Neovim's own calls."""
+        if what == "indent": self.call("nvim_command", "setlocal tabstop=%d shiftwidth=%d %sexpandtab" % (max(1, int(a[0])), max(1, int(a[0])), "" if a[1] == "1" else "no"))
 
     def state(self):
         m = self.call("nvim_get_mode")

@@ -9,12 +9,15 @@ The engine's replay program (`engine/src/bin/replay.rs`, built to `target/releas
 | `text T` | A new editor that holds T, with nothing left from the case before. T ends in `\n` if the text has a final newline. An empty T is a file of no bytes, and `\n` is one empty line. |
 | `key K` | Type one key. |
 | `state` | Print the state, then a line `end`. |
+| `indent N B` | A tab and one step of the indent are N columns wide from now on, and B is 1 if indents and the Tab key give spaces only, else 0. Neovim gets `tabstop=N shiftwidth=N` and `expandtab` or `noexpandtab`. A new editor has 8 and 0. |
 
 An unknown line is answered with `error REASON`. Output is flushed after every `end`.
 
 T and every value in the state are UTF-8 with `\\` for a backslash, `\n` for a line end, and `\xHH` for any other byte under 32, for 127, and for a byte that is not UTF-8.
 
 K is one character, or a name in Neovim's notation: `<Esc>` `<CR>` `<BS>` `<Del>` `<Tab>` `<Space>` `<lt>` `<Up>` `<Down>` `<Left>` `<Right>` `<Home>` `<End>` `<Insert>` `<S-Left>` `<S-Right>` `<C-Left>` `<C-Right>` `<C-Home>` `<C-End>` `<NL>`, and `<C-x>` for a control key, with a small letter, or `<C-@>` `<C-[>` `<C-]>` `<C-^>` `<C-_>`. A blank may be typed as itself or as `<Space>`. K is not escaped, so `key \` is one backslash.
+
+A case is a text and one string of keys. A line that is no key stands in that string between `<` and `>`, as `<indent 4 1>`, and both the engine and Neovim get it at that place.
 
 ## State
 

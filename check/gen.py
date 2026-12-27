@@ -2,7 +2,7 @@
 
 A case is one string of keys in which every part that can go without breaking the rest is wrapped in OPEN and SHUT. The shrinker drops
 such parts, so a shrunk case is still one that this file could have made and never holds a hazard."""
-import csv, random, re
+import csv, os, random, re
 from nvim import ROOT, tokens
 
 OPEN, SHUT = "\x02", "\x03"
@@ -350,6 +350,7 @@ def focus(r, t, row, ph):
     return pre, (r.choice("dyc") if r.random() < 0.2 and k[0] != "g" else "") + keys, ""
 
 
+STEPS = (">>", "<<", ">{motion}", "<{motion}", ">", "<", "CTRL-T", "CTRL-D", "0 CTRL-D", "^ CTRL-D", "<Tab>", "o", "O", "<CR>", "]p", "[p", "cc", "S")
 NEAR = {"(": "()", ")": "()", "b": "()", "{": "{}", "}": "{}", "B": "{}", "[": "[]", "]": "[]", "<": "<>", ">": "<>", "t": "<>/", '"': '"', "'": "'", "`": "`"}
 
 
@@ -363,6 +364,9 @@ def case(seed, i, row, phase):
     found = made(r, thing) if thing and family in ("text-object", "motion-block", "mark") and r.random() < 0.7 else None
     t = found[0] if found else text(r, "mixed" if family == "text-object" and r.random() < 0.8 else None)
     before = "".join(opt(any_of(r, t, ph)) for _ in range(r.choice([0] * 8 + [1, 2] if found else [0, 0, 1, 1, 2])))
+    # Now and then another width of the tab and the indent, and more often where the command is about one of them.
+    r2 = random.Random("%s/%s/indent" % (seed, i))
+    if os.environ.get("STEP") == "all" or r2.random() < (0.5 if k in STEPS else 0.12): before = opt("<indent %d %d>" % (r2.choice([1, 2, 3, 4, 4, 5, 8, 16]), r2.random() < 0.6)) + before
     before += place(*found) if found else goto(r, t, NEAR.get(k[-1]) if family == "text-object" and r.random() < 0.7 else "()[]{}" if family == "motion-block" and r.random() < 0.6 else None)
     pre, keys, after = focus(r, t, row, ph)
     if r.random() < 0.08:  # stop in the middle, or just behind the command, where nothing hides the mode

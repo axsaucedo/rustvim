@@ -146,6 +146,8 @@ def our_rules():
     rules = [("a text comes back as it went in", "text " + odd + "\n" in wire("text " + odd, "state")),
              ("an empty text and one empty line are not the same", "text \n" in wire("text ", "state") and "text \\n\n" in wire("text \\n", "state")),
              ("a new text leaves nothing from the one before", "text b\n" in wire("text a", "key x", "text b", "state")),
+             ("an indent of 0 columns counts as 1", "text  a\n" in wire("text a", "indent 0 1", "key >", "key >", "state")),
+             ("an indent wants two numbers", wire("indent x").startswith("error ")),
              ("a state ends with a line end", wire("state").endswith("\nend\n")),
              ("an unknown line, key and escape are errors", [l[:6] for l in wire("foo", "key <Foo>", "text \\q").split("\n")] == ["error "] * 3 + [""]),
              ("every key of the protocol is known", "error" not in wire(*["key " + k for k in re.findall("<[A-Z][^>]*>", open(HERE + "/PROTOCOL.md").read()) if k != "<C-x>"], "key <lt>", "key  ", "key é"))]
