@@ -198,6 +198,14 @@ def sub(r, t, where=None, tail=None):
     return ":" + opt(where) + "s" + s + "/" + opt(r.choice(["", "g", "g", "i", "ge", "n", "I", "gi"]) if tail is None else tail) + "<CR>"
 
 
+def matches(r, t):
+    """Asks where a pattern matches, or the last one. Neovim's answer is by line, so no pattern here looks over a line end."""
+    p = r.choice([pattern(r, t).replace("<lt>", "<")] * 3 + ["", "", "x*", "$", "\\cTHE"])
+    if "\\n" in p or "\\_" in p: p = ""
+    n = t.count("\n") + 1
+    return "<matches %d %d%s>" % (*r.choice([(1, 99), (1, n), (2, 3), (0, 2), (r.randint(1, n), r.randint(1, n + 1))]), " " + p.encode().hex() if p else "")
+
+
 def macro(r, t, ph, q=None):
     use, q = not q, q or r.choice(REGS)
     body = "".join(opt(any_of(r, t, min(ph, 3))) for _ in range(r.randint(1, 3)))
@@ -330,7 +338,7 @@ def focus(r, t, row, ph):
         if k in ("gn", "gN"): keys = r.choice(["d", "", "c", "y"]) + keys; keys += typed(r) + "<Esc>" if keys[0] == "c" else ""
         elif k[0] in "/?": keys = r.choice(["", "", "d", "y"]) + cnt(r) + keys
         else: keys = cnt(r) + keys
-        return pre, keys, ""
+        return pre, keys, opt(matches(r, t))
     if family == "substitute": return sub(r, t) + opt(r.choice(["j", "k", "x", "u"])), keys, ""
     if family == "macro":
         if k[0] == "q" and len(k) > 1: return "", keys, opt(change(r, t, 2)) + "q@" + keys[1].lower()

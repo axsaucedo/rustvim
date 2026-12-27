@@ -1,6 +1,6 @@
 """The engine behind PROTOCOL.md, and what counts as a difference (adrs/checks.md)."""
 import hashlib, os, select, subprocess, time
-from nvim import ROOT, SET, case_limit, esc, run
+from nvim import ROOT, SET, case_limit, esc, run, unhex
 
 ENGINE = [os.environ.get("ENGINE") or ROOT + "/target/release/replay"]
 LIMIT = 10
@@ -14,7 +14,9 @@ class Engine:
         if not self.p: self.p, self.buf = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE), b""
         self.send("text " + esc(t))
 
-    def key(self, k): self.send(k[1:-1] if k.startswith(SET) else "key " + k)
+    def key(self, k):
+        if k.startswith("<matches "): f = k[1:-1].split(" "); k = "<%s>" % " ".join(f[:3] + [esc(unhex(x)) for x in f[3:]])
+        self.send(k[1:-1] if k.startswith(SET) else "key " + k)
     def send(self, line): self.p.stdin.write(line.encode("utf-8", "surrogateescape") + b"\n")
 
     def state(self):

@@ -143,3 +143,8 @@ a\n\x09b\n	<indent 4 1>A<Tab>x<Esc>j>>ox<C-t>y<C-d><C-d>z<Esc>
 a\x09b\x09c\nabcdefgh\n	<indent 3 0>$j<C-v>kld
   a\n	<indent 2 1>A<CR><Tab>b<BS><BS><Esc>.
 a\x09b\n	<indent 0 0>$
+foo Foo\nxfoo\n	<matches 1 9 5c63666f6f>
+foo Foo\nxfoo\n	/Foo<CR><matches 1 9>x
+a1 22 x\n333\n	<matches 2 2 5c645c2b>dd
+ab\n\ncd\n	<matches 0 99 782a>
+é日本é\n	<matches 1 1 e697a55c7a73e69cac>

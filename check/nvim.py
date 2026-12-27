@@ -105,6 +105,18 @@ s.leaked = Leaked
 return s
 """
 
+# Every match inside one line, as matchbufline finds them. It does not look over a line end.
+MATCHES = r"""
+local first, last, pat = ...
+local out, n = {}, vim.api.nvim_buf_line_count(0)
+first = math.max(first, 1)
+if pat == '' then pat = vim.fn.getreg('/') end
+if first > n or first > last or pat == '' then return out end
+local ok, found = pcall(vim.fn.matchbufline, vim.fn.bufnr(), pat, first, math.min(last, n))
+for _, m in ipairs(ok and found or {}) do out[#out + 1] = {m.lnum, m.byteidx, m.byteidx + #m.text} end
+return out
+"""
+
 # --- the reset, all of it here ---
 # No command can clear the last change, insert, substitute, command line, macro and visual size. They are set to a known value instead, by
 # typing PRIME on a scratch text. All of it holds OLD, a character that no case types, so a case that reaches for something from before
@@ -142,7 +154,10 @@ def tokens(keys): return re.findall(r"<[^<>]+>|.", keys, re.S)
 
 
 # What a case does to the editor from outside, between two keys: a line of PROTOCOL.md that is no key, written in the keys as <indent 4 1>.
-SET = ("<indent ",)
+SET = ("<indent ", "<matches ")
+
+
+def unhex(s): return bytes.fromhex(s).decode()
 
 
 def esc(s):
@@ -227,7 +242,7 @@ class Nvim:
             self.lua(RESET, "text", OLD)
         else: self.lua("vim.cmd('silent edit text')")
         self.call("nvim_command", START)
-        self.used = True
+        self.used, self.asked = True, None
 
     def key(self, k):
         """Type one key and wait until Neovim waits for the next, and disturb it as little as possible. A key sent while a macro still plays,
@@ -252,6 +267,7 @@ class Nvim:
 
     def set(self, what, *a):
         """The lines of PROTOCOL.md that are no keys, with Neovim's own calls."""
+        if what == "matches": self.asked = (int(a[0]), int(a[1]), unhex(a[2]) if len(a) > 2 else "")
         if what == "indent": self.call("nvim_command", "setlocal tabstop=%d shiftwidth=%d %sexpandtab" % (max(1, int(a[0])), max(1, int(a[0])), "" if a[1] == "1" else "no"))
 
     def state(self):
@@ -273,6 +289,7 @@ class Nvim:
         if r["cmdline"]: s["cmdline"] = esc(r["cmdline"])
         if r["err"]: s["message"] = esc(r["err"])
         if "leaked" in r: s["leaked"] = r["leaked"]
+        if self.asked: s["matches"] = ",".join("%d %d %d" % tuple(m) for m in self.lua(MATCHES, *self.asked))
         if not self.fresh:
             for k, v in LEFT.items():
                 if s.get(k) == v: del s[k]
