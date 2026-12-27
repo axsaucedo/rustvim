@@ -3,7 +3,10 @@
 use std::mem::take;
 
 use crate::cmdline::CmdLine;
+use crate::motion::Shape;
+use crate::operator::Span;
 use crate::pattern::{Match, Pattern};
+use crate::register::is_register;
 use crate::search::{User, number, read_until};
 use crate::text::{MAX, Pos, is_blank, len_at};
 use crate::{EACH, Editor, HOST, fold_case};
@@ -74,6 +77,13 @@ fn substitute_of(line: &str) -> Option<(char, &str)> {
         }
         _ => None,
     }
+}
+
+/// What stands behind :d if a line is that command, by any short form of :delete.
+fn delete_of(line: &str) -> Option<&str> {
+    let rest = line.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let name = &line[..line.len() - rest.len()];
+    (!name.is_empty() && "delete".starts_with(name)).then_some(rest)
 }
 
 /// The range and the command of a line, and the command alone.
@@ -156,7 +166,8 @@ impl Editor {
     pub(crate) fn run_line(&mut self, line: &str) -> Option<()> {
         let (body, command) = command_of(line);
         let substitute = substitute_of(command);
-        if !command.is_empty() && substitute.is_none() {
+        let delete = delete_of(command);
+        if !command.is_empty() && substitute.is_none() && delete.is_none() {
             if !self.charge(HOST) {
                 self.stop();
                 return None;
@@ -166,7 +177,7 @@ impl Editor {
         }
         let (range, _) = self.range(body)?;
         let last = self.last() as isize;
-        let Some((name, rest)) = substitute else {
+        if command.is_empty() {
             if range.given == 0 {
                 return Some(());
             }
@@ -177,7 +188,7 @@ impl Editor {
             self.cursor.line = range.last.clamp(1, last) as usize;
             self.go_to_wanted_column();
             return Some(());
-        };
+        }
         if range.first > range.last {
             self.error("Backwards range");
             return None;
@@ -187,7 +198,54 @@ impl Editor {
             return None;
         }
         let lines = (range.first.max(1) as usize, range.last.max(1) as usize);
-        self.substitute_command(name, rest, lines)
+        match (substitute, delete) {
+            (Some((name, rest)), _) => self.substitute_command(name, rest, lines),
+            (None, rest) => self.delete_command(rest?, lines),
+        }
+    }
+
+    /// :d with what may stand behind it: a register, and a count of lines from the last line of the range on.
+    fn delete_command(&mut self, text: &str, (mut first, mut last): (usize, usize)) -> Option<()> {
+        let mut rest = text.trim_start_matches(is_blank);
+        // A double quote starts a comment here, so it cannot name the register.
+        rest = rest.split('"').next().unwrap_or("");
+        let mut register = None;
+        if let Some(name) = rest.chars().next()
+            && !name.is_ascii_digit()
+            && is_register(name)
+            && !".:/".contains(name)
+        {
+            register = Some(name);
+            rest = rest[name.len_utf8()..].trim_start_matches(is_blank);
+        }
+        if let Some((count, tail)) = number(rest) {
+            if count == 0 {
+                self.error("The count must be more than 0");
+                return None;
+            }
+            first = last;
+            last = (last + count - 1).min(self.last());
+            rest = tail.trim_start_matches(is_blank);
+        }
+        if !rest.is_empty() {
+            self.error(&format!("Not supported behind a delete: {rest}"));
+            return None;
+        }
+        self.set_jump();
+        let at = |line| Pos { line, col: 0 };
+        let (start, end) = (at(first), at(last));
+        // Neovim goes to the first line in the column it aims for, and undo comes back to that place.
+        let want = self.want;
+        self.cursor.line = first;
+        self.go_to_column(want);
+        let span = Span {
+            start,
+            end,
+            shape: Shape::Lines,
+            ..Span::default()
+        };
+        self.apply('d', register, span, 1);
+        Some(())
     }
 
     // --- ranges ---
