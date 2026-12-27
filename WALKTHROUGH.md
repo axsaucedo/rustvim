@@ -2,7 +2,7 @@
 
 ## What it is
 
-This is the editing engine of Vim as a Rust library, and `modal`, a small terminal program that opens, edits and saves one file with it. It does motions, operators, text objects, visual mode, registers, undo, search, substitute, macros and marks. It is for whoever wants to put Vim's keys into a program of their own, and `modal` is there to try them. The engine is checked against Neovim 0.11.5: on 7,918 fresh cases both ended in the same state in 7,903, which is 99.81%.
+This is the editing engine of Vim as a Rust library, and `rustvim`, a small terminal program that opens, edits and saves one file with it. It does motions, operators, text objects, visual mode, registers, undo, search, substitute, macros and marks. It is for whoever wants to put Vim's keys into a program of their own, and `rustvim` is there to try them. The engine is checked against Neovim 0.11.5: on 7,918 fresh cases both ended in the same state in 7,903, which is 99.81%.
 
 ## How it is built
 
@@ -12,41 +12,41 @@ This is the editing engine of Vim as a Rust library, and `modal`, a small termin
 
 The engine takes one key at a time and holds all the state of editing: text, cursor, mode, registers, marks, undo and macros. A host sends the keys, reads the state and draws it. Lines such as `:w` go back to the host, since the engine knows no files.
 
-`modal` is such a host. It keeps only what a screen needs, and the file as it last saw it. The checks are another: they type the same keys into the engine and into Neovim and compare everything after them.
+`rustvim` is such a host. It keeps only what a screen needs, and the file as it last saw it. The checks are another: they type the same keys into the engine and into Neovim and compare everything after them.
 
-Some things are left out on purpose. The engine has no dependencies and knows no screen, window or width, so commands that scroll are missing. `modal` has no configuration, no plugins and no second file.
+Some things are left out on purpose. The engine has no dependencies and knows no screen, window or width, so commands that scroll are missing. `rustvim` has no configuration, no plugins and no second file.
 
 ## Set up
 
-Everything here uses the checkout that is already on this Mac, `/Users/asaucedo/Programming/agentic/modal-editor-core`. Every shell block has absolute paths and needs nothing from an earlier shell, so you can paste it into a fresh one in any folder, and take the steps in any order. Two blocks belong to the one before them, since they look at or change the file it made: the one for a second pane in step 14, and the `diff` under "Try it on your own things".
+Run everything from the folder of a clone. Each step makes the files that it needs, so take them in any order. Two blocks belong to the one before them, since they look at or change the file it made: the one for a second terminal in step 14, and the `diff` under "Try it on your own things".
 
-You need Rust with `cargo`, `python3` and `git`, and Neovim at `/opt/homebrew/bin/nvim` for step 17 and for the last two blocks of the page. All four are on this Mac.
+You need Rust with `cargo`, `python3` from 3.11 and `git`. Step 17 and the last two blocks of the page also need macOS and Neovim 0.11.5, at `/opt/homebrew/bin/nvim` or at the path in the variable `NVIM`. All of it was tried on macOS only.
 
 ```sh
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core setup
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core build
+git clone https://github.com/axsaucedo/rustvim
+cd rustvim
+make build
 ```
 
-- `setup` takes under a second. It installs nothing. It prints where the four tools are, or which one is missing.
 - `build` prints nothing when it works. The first time takes about 13 s, and after that it is under a second. Every step builds what it needs, so you can also skip this.
-- On another machine: `git clone git@github.com:axsaucedo/modal-editor-core.git`, and then put the path of that clone in the place of `/Users/asaucedo/Programming/agentic/modal-editor-core` in every block. The repository is private on your account.
+- `make setup` says which of the tools for the checks are missing. It installs nothing, and it looks for Neovim only at `/opt/homebrew/bin/nvim`.
 
 ## Feature tour
 
-Every step makes its own small file in `/Users/asaucedo/Programming/agentic/modal-editor-core/tmp`, which git ignores, and opens it with the cursor on the first character. Then type the keys. A new line in the block of keys is only a pause to look: from step 2 on the picture shows the screen before the first line and after each one. Do not press Enter between them.
+Every step makes its own small file in `tmp`, which git ignores, and opens it with the cursor on the first character. Then type the keys. A new line in the block of keys is only a pause to look: from step 2 on the picture shows the screen before the first line and after each one. Do not press Enter between them.
 
 `<Esc>` is Escape, `<CR>` is Enter, `<C-v>` is Ctrl and v together. Leave each step with `<Esc>:q!<CR>`.
 
-The pictures use a small terminal, so yours shows more rows and maybe more of a line. Apart from the second picture of step 1 they have the colours that `modal` sends in a ph pane, a pane of phactory. Its shader, which makes the neon glow, is not in them. The pictures are files in `/Users/asaucedo/Programming/agentic/modal-editor-core/docs/walkthrough`.
+The pictures use a small terminal, so yours shows more rows and maybe more of a line. They are drawn by `docs/walkthrough/render.py`, which types the keys on this page into the program.
 
 The keys of steps 2 to 13 also ran in Neovim, and it ends in the same state each time.
 
 ### 1. See the look
 
-This opens a copy of a sample file, `/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/look.txt`, so change what you like. The keys go to the table and select its four lines. The status line shows the full path of the file. Where it does not fit, it is cut on the left, and the number of lines goes first.
+This opens a copy of a sample file, `tmp/look.txt`, so change what you like. The keys go to the table and select its four lines. The status line shows the full path of the file. Where it does not fit, it is cut on the left, and the number of lines goes first.
 
 ```sh
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core look
+make look
 ```
 
 Type:
@@ -55,25 +55,21 @@ Type:
 15jVjjj
 ```
 
-![The sample file with four table lines selected on dark purple, and V-LINE in neon purple in the status line. This is what the program sends inside a ph pane.](docs/walkthrough/02-look-ph.svg)
+![A sample file with four lines of a table selected. V-LINE stands on a hot pink ground in the status line.](docs/walkthrough/03-look-plain.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core look` in a terminal of 80x24. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make look` in a terminal of 80x24. Drawn from what the program really sends.*
 
-![The same file and selection outside ph: V-LINE stands on a hot pink ground, and the status line and the selection are a greyer purple.](docs/walkthrough/03-look-plain.svg)
-
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core look` in a terminal of 80x24. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
-
-- **Right:** The selection covers four whole lines and the mode says `V-LINE`. In a ph pane the program sends the colours of the first picture and the light comes on top. In another terminal it looks like the second. `430000` stands further right than the other numbers, since `Switzerland` is longer than a tab stop. Outside ph the piece with the mode fades to its new colour when you type `i`, `v` or `<Esc>`. In a ph pane its word changes at once.
-- **Broken:** The selection stops short of a line, letters on purple are hard to read, a coloured fringe stands around the neon, or the first three lines of the table do not line up.
+- **Right:** The selection covers four whole lines and the mode says `V-LINE`. `430000` stands further right than the other numbers, since `Switzerland` is longer than a tab stop. The piece with the mode fades to its new colour when you type `i`, `v` or `<Esc>`. Inside phactory, a terminal multiplexer, the program uses brighter neon colours.
+- **Broken:** The selection stops short of a line, letters on purple are hard to read, or the first three lines of the table do not line up.
 
 ### 2. Change a word and repeat it with a dot
 
 The first line of keys changes `red` to `blue`. Each dot does the same on the next line.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'let colour = red;\nlet border = red;\nlet shadow = red;\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/dot.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/dot.txt
+mkdir -p tmp
+printf 'let colour = red;\nlet border = red;\nlet shadow = red;\n' > tmp/dot.txt
+make run FILE=tmp/dot.txt
 ```
 
 Type:
@@ -86,7 +82,7 @@ jb.
 
 ![Four screens: red becomes blue on the first line, then on the second, then on the third.](docs/walkthrough/04-dot.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/dot.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/dot.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** All three lines say `blue`, and each dot takes one key.
 - **Broken:** The dot changes only a letter, types `blue` beside `red`, or leaves you in `INSERT`.
@@ -96,9 +92,9 @@ jb.
 `ci"` works from the start of the line. You need not go to the quotes first.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'say("hello there");\nkeep this (and drop this)\n<b>an old title</b>\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/objects.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/objects.txt
+mkdir -p tmp
+printf 'say("hello there");\nkeep this (and drop this)\n<b>an old title</b>\n' > tmp/objects.txt
+make run FILE=tmp/objects.txt
 ```
 
 Type:
@@ -111,7 +107,7 @@ jditiNew<Esc>
 
 ![Four screens: hello there becomes goodbye inside its quotes, the bracket with its content is gone, and the title inside the b tag becomes New.](docs/walkthrough/05-text-objects.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/objects.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/objects.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** `say("goodbye");` keeps both quotes, the brackets are gone with what was in them, and `New` stands between the two tags.
 - **Broken:** A quote, a bracket or a tag is missing or left over at an edge, or `ci"` does nothing because the cursor is not inside the quotes.
@@ -121,9 +117,9 @@ jditiNew<Esc>
 `<C-v>` starts a block and `$` stretches it to the end of every line, however long it is.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'apples\npears\nplums\nfigs\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/block.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/block.txt
+mkdir -p tmp
+printf 'apples\npears\nplums\nfigs\n' > tmp/block.txt
+make run FILE=tmp/block.txt
 ```
 
 Type:
@@ -136,7 +132,7 @@ A, fresh<Esc>
 
 ![Four screens: a block over four fruits of different length, then ", fresh" behind each, then a dash in front of each.](docs/walkthrough/06-block.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/block.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/block.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** After `<Esc>` the text is on all four lines, right behind each word.
 - **Broken:** Only the first line changes, or the added text stands in one straight column with blanks before it.
@@ -146,9 +142,9 @@ A, fresh<Esc>
 `cgn` changes the match. `n` goes to the next one and `nn` skips one, so you decide which cats become dogs.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'the cat sat\na cat ran and a cat hid\none more cat\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/search.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/search.txt
+mkdir -p tmp
+printf 'the cat sat\na cat ran and a cat hid\none more cat\n' > tmp/search.txt
+make run FILE=tmp/search.txt
 ```
 
 Type:
@@ -161,7 +157,7 @@ nn.
 
 ![Four screens: the search is typed, the first cat becomes dog, and after nn. the third cat is a dog while the second is still a cat.](docs/walkthrough/07-search.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/search.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/search.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** The first and the third cat are dogs, the second and the fourth are still cats.
 - **Broken:** The second cat changes, or the dot types `dog` in the middle of a word.
@@ -171,9 +167,9 @@ nn.
 Swap first name and surname on every line, with the surname in capitals. The cursor waits behind the command until you press `<CR>`. `u` takes all of it back.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'Ada Lovelace\nGrace Hopper\nEdsger Dijkstra\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/names.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/names.txt
+mkdir -p tmp
+printf 'Ada Lovelace\nGrace Hopper\nEdsger Dijkstra\n' > tmp/names.txt
+make run FILE=tmp/names.txt
 ```
 
 Type:
@@ -186,7 +182,7 @@ u
 
 ![Four screens: the command in the last row, then LOVELACE, Ada and the other two names swapped, then the old text again.](docs/walkthrough/08-substitute.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/names.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/names.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** Three lines like `LOVELACE, Ada`, and a single `u` brings all three back.
 - **Broken:** The first name is in capitals too, `\U` stands in the text, or `u` restores only one line.
@@ -196,9 +192,9 @@ u
 `qa` starts to record, `q` ends it. The macro puts one line in quotes and goes down a line.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'red\ngreen\nblue\nwhite\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/macro.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/macro.txt
+mkdir -p tmp
+printf 'red\ngreen\nblue\nwhite\n' > tmp/macro.txt
+make run FILE=tmp/macro.txt
 ```
 
 Type:
@@ -211,7 +207,7 @@ q
 
 ![Four screens: the first line in quotes with "recording @a" in the status line, the end of the recording, then all four lines in quotes.](docs/walkthrough/09-macro.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/macro.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/macro.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** `recording @a` shows until you press `q`. After `3@a` all four lines are in quotes, each with one comma.
 - **Broken:** A line has doubled quotes, one line is left out, or `recording @a` stays.
@@ -221,9 +217,9 @@ q
 `%` jumps to the matching bracket, `>i{` indents what is inside it, `gUw` makes a word upper case, `d2w` deletes two words, and a comma counts as one.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'fn area(w: u32, h: u32) {\nlet a = w * h;\nprint(a);\n}\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/motions.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/motions.txt
+mkdir -p tmp
+printf 'fn area(w: u32, h: u32) {\nlet a = w * h;\nprint(a);\n}\n' > tmp/motions.txt
+make run FILE=tmp/motions.txt
 ```
 
 Type:
@@ -237,7 +233,7 @@ ggwgUw
 
 ![Five screens: the jump to the closing brace, the two inner lines indented, the parameter in capitals, and two words deleted.](docs/walkthrough/10-operators.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/motions.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/motions.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** The two inner lines move by one tab and the braces stay. `d2w` removes `u32, ` and the cursor stands on `h`.
 - **Broken:** The line of a brace moves too, `gUw` changes more than the `w`, or `d2w` leaves the comma or takes the `h` too.
@@ -247,9 +243,9 @@ ggwgUw
 `f,` goes to a comma, `;` to the next one, `,` back. `dt,` deletes up to the next comma and leaves it.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'one, two, three, four\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/find.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/find.txt
+mkdir -p tmp
+printf 'one, two, three, four\n' > tmp/find.txt
+make run FILE=tmp/find.txt
 ```
 
 Type:
@@ -262,7 +258,7 @@ dt,
 
 ![Four screens: the cursor on the second comma, back on the first, then the word two is gone.](docs/walkthrough/11-find.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/find.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/find.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** The line reads `one, three, four`.
 - **Broken:** Two commas in a row are left, or none.
@@ -272,9 +268,9 @@ dt,
 The first line is yanked into register `a`. The second is deleted, which must not touch `a`.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'first\nsecond\nthird\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/registers.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/registers.txt
+mkdir -p tmp
+printf 'first\nsecond\nthird\n' > tmp/registers.txt
+make run FILE=tmp/registers.txt
 ```
 
 Type:
@@ -287,7 +283,7 @@ p
 
 ![Four screens: the second line deleted, then the line first pasted from register a, then the line second pasted.](docs/walkthrough/12-registers.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/registers.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/registers.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** `"ap` gives `first` and plain `p` gives `second`.
 - **Broken:** Both pastes give the same line, or the text lands in the middle of a line instead of below it.
@@ -297,9 +293,9 @@ p
 Two changes, so two undos: everything typed in one insert is one step. Watch `[+]`, the sign for unsaved changes.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'one two three\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/undo.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/undo.txt
+mkdir -p tmp
+printf 'one two three\n' > tmp/undo.txt
+make run FILE=tmp/undo.txt
 ```
 
 Type:
@@ -313,7 +309,7 @@ u
 
 ![Five screens: two changes, the first undo removes the typed text, the second brings back the deleted word and the plus sign is gone, two redos bring both changes back.](docs/walkthrough/13-undo.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/undo.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/undo.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** The first `u` removes ` and four` as a whole. After the second `u` the `[+]` is gone, since the text is what is on disk again. Two `<C-r>` bring both changes back.
 - **Broken:** `u` takes away single letters or both changes at once, or `[+]` stays when the text is the old one.
@@ -323,9 +319,9 @@ u
 `ma` marks the place, `G` leaves it, `` `a `` returns to the exact character. ``d'a`` deletes from here to the line of the mark.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'keep one\ndrop two\ndrop three\ndrop four\nkeep five\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/marks.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/marks.txt
+mkdir -p tmp
+printf 'keep one\ndrop two\ndrop three\ndrop four\nkeep five\n' > tmp/marks.txt
+make run FILE=tmp/marks.txt
 ```
 
 Type:
@@ -338,7 +334,7 @@ jjd'a
 
 ![Four screens: the cursor at the end of the file, back on the marked word, then the three marked lines are gone.](docs/walkthrough/14-marks.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/marks.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/marks.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** `` `a `` lands on the `t` of `two`, and only the two `keep` lines are left.
 - **Broken:** You land at the start of the line, or a `keep` line is deleted or a `drop` line stays.
@@ -348,9 +344,9 @@ jjd'a
 While you type, `<C-w>` deletes the word before the cursor and `<C-r>"` puts in what was last yanked, here `green`.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'green tea\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/insert.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/insert.txt
+mkdir -p tmp
+printf 'green tea\n' > tmp/insert.txt
+make run FILE=tmp/insert.txt
 ```
 
 Type:
@@ -363,19 +359,19 @@ yiwoI like black
 
 ![Four screens: I like black is typed, black is taken away, and green tea stands there instead.](docs/walkthrough/15-insert.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/insert.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/insert.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
 - **Right:** The new line reads `I like green tea`, and you never left `INSERT` to fix it.
 - **Broken:** `<C-w>` takes the whole line, or `<C-r>"` types a quote.
 
 ### 14. Save, and be refused when the file changed
 
-The block in the middle is for a second pane. It adds a line to the file behind the back of the program.
+The block in the middle is for a second terminal. It adds a line to the file behind the back of the program.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'milk\nbread\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/save.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/save.txt
+mkdir -p tmp
+printf 'milk\nbread\n' > tmp/save.txt
+make run FILE=tmp/save.txt
 ```
 
 Type:
@@ -384,13 +380,13 @@ Type:
 A, two litres<Esc>:w<CR>
 ```
 
-In a second pane:
+In a second terminal:
 
 ```sh
-echo eggs >> /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/save.txt
+echo eggs >> tmp/save.txt
 ```
 
-Back in the first pane, type:
+Back in the first one, type:
 
 ```keys
 jA, sliced<Esc>:w<CR>
@@ -399,9 +395,9 @@ jA, sliced<Esc>:w<CR>
 
 ![Four screens: the first save says 23 bytes, the second is refused in red because the file changed on disk, and w with an exclamation mark saves.](docs/walkthrough/16-save.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/save.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/save.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
-- **Right:** The first `:w` says `saved, 23 bytes`. The second is refused in red and `[+]` stays. `:w!` saves over the file, so `eggs` is gone: `cat /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/save.txt` in the second pane shows the two lines on the screen.
+- **Right:** The first `:w` says `saved, 23 bytes`. The second is refused in red and `[+]` stays. `:w!` saves over the file, so `eggs` is gone: `cat tmp/save.txt` in the second terminal shows the two lines on the screen.
 - **Broken:** The second `:w` says `saved`. Then the program throws away what somebody else wrote, without a word.
 
 ### 15. Leave with unsaved changes
@@ -409,9 +405,9 @@ jA, sliced<Esc>:w<CR>
 The first `:q` is refused. After the undo there is nothing to lose, so the second one leaves. The last screen is the one before it leaves.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-printf 'do not lose me\n' > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/quit.txt
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/quit.txt
+mkdir -p tmp
+printf 'do not lose me\n' > tmp/quit.txt
+make run FILE=tmp/quit.txt
 ```
 
 Type:
@@ -425,31 +421,31 @@ u
 
 ![Four screens: a word deleted, quitting refused in red because the change is not saved, then the word back and no plus sign.](docs/walkthrough/17-quit.svg)
 
-*`make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/quit.txt` in a terminal of 60x11. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*`make run FILE=tmp/quit.txt` in a terminal of 60x11. Drawn from what the program really sends.*
 
-- **Right:** The first `:q` says `not saved` and stays. The second leaves, your prompt is back as it was, and `cat /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/quit.txt` shows the old line.
+- **Right:** The first `:q` says `not saved` and stays. The second leaves, your prompt is back as it was, and `cat tmp/quit.txt` shows the old line.
 - **Broken:** It leaves at the first `:q`, or your shell afterwards shows no typed letters, a wrong cursor or odd colours.
 
 `:wq` and `:x` save and leave. `:q!` leaves and drops the changes.
 
 ### 16. Use the engine in a program of your own
 
-The engine is a library. This makes a small program in `/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/embed` and runs it. The first run also builds the engine once more, which takes a few seconds.
+The engine is a library. This makes a small program in `tmp/embed` and runs it. The first run also builds the engine once more, which takes a few seconds.
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/embed/src
-cat > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/embed/Cargo.toml <<'EOF'
+mkdir -p tmp/embed/src
+cat > tmp/embed/Cargo.toml <<'EOF'
 [package]
 name = "embed"
 edition = "2024"
 
 [dependencies]
-engine = { path = "/Users/asaucedo/Programming/agentic/modal-editor-core/engine" }
+rustvim-engine = { path = "../../engine" }
 
 [workspace]
 EOF
-cat > /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/embed/src/main.rs <<'EOF'
-use engine::{Editor, Key};
+cat > tmp/embed/src/main.rs <<'EOF'
+use rustvim_engine::{Editor, Key};
 
 fn main() {
     let mut editor = Editor::new("one two\nthree\n");
@@ -465,12 +461,12 @@ fn main() {
     println!("mode {}, cursor {:?}", editor.mode(), editor.cursor());
 }
 EOF
-cargo run --quiet --manifest-path /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/embed/Cargo.toml
+cargo run --quiet --manifest-path tmp/embed/Cargo.toml
 ```
 
 ![Three lines of output: the engine asks for :w, the text is now two and three, and the mode is n with the cursor at line 1, column 0.](docs/walkthrough/18-embed.svg)
 
-*What `cargo run --quiet --manifest-path /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/embed/Cargo.toml` prints, in full. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*What `cargo run --quiet --manifest-path tmp/embed/Cargo.toml` prints, in full. Drawn from what the program really sends.*
 
 - **Right:** `dw` took `one ` away, and the engine asks its host to save instead of doing it.
 - **Broken:** The text still starts with `one`, or the line about `:w` is missing, so a host never learns that it should save.
@@ -478,7 +474,7 @@ cargo run --quiet --manifest-path /Users/asaucedo/Programming/agentic/modal-edit
 This opens the documentation of the library in the browser:
 
 ```sh
-cargo doc --manifest-path /Users/asaucedo/Programming/agentic/modal-editor-core/Cargo.toml --no-deps -p engine --open
+cargo doc --no-deps -p rustvim-engine --open
 ```
 
 ### 17. Let Neovim judge
@@ -486,43 +482,41 @@ cargo doc --manifest-path /Users/asaucedo/Programming/agentic/modal-editor-core/
 This makes 800 new cases of text and keys, types each into Neovim and into the engine, and compares text, cursor, mode, registers, marks and undo. It takes about a minute, and up to four when the machine is busy. It reads nothing of your Neovim setup.
 
 ```sh
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core parity
+make parity
 ```
 
 ![The last lines of the output: a table with the agreement for each family of commands, such as motion, operator and text-object, and the total.](docs/walkthrough/19-parity.svg)
 
-*The last 24 lines that `make -C /Users/asaucedo/Programming/agentic/modal-editor-core parity` prints. A rendering of the program's real output, not a photograph of a window. The shader of ph is not in it.*
+*The last 24 lines that `make parity` prints. Drawn from what the program really sends.*
 
 - **Right:** The cases are new each time, so your numbers differ a little. Most families are at 100%, a few single misses in all are normal, and the line `OVERALL` says more than 99%.
 - **Broken:** Several misses in one family, or `OVERALL` under 99%. A family with few cases falls far with one miss, so look at the count and not only at the percentage.
 
 Above the part in the picture stands a long list by command. With 800 cases each command has only one or two, so one miss shows there as 50%. Ignore the list in a short run.
 
-The output names two commands in a short form. From any folder, `make parity SEED=...` is `make -C /Users/asaucedo/Programming/agentic/modal-editor-core parity SEED=...`, and `python3 check/check.py one TEXT KEYS` is `python3 /Users/asaucedo/Programming/agentic/modal-editor-core/check/check.py one TEXT KEYS`.
-
 This is quicker, but it does not reach every family. It names those without a case.
 
 ```sh
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core parity COUNT=100
+make parity COUNT=100
 ```
 
 ## Try it on your own things
 
-Nobody has typed in `modal` yet, and it has never opened one of your files. Only sample files and generated texts went through it. So start with a copy:
+Hardly anybody has used `rustvim` on their own files yet. Generated texts and sample files went through it by the thousand. So start with a copy:
 
 ```sh
-mkdir -p /Users/asaucedo/Programming/agentic/modal-editor-core/tmp
-cp /Users/asaucedo/Programming/agentic/modal-editor-core/README.md /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/mine.md
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core run FILE=/Users/asaucedo/Programming/agentic/modal-editor-core/tmp/mine.md
+mkdir -p tmp
+cp README.md tmp/mine.md
+make run FILE=tmp/mine.md
 ```
 
-Put a note or a source file of yours in the place of `/Users/asaucedo/Programming/agentic/modal-editor-core/README.md`, here and in the next block. Edit for a few minutes as you normally do, save with `:w`, leave with `:q`, and look at what changed:
+Put a note or a source file of yours in the place of `README.md`, here and in the next block. Edit for a few minutes as you normally do, save with `:w`, leave with `:q`, and look at what changed:
 
 ```sh
-diff /Users/asaucedo/Programming/agentic/modal-editor-core/README.md /Users/asaucedo/Programming/agentic/modal-editor-core/tmp/mine.md
+diff README.md tmp/mine.md
 ```
 
-Only your edits should be there. The next step is a file in a git repository with nothing uncommitted: `git -C REPO diff` shows what `modal` did, and `git -C REPO restore FILE` undoes it, where `REPO` is the absolute path of that repository. Give `modal` the absolute path of the file too.
+Only your edits should be there. The next step is a file in a git repository with nothing uncommitted: `git diff` shows what `rustvim` did, and `git restore FILE` undoes it.
 
 - **What it reads:** the one file you name, and nothing else. No configuration, and not your Neovim setup.
 - **What it refuses:** a file that is not UTF-8, with a message and without touching it. `make` then adds an error line of its own.
@@ -547,19 +541,14 @@ The other keys here do nothing unless the line says otherwise.
 - **Paste from the terminal.** It counts as typed keys. In insert mode, indented text gets more indent on every line. In normal mode, the text runs as commands.
 - **Safety in a crash.** Saving writes into the file itself. If the machine stops in the middle of it, the file can be cut short.
 
-Where the engine differs from Neovim, `/Users/asaucedo/Programming/agentic/modal-editor-core/exceptions` says how and why.
-
-Only you can judge these:
-
-- **The look** in a real ph pane with the shader on, and in your own terminal. Nobody has seen either.
-- **The feel.** Whether your fingers find what they expect.
+Where the engine differs from Neovim, `exceptions` says how and why.
 
 ## If something looks wrong
 
 This is the one command:
 
 ```sh
-make -C /Users/asaucedo/Programming/agentic/modal-editor-core test
+make test
 ```
 
 It takes about 75 to 90 seconds and does not need Neovim. It ends with a table in which only the patterns are not complete, 438 of 440. The line above the table names the two, `pattern 26` and `pattern 73`, which are accepted. Anything else that misses is a fault.
@@ -567,17 +556,17 @@ It takes about 75 to 90 seconds and does not need Neovim. It ends with a table i
 To ask Neovim about the exact thing you saw, give it the text and the keys:
 
 ```sh
-python3 /Users/asaucedo/Programming/agentic/modal-editor-core/check/check.py one 'one two\n' dwu
+python3 check/check.py one 'one two\n' dwu
 ```
 
 It prints the state in both and says whether they agree. If they do, it is what Neovim does too. If they do not, that line is all a report needs.
 
-- Read `/Users/asaucedo/Programming/agentic/modal-editor-core/exceptions/README.md` first. That folder has the differences we know.
-- The checks are in `/Users/asaucedo/Programming/agentic/modal-editor-core/check` and the answers of Neovim in `/Users/asaucedo/Programming/agentic/modal-editor-core/recorded`.
-- For the screen, the colours and saving, read `/Users/asaucedo/Programming/agentic/modal-editor-core/tui/README.md`. It says what `modal` should do.
-- `/Users/asaucedo/Programming/agentic/modal-editor-core/REPORT.md` says how well all of this is checked, and where it is not.
+- Read `exceptions/README.md` first. That folder has the differences we know.
+- The checks are in `check` and the answers of Neovim in `recorded`.
+- For the screen, the colours and saving, read `tui/README.md`. It says what `rustvim` should do.
+- `docs/REPORT.md` says how well all of this is checked, and where it is not.
 - This draws the pictures of this page again. It takes a minute and a half or more. The picture of step 17 changes each time, since its cases are new:
 
 ```sh
-python3 /Users/asaucedo/Programming/agentic/modal-editor-core/docs/walkthrough/render.py
+python3 docs/walkthrough/render.py
 ```

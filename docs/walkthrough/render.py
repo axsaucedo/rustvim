@@ -2,9 +2,8 @@
 
 Under each step of the tour, a `sh` block is run, the lines of a `keys` block are typed into the real program on a pseudo-terminal, and
 the picture that follows shows the screen before the first line and after each one. So the page and its pictures cannot tell different
-stories. A `sh` block between two of keys is for a second pane. The paths are those of the page, so the files of the tour lie in the
-checkout that it names. Only the diagram is drawn from here."""
-import html, os, re, subprocess, sys
+stories. A `sh` block between two of keys is for a second terminal. Only the diagram and the film of the README are drawn from here."""
+import html, os, re, subprocess, sys, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE + "/../../check")
@@ -43,10 +42,10 @@ def shell(commands):
 def session(name, commands, keys):
     """Starts the program as the last command says, types the lines and keeps each screen."""
     before, last = commands.rstrip().rpartition("\n")[::2]
-    root, what, target = re.fullmatch(r"make -C (\S+) (look|run)(?: FILE=(\S+))?", last).groups(); size = (60, 11)
-    if what == "look": before, target, size = "mkdir -p {0}/tmp && cp {0}/tui/sample.txt {0}/tmp/look.txt".format(root), root + "/tmp/look.txt", (80, 24)
+    what, target = re.fullmatch(r"make (look|run)(?: FILE=(\S+))?", last).groups(); size = (60, 11)
+    if what == "look": before, target, size = "mkdir -p tmp && cp tui/sample.txt tmp/look.txt", "tmp/look.txt", (80, 24)
     shell(before)
-    m = tui.Modal(target, size=size, env={} if "plain" in name else {"PH_PANE": "1"})
+    m = tui.Modal(target, size=size, env={})
     m.ready(); m.settle()
     shots = [("before", *size, pictures.cells(m.term))]
     for line in keys.split("\n"):
@@ -66,6 +65,40 @@ def output(name, lines):
         for c in line: term.put(c)
     term.shape, term.x = 2, -1  # no cursor
     frames(name, [("the end of what it prints", term.w, term.h, pictures.cells(term))])
+
+
+FILM = [("change a word", "$bciwblue<Esc>"), ("repeat it with a dot", "jb.jb."), ("change a block of three lines", "gg0<C-v>2jecconst<Esc>"),
+        ("substitute, with Vim's patterns", ":%s/blue/\\U&/<CR>"), ("undo", "u")]
+
+
+def film(name):
+    """One picture for each key, shown one after the other. A row that stays the same is kept once, which makes the file small."""
+    w, h = 60, 9
+    shell(r"mkdir -p tmp && printf 'let colour = red;\nlet border = red;\nlet shadow = red;\n' > tmp/film.txt")
+    m = tui.Modal("tmp/film.txt", size=(w, h), env={}); m.ready(); m.settle()
+    rows, shots = {}, []
+    def shot(label, typed, seconds):
+        t = m.term
+        ids = [rows.setdefault(pictures.cells(types.SimpleNamespace(cells=[r], x=t.x, y=t.y - y, shape=t.shape)), len(rows)) for y, r in enumerate(t.cells)]
+        shots.append((ids, label, typed, seconds))
+    shot("a small file", "", 1.2)
+    for label, keys in FILM:
+        typed = ""
+        for k in tui.tokens(keys):
+            m.type(k); m.settle(); typed += k; shot(label, typed, 0.16)
+        shots[-1] = (*shots[-1][:3], 1.5)
+    m.p.kill(); m.end()
+    total, at, out = sum(s[3] for s in shots), 0, []
+    out.append("<defs>%s</defs>" % "".join('<g id="r%d">%s</g>' % (n, r) for r, n in rows.items()))
+    out.append('<rect x="12" y="10" width="%d" height="%d" rx="4" fill="#0c0c10"/>' % (w * W + 8, h * H + 4))
+    for n, (ids, label, typed, seconds) in enumerate(shots):
+        a, b = at / total, (at + seconds) / total; at += seconds; last = n == len(shots) - 1
+        values, times = ("visible;hidden", "0;%.4f" % b) if n == 0 else ("hidden;visible", "0;%.4f" % a) if last else ("hidden;visible;hidden", "0;%.4f;%.4f" % (a, b))
+        # Without animation the last screen stays.
+        out.append('<g visibility="%s"><animate attributeName="visibility" values="%s" keyTimes="%s" dur="%.2fs" calcMode="discrete" repeatCount="indefinite"/>' % ("visible" if last else "hidden", values, times, total))
+        out.append('<g shape-rendering="crispEdges">%s</g>' % "".join('<use href="#r%d" x="16" y="%d"/>' % (i, 12 + y * H) for y, i in enumerate(ids)))
+        out.append('<text x="16" y="%d" fill="%s">%s</text><text x="%d" y="%d" fill="%s" text-anchor="end">%s</text></g>' % (h * H + 38, PINK, html.escape(typed), w * W + 16, h * H + 38, DIM, html.escape(label)))
+    save(name, w * W + 32, h * H + 54, "".join(out))
 
 
 def diagram(name):
@@ -109,4 +142,5 @@ for step in page.split("\n### ")[1:]:
         elif ONLY not in picture: pass
         elif keys: session(picture, commands, keys)
         else: output(picture, shell(commands))
+if ONLY in "film.svg": film("../film.svg")
 if ONLY in "01-architecture.svg": diagram("01-architecture.svg")
