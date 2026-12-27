@@ -1,7 +1,7 @@
 //! What the terminal calls a key, in the words of the engine.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use engine::Key;
+use rustvim_engine::Key;
 
 /// The keys that one event stands for. None if the engine has no such key.
 pub fn of(event: KeyEvent) -> Vec<Key> {

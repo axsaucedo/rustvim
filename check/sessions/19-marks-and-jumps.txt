@@ -1,5 +1,5 @@
 phase 4
-file /etc/man.conf 1-40
+from /etc/man.conf of macOS, lines 1-40
 
 10Gma
 Gmb

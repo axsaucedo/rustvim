@@ -1,5 +1,5 @@
 phase 2
-file /etc/man.conf 13-25
+from /etc/man.conf of macOS, lines 13-25
 
 3Gwcw/opt/share/man<Esc>
 jw.

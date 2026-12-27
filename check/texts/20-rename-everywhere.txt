@@ -1,0 +1,22 @@
+fn state(editor: &Editor) -> String {
+    let (line, column) = editor.cursor();
+    let mut out = String::new();
+    let _ = writeln!(out, "text {}", escape(&editor.text()));
+    let _ = writeln!(out, "mode {}", editor.mode());
+    let _ = writeln!(out, "pending {}", editor.pending() as u8);
+    let _ = writeln!(out, "cursor {line} {column}");
+    out.push_str("end\n");
+    out
+}
+
+fn key(name: &str) -> Option<Key> {
+    let mut chars = name.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        return Some(Key::Char(c));
+    }
+    let inner = name.strip_prefix('<')?.strip_suffix('>')?;
+    Some(match inner {
+        "Esc" => Key::Esc,
+        "CR" => Key::Enter,
+        "BS" => Key::Backspace,
+        "Del" => Key::Delete,

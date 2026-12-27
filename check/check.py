@@ -18,11 +18,7 @@ def sessions(phases):
         head, steps = open(HERE + "/sessions/" + f).read().rstrip("\n").split("\n\n", 1)
         head = dict(l.split(" ", 1) for l in head.split("\n"))
         if int(head["phase"]) not in phases: continue
-        where, span = head["file"].rsplit(" ", 1)
-        a, b = map(int, span.split("-"))
-        if where.startswith("git:"): t = subprocess.run(["git", "-C", ROOT, "show", where[4:]], capture_output=True, text=True, check=True).stdout
-        else: t = open(where).read()
-        t = "".join(t.splitlines(True)[a - 1:b])
+        t = open(HERE + "/texts/" + f, newline="").read()
         steps = steps.split("\n")
         for i in range(len(steps)):
             yield {"id": "%s, step %d" % (f[:-4], i + 1), "phase": int(head["phase"]), "family": "session", "text": t, "keys": "".join(steps[:i + 1])}

@@ -1,0 +1,14 @@
+fn main() -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    let mut editor = Editor::new("");
+    for line in io::stdin().lock().lines() {
+        let line = line?;
+        let (command, rest) = line.split_once(' ').unwrap_or((&line, ""));
+        let problem = match command {
+            "text" => match unescape(rest) {
+                Some(text) => {
+                    editor = Editor::new(&text);
+                    continue;
+                }
+                None => "the text is not UTF-8 or has an unknown escape",
+            },

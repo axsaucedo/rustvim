@@ -1,7 +1,7 @@
 //! The terminal: it is taken over and put back here, and a picture of cells goes out as the difference to the one before.
 
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
-use engine::cells;
+use rustvim_engine::cells;
 use signal_hook::{consts::SIGHUP, consts::SIGTERM, iterator::Signals};
 use std::fmt::Write as _;
 use std::io::{self, Write};

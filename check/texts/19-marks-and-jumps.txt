@@ -1,0 +1,40 @@
+#
+# This file is read by man to configure the default manpath (also used
+# when MANPATH contains an empty substring), and to indicate support for
+# a given locale.  The following configuration variables are supported:
+#
+# MANCONFIG		config_file_glob
+# MANPATH		manpath_element
+# MANLOCALE		locale
+#
+# It is assumed that catdirs are equal to a mandir within a given manpath, i.e.,
+# share/man/man1 => share/man/cat1.
+#
+# Every automatically generated MANPATH includes these fields
+#
+MANPATH	/usr/share/man
+MANPATH	/usr/local/share/man
+MANPATH	/usr/X11/man
+MANPATH	/Library/Apple/usr/share/man
+#
+# Uncomment if you want to include one of these by default
+#
+# MANPATH	/opt/*/man
+# MANPATH	/usr/lib/*/man
+# MANPATH	/usr/share/*/man
+# MANPATH	/usr/kerberos/man
+#
+# Useful paths - note that COL should not be defined when
+# NROFF is defined as "groff -Tascii" or "groff -Tlatin1";
+# not only is it superfluous, but it actually damages the output.
+# For use with utf-8, NROFF should be "nroff -mandoc" without -T option.
+# (Maybe - but today I need -Tlatin1 to prevent double conversion to utf8.)
+#
+# If you have a new troff (version 1.18.1?) and its colored output
+# causes problems, add the -c option to TROFF, NROFF, JNROFF.
+#
+# Uncomment these if you have installed groff manually.  Note that man(1) will
+# not provide defaults for any of these tools; their paths must be specified
+# here, and we require absolute paths to make sure we use the correct tools.
+#
+# TROFF		/usr/local/bin/groff -Tps -mandoc -c

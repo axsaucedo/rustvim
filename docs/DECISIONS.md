@@ -1,5 +1,7 @@
 # Decisions taken in the owner's place
 
+The old names are kept here: `modal-editor-core` is now `rustvim`, its crate `engine` is `rustvim-engine`, and its program `modal` is `rustvim`.
+
 One entry per decision: the question, what was chosen, why, and how to undo it. Newest last.
 
 ## Waiting on the owner

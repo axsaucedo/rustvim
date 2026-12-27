@@ -3,7 +3,7 @@ import contextlib, os, re, select, signal, struct, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-NVIM = "/opt/homebrew/bin/nvim"
+NVIM = os.environ.get("NVIM", "/opt/homebrew/bin/nvim")
 LIMIT = 10  # seconds for one key before it counts as a runaway
 CASE = 120  # seconds for a whole case, whatever it hangs on
 

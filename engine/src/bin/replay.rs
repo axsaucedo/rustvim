@@ -1,6 +1,6 @@
 //! Replays keys from standard input and prints the state, as check/PROTOCOL.md says.
 
-use engine::{Editor, Key, RegisterKind};
+use rustvim_engine::{Editor, Key, RegisterKind};
 use std::fmt::Write as _;
 use std::io::{self, BufRead, Write};
 

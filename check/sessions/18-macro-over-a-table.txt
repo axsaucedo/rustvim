@@ -1,5 +1,5 @@
 phase 4
-file /etc/protocols 9-24
+from /etc/protocols of macOS, lines 9-24
 
 qawdwj0q
 @a

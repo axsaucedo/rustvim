@@ -1,7 +1,7 @@
 //! A text box in another program, written from the public documentation of the engine alone. With --brief it prints only the counts.
 //! Each check names its source: "nvim" for an answer taken from live Neovim 0.11.5 with the same text and keys, "adr" for a rule of ADR-002,
 //! "doc" for what only the public documentation promises.
-use engine::{Editor, Key, RegisterKind, cells};
+use rustvim_engine::{Editor, Key, RegisterKind, cells};
 use std::time::{Duration, Instant};
 
 /// What a host builds around the engine: it turns its own events into keys, acts on the lines that are its own, and draws.
