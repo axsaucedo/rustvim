@@ -8,7 +8,7 @@ On 7,918 new random cases, the engine and Neovim 0.11.5 ended in the same state 
 
 ## Install
 
-You need [Rust](https://rustup.rs). It was tested with versions 1.90 and 1.95.
+You need [Rust](https://rustup.rs) 1.91 or later. It was tested with 1.95.
 
 ```sh
 cargo install --git https://github.com/axsaucedo/rustvim rustvim

@@ -2,6 +2,7 @@
 name = "rustvim"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.91"
 description = "A micro version of Neovim's editing in the terminal. It opens, draws and saves one file."
 license = "Apache-2.0"
 repository = "https://github.com/axsaucedo/rustvim"
