@@ -6,4 +6,5 @@ rust-version = "1.91"
 description = "Neovim's editing as a library without dependencies. Keys go in; text, cursor and mode come out."
 license = "Apache-2.0"
 repository = "https://github.com/axsaucedo/rustvim"
-publish = false
+keywords = ["vim", "neovim", "editor", "modal"]
+categories = ["text-editors", "text-processing"]
