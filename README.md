@@ -1,4 +1,4 @@
-# rustvim
+<h1 align="center"><img src="docs/logo.svg" alt="rustvim" width="380"></h1>
 
 A micro version of Neovim's editing, written in Rust: motions, operators, text objects, visual mode, registers, undo, search, `:s`, macros and marks. It is a small terminal program, `rustvim`, and an engine without dependencies, `rustvim-engine`, that puts Vim's keys into a program of your own.
 
