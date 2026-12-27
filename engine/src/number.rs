@@ -1,7 +1,9 @@
 //! CTRL-A and CTRL-X: adding to a number, as Neovim does with nrformats=bin,hex.
 
 use crate::command::Command;
-use crate::text::Pos;
+use crate::motion::Shape;
+use crate::operator::{Span, slice};
+use crate::text::{MAX, Pos, len_at};
 use crate::{Editor, Key};
 
 fn is_bin(b: u8) -> bool {
@@ -22,6 +24,56 @@ impl Editor {
                 self.want_cursor = true;
             }
             None => self.fail(),
+        }
+    }
+
+    /// CTRL-A and CTRL-X on a selection: the first number in each of its lines. With g each line gets more than the one before.
+    pub(crate) fn add_selected(&mut self, span: Span, last_line: usize, c: Command) {
+        let (step, to_end) = (c.count.max(1) as u64, self.want == MAX);
+        // A selection that takes a line end is saved with the next line, which no number is looked for in.
+        self.save(span.start.line - 1, span.end.line + 1);
+        let (mut amount, mut first, mut last) = (step, None, None);
+        for line in span.start.line..=last_line {
+            let text = self.line(line);
+            let (mut from, mut stop) = (0, text.len());
+            match span.shape {
+                Shape::Lines => {}
+                Shape::Block => {
+                    let s = slice(text, &span, 'y');
+                    (from, stop) = (s.col, s.col + s.len);
+                }
+                Shape::Chars => {
+                    if line == span.start.line {
+                        from = span.start.col;
+                    }
+                    if line == span.end.line && span.end.col < stop && span.inclusive {
+                        stop = span.end.col + len_at(text, span.end.col);
+                    }
+                }
+            }
+            let most = if to_end || span.shape == Shape::Lines {
+                text.len()
+            } else {
+                stop
+            };
+            let at = Pos { line, col: from };
+            let subtract = c.key == Key::Ctrl('x');
+            if let Some((start, end)) = self.add_to_number(at, Some((stop, most)), amount, subtract)
+            {
+                (first, last) = (first.or(Some(start)), Some(end));
+                if c.prefix == Some('g') {
+                    amount += step;
+                }
+            }
+        }
+        self.cursor = span.start;
+        if span.shape == Shape::Lines {
+            self.cursor.col = 0;
+        }
+        self.check_cursor();
+        if let (Some(start), Some(end)) = (first, last) {
+            self.changed(span.start.line, 0);
+            (self.marks.start, self.marks.end) = (start, end);
         }
     }
 

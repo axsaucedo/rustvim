@@ -345,6 +345,7 @@ impl Editor {
                 }
             }
             'r' => self.replace_selected(span, c),
+            '+' => self.add_selected(span, last.line, c),
             'I' | 'A' => self.insert_beside(operator, span, last, count),
             _ => self.apply(operator, c.register, span, count),
         }

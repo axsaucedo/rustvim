@@ -195,6 +195,9 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
             }
             let short = if key == Key::Delete { Some('x') } else { None };
             c.key = key;
+            if selecting && matches!(key, Key::Ctrl('a' | 'x')) {
+                (c.operator, c.whole) = (Some('+'), true);
+            }
             return match short {
                 Some(k) if !selecting => shorthand(c, k),
                 Some(_) => Parsed::Command(Command {
@@ -226,6 +229,11 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
             };
             at += 1;
             let Key::Char(next) = *next else {
+                if k == 'g' && selecting && matches!(next, Key::Ctrl('a' | 'x')) {
+                    (c.prefix, c.key) = (Some('g'), *next);
+                    (c.operator, c.whole) = (Some('+'), true);
+                    return Parsed::Command(c);
+                }
                 return Parsed::Wrong;
             };
             (c.prefix, c.key) = (Some(k), Key::Char(next));
