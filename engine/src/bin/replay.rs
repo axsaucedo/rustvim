@@ -8,6 +8,8 @@ fn main() -> io::Result<()> {
     let mut out = io::stdout().lock();
     let mut editor = Editor::new("");
     let mut hosts = Vec::new();
+    // What the state says about matches: the pattern, if it is not the last one, and the lines.
+    let mut asked: Option<(Option<String>, usize, usize)> = None;
     for line in io::stdin().lock().lines() {
         let line = line?;
         let (command, rest) = line.split_once(' ').unwrap_or((&line, ""));
@@ -16,6 +18,7 @@ fn main() -> io::Result<()> {
                 Some(text) => {
                     editor = Editor::new(&text);
                     hosts.clear();
+                    asked = None;
                     continue;
                 }
                 None => "the text is not UTF-8 or has an unknown escape",
@@ -39,8 +42,28 @@ fn main() -> io::Result<()> {
                 }
                 _ => "indent wants the columns and 0 or 1",
             },
+            "matches" => {
+                let mut parts = rest.splitn(3, ' ');
+                let mut number = || parts.next().and_then(|n| n.parse().ok());
+                match (number(), number(), parts.next().map(unescape)) {
+                    (Some(first), Some(last), pattern @ (None | Some(Some(_)))) => {
+                        asked = Some((pattern.flatten(), first, last));
+                        continue;
+                    }
+                    _ => "matches wants two lines and maybe a pattern",
+                }
+            }
             "state" => {
-                out.write_all(state(&editor, &hosts).as_bytes())?;
+                let mut text = state(&editor, &hosts);
+                if let Some((pattern, first, last)) = &asked {
+                    let found = editor.matches(pattern.as_deref(), *first, *last);
+                    let found: Vec<String> = found
+                        .iter()
+                        .map(|(line, from, to)| format!("{line} {from} {to}"))
+                        .collect();
+                    text.insert_str(text.len() - 4, &format!("matches {}\n", found.join(",")));
+                }
+                out.write_all(text.as_bytes())?;
                 out.flush()?;
                 continue;
             }

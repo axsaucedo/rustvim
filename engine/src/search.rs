@@ -99,6 +99,52 @@ pub(crate) fn number(text: &str) -> Option<(usize, &str)> {
 }
 
 impl Editor {
+    /// Where a pattern matches in the lines first to last: the line from 1, and the bytes of it from and to, for each match in turn. No
+    /// pattern, or an empty one, means the one of the last search. A match over several lines gives one entry for each of those lines, and one that
+    /// starts above the first line is not looked for. Upper and lower case count as in a search, so \c in the pattern makes them alike.
+    /// An empty match is the last one of its line. It changes nothing and has its own budget of work: a pattern that takes too long, or one with an error, gives what was found so far.
+    pub fn matches(
+        &self,
+        pattern: Option<&str>,
+        first: usize,
+        last: usize,
+    ) -> Vec<(usize, usize, usize)> {
+        let known = self.search.patterns[self.search.last as usize].as_deref();
+        let mut out = Vec::new();
+        let Some(Ok(pattern)) = pattern
+            .filter(|p| !p.is_empty())
+            .or(known)
+            .map(|p| Pattern::new(p, self.search.replacement.as_deref()))
+        else {
+            return out;
+        };
+        let (mut steps, last) = (crate::STEPS, last.min(self.last()));
+        let (mut line, mut col) = (first.max(1), 0);
+        while line <= last && steps > crate::EACH {
+            steps -= crate::EACH;
+            let found = pattern.find(&self.lines, line, col, false, &mut steps);
+            let Ok(Some(m)) = found.map(|m| m.filter(|m| m.start.line == line)) else {
+                (line, col) = (line + 1, 0);
+                continue;
+            };
+            for at in line..=m.end.line.min(last) {
+                let from = if at == line { m.start.col } else { 0 };
+                let to = if at == m.end.line {
+                    m.end.col
+                } else {
+                    self.line(at).len()
+                };
+                out.push((at, from, to));
+            }
+            // As matchbufline in Neovim, it looks no further in a line once a match is empty or ends with the line.
+            (line, col) = (m.end.line, m.end.col);
+            if m.end == m.start || line <= last && col >= self.line(line).len() {
+                (line, col) = (line + 1, 0);
+            }
+        }
+        out
+    }
+
     /// Reads a pattern, or takes the last one if it is empty, and remembers it.
     pub(crate) fn read_pattern(
         &mut self,
