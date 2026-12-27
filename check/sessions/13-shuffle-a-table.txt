@@ -1,5 +1,5 @@
 phase 3
-file /etc/rpc 5-14
+from /etc/rpc of macOS, lines 5-14
 
 W<C-v>5jey
 $p

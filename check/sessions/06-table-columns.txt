@@ -1,5 +1,5 @@
 phase 2
-file /etc/protocols 9-24
+from /etc/protocols of macOS, lines 9-24
 
 w
 cw100<Esc>

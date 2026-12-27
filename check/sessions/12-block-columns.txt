@@ -1,5 +1,5 @@
 phase 3
-file /etc/protocols 9-20
+from /etc/protocols of macOS, lines 9-20
 
 w<C-v>jjjjr0
 0<C-v>4jI> <Esc>

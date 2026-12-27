@@ -1,5 +1,5 @@
 phase 2
-file /etc/rpc 5-20
+from /etc/rpc of macOS, lines 5-20
 
 I# <Esc>
 j.

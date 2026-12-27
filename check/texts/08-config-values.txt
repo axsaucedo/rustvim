@@ -1,0 +1,13 @@
+# Every automatically generated MANPATH includes these fields
+#
+MANPATH	/usr/share/man
+MANPATH	/usr/local/share/man
+MANPATH	/usr/X11/man
+MANPATH	/Library/Apple/usr/share/man
+#
+# Uncomment if you want to include one of these by default
+#
+# MANPATH	/opt/*/man
+# MANPATH	/usr/lib/*/man
+# MANPATH	/usr/share/*/man
+# MANPATH	/usr/kerberos/man

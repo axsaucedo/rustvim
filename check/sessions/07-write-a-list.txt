@@ -1,5 +1,5 @@
 phase 2
-file git:5577aab:FORBIDDEN.md 1-8
+from an early version of FORBIDDEN.md, lines 1-8
 
 Go- A new rule, with a tpyo in it.<Esc>
 Ftlxp

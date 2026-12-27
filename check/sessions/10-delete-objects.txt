@@ -1,5 +1,5 @@
 phase 3
-file git:5577aab:FORBIDDEN.md 5-9
+from an early version of FORBIDDEN.md, lines 5-9
 
 3Gf(di(
 u

@@ -1,0 +1,12 @@
+            "state" => {
+                out.write_all(state(&editor).as_bytes())?;
+                out.flush()?;
+                continue;
+            }
+            _ => "unknown command",
+        };
+        writeln!(out, "error {problem}")?;
+        out.flush()?;
+    }
+    Ok(())
+}

@@ -1,0 +1,22 @@
+        let problem = match command {
+            "text" => match unescape(rest) {
+                Some(text) => {
+                    editor = Editor::new(&text);
+                    continue;
+                }
+                None => "the text is not UTF-8 or has an unknown escape",
+            },
+            "key" => match key(rest) {
+                Some(key) => {
+                    editor.key(key);
+                    continue;
+                }
+                None => "unknown key",
+            },
+            "state" => {
+                out.write_all(state(&editor).as_bytes())?;
+                out.flush()?;
+                continue;
+            }
+            _ => "unknown command",
+        };

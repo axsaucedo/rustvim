@@ -1,5 +1,5 @@
 phase 2
-file /etc/shells 1-11
+from /etc/shells of macOS, lines 1-11
 
 5G
 ddp

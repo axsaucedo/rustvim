@@ -1,5 +1,5 @@
 phase 2
-file git:7c8a4ad:engine/src/bin/replay.rs 41-62
+from an early version of engine/src/bin/replay.rs, lines 41-62
 
 1G
 "fd10d

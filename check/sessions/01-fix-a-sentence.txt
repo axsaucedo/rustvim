@@ -1,5 +1,5 @@
 phase 2
-file git:5577aab:RUN.md 1-16
+from an early version of RUN.md, lines 1-16
 
 3Gwcwname<Esc>
 f.x

@@ -1,0 +1,16 @@
+# The run
+
+Run id: `2026-12-24-modal-editor-core`. Started 2026-12-24. You are the orchestrator of an autonomous run that builds the editing engine of a Vim-like editor (motions, operators, text objects, registers, undo, search, macros) as a library with a minimal terminal front end, from an empty repository to a working version 1.
+
+The owner has approved the project and is not at the keyboard. Do not wait for anyone. Work until version 1 is done or the limits below are reached.
+
+## Input
+
+`.github/adrs/001-modal-editor-core/research/portfolio-page.md` is the research page for this project: what it is, the features of version 1 written as intents, where each check gets its expected answer, what exists already, the stack, the decisions you would normally ask the owner with a default for each, and the risks. It was desk research: check what it claims before relying on it. The estimate there is 4 to 6 days.
+
+## Notes for this project
+
+- Headless Neovim is the reference, keystroke sequence by keystroke sequence, with Vim as a second reference. The research measured about 330 cases a second, and found that replaying keys by script instead of typing them changes about 10% of answers, nearly all about undo, and that Vim and Neovim agree on 99.75% of random cases only once their options match. Your first gate is a reference harness you can trust, including those two traps.
+- Use the owner's installed nvim and vim read-only, always with a clean config (-u NONE or equivalent) and never his own config or data directories.
+- Generated cases must be fresh on each run so a lookup table cannot pass.
+- The research page proposes a stop rule in case nobody uses the result. Adopt it and state it in ADR-001.

@@ -1,0 +1,8 @@
+# The run
+
+Run id: `2026-12-24-modal-editor-core`. Started 2026-12-24. You are the orchestrator of an autonomous run that builds the editing engine of a Vim-like editor (motions, operators, text objects, registers, undo, search, macros) as a library with a minimal terminal front end, from an empty repository to a working version 1.
+
+The owner has approved the project and is not at the keyboard. Do not wait for anyone. Work until version 1 is done or the limits below are reached.
+
+## Input
+
