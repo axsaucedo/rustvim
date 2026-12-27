@@ -64,17 +64,19 @@ You send one key at a time and read text, cursor, mode, selection, registers and
 - Named, numbered and small-delete registers, and paste
 - Undo and redo in Vim's steps, and `.`
 - Search and `:s` with Vim's patterns, groups and flags, and `gn`
+- `:d`, and `:g` and `:v` with a `:s` or a `:d` behind them
+- Ctrl-A and Ctrl-X on numbers, also on a selection
 - Macros and marks
 - Opening, editing and saving one file. A save refuses when somebody else changed the file
 
-These are 367 of the 826 commands in Neovim's index.
+These are 376 of the 826 commands in Neovim's index.
 
 ## What is missing on purpose
 
 - Scrolling keys, such as Ctrl-D and `zz`. The view follows the cursor. You will miss these first
-- Windows, tabs, more than one file, and Ex commands other than `:s`, `:w`, `:q`, `:wq` and `:x`
+- Windows, tabs, more than one file, and Ex commands other than `:s`, `:d`, `:g`, `:v`, `:w`, `:q`, `:wq` and `:x`
 - Configuration, plugins, syntax colours, the mouse and the system clipboard
-- Ctrl-A, Ctrl-X, `=`, `gq` and folds
+- `=`, `gq` and folds
 
 **Take care:** `=`, `gq` and Ctrl-W are ignored, but the keys after them still count. So `=ip` types a `p`. `u` takes it back. Saving writes into the file itself and makes no backup, so use it on files that you have in git. Few people have used it yet: please [open an issue](https://github.com/axsaucedo/rustvim/issues) when a key does not do what your fingers expect.
 

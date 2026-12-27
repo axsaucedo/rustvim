@@ -531,10 +531,10 @@ Only your edits should be there. The next step is a file in a git repository wit
 The other keys here do nothing unless the line says otherwise.
 
 - **Scrolling.** `CTRL-D`, `CTRL-U`, `CTRL-F`, `CTRL-B`, `CTRL-E`, `CTRL-Y`, `zz`, `zt`, `zb`, `H`, `M` and `L`. The view follows the cursor. You will miss this first.
-- **Numbers and layout.** `CTRL-A`, `CTRL-X`, `gq` and `=`.
+- **Layout.** `gq` and `=`.
 - **Windows and more than one file.** No `:e`, no `:split`, no `CTRL-W`.
-- **Most lines after `:`.** There are `:s` with its repeats, a line number, `:w`, `:w!`, `:q`, `:q!`, `:wq` and `:x`. The rest, such as `:g`, `:d`, `:sort`, `:set`, `:noh` and `:!`, says `no such command here`.
-- **The system clipboard.** `"+` and `"*` are ordinary registers inside the program, so nothing reaches other programs.
+- **Most lines after `:`.** There are `:s` with its repeats, `:d`, `:g` and `:v` with a `:s` or a `:d` behind them, a line number, `:w`, `:w!`, `:q`, `:q!`, `:wq` and `:x`. The rest, such as `:normal`, `:m`, `:sort`, `:set`, `:noh` and `:!`, says `no such command here`.
+- **The system clipboard.** `"+` and `"*` are one register inside the program, so nothing reaches other programs. The engine lets a host read and set it, and this program does not.
 - **Other habits.** `ZZ`, `CTRL-Z`, folds, completion with `CTRL-N`, spelling and `gf`.
 - **On the screen.** No mouse, no syntax colours, no line numbers, no marking of all matches of a search. Long lines are cut at the edge and not wrapped.
 - **Configuration.** None at all. A tab is 8 columns wide.
