@@ -45,7 +45,7 @@ prove: ## check the checker: Neovim against itself, and planted faults: COUNT=20
 	@python3 $(CURDIR)/check/prove.py $(if $(filter file,$(origin COUNT)),2000,$(COUNT)) $(SEED)
 
 EMBED := $(CURDIR)/target/embed
-holdout: build ## the checks written by a separate worker: the engine, the terminal program, and an outside program that uses the engine
+holdout: build ## more checks, written apart from the code: the engine, the terminal program, and an outside program that uses the engine
 	@python3 $(CURDIR)/holdout/run.py --brief $(wildcard $(CURDIR)/holdout/*.json); engine=$$?; \
 	  python3 $(CURDIR)/holdout/tui.py --brief; tui=$$?; \
 	  perl -e 'alarm 300; exec @ARGV' $(CARGO) build --release --quiet --offline --manifest-path $(CURDIR)/holdout/embed/Cargo.toml --target-dir $(EMBED) && \

@@ -76,7 +76,7 @@ These are 367 of the 826 commands in Neovim's index.
 - Configuration, plugins, syntax colours, the mouse and the system clipboard
 - Ctrl-A, Ctrl-X, `=`, `gq` and folds
 
-**Take care:** `=`, `gq` and Ctrl-W are ignored, but the keys after them still count. So `=ip` types a `p`. `u` takes it back. Saving writes into the file itself and makes no backup, so use it on files that you have in git.
+**Take care:** `=`, `gq` and Ctrl-W are ignored, but the keys after them still count. So `=ip` types a `p`. `u` takes it back. Saving writes into the file itself and makes no backup, so use it on files that you have in git. Few people have used it yet: please [open an issue](https://github.com/axsaucedo/rustvim/issues) when a key does not do what your fingers expect.
 
 ## How close is it to Neovim?
 
@@ -95,10 +95,6 @@ cd rustvim
 make test      # needs Rust and Python 3.11
 make parity    # needs macOS and Neovim 0.11.5 too, in /opt/homebrew/bin or as NVIM=/path/to/nvim
 ```
-
-## How it was made
-
-AI agents wrote it in a day in December 2026, as an experiment in giving agents a goal that a program can check. Its history is all here: the [report](docs/REPORT.md) with what went wrong, the [decisions](docs/DECISIONS.md), and the [design](.github/adrs/001-modal-editor-core/). It started under the name modal-editor-core. Few people have used it yet, so please [open an issue](https://github.com/axsaucedo/rustvim/issues) when it does not do what your fingers expect.
 
 ## License
 

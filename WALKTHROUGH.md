@@ -564,7 +564,6 @@ It prints the state in both and says whether they agree. If they do, it is what 
 - Read `exceptions/README.md` first. That folder has the differences we know.
 - The checks are in `check` and the answers of Neovim in `recorded`.
 - For the screen, the colours and saving, read `tui/README.md`. It says what `rustvim` should do.
-- `docs/REPORT.md` says how well all of this is checked, and where it is not.
 - This draws the pictures of this page again. It takes a minute and a half or more. The picture of step 17 changes each time, since its cases are new:
 
 ```sh
