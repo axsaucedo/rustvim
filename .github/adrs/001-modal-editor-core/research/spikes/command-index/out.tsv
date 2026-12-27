@@ -130,7 +130,6 @@ mapping-i	^<C%-S>$	never	language server
 +ex	:g	yes	no intent names it; needs only ranges and one Ex command if wanted
 +ex	:v	yes	no intent names it; needs only ranges and one Ex command if wanted
 +ex	:normal	never	keys inside it are not typed, so undo differs (portfolio page, 10% of answers)
-+ex	:d	yes	no intent names it; the operators do the same
 +ex	:y	yes	no intent names it; the operators do the same
 +ex	:pu	yes	no intent names it; p does nearly the same
 +ex	:m	yes	no intent names it

@@ -793,10 +793,10 @@ ex	:s	11	substitute	yes
 ex	:&	11	substitute	yes	
 ex	:&&	11	substitute	yes	
 ex	:~	11	substitute	yes	
+ex	:d	11	substitute	yes	
 ex	:g	out	-	yes	no intent names it; needs only ranges and one Ex command if wanted
 ex	:v	out	-	yes	no intent names it; needs only ranges and one Ex command if wanted
 ex	:normal	out	-	never	keys inside it are not typed, so undo differs (portfolio page, 10% of answers)
-ex	:d	out	-	yes	no intent names it; the operators do the same
 ex	:y	out	-	yes	no intent names it; the operators do the same
 ex	:pu	out	-	yes	no intent names it; p does nearly the same
 ex	:m	out	-	yes	no intent names it

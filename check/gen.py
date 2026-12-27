@@ -282,6 +282,10 @@ def focus(r, t, row, ph):
     if mode == "ex":
         if k == ":{range}": return "", sub(r, t, r.choice(["1", ".", "$", "%", "1,2", ".,$", ".,.+1", "1,/" + pattern(r, t) + "/", "/" + pattern(r, t) + "/", "$-1,$", "2;+1"])), ""
         if k == ":s": return "", sub(r, t), ""
+        if k == ":d":
+            where = r.choice(["", "", "%", "1", "2", "$", ".", "1,2", "2,3", ".,$", ".,+1", "-1,.", "2;+1", "/" + pattern(r, t) + "/", "1,/" + pattern(r, t) + "/", "'a,.", "9", "0", "0,1"])
+            tail = opt(" " + r.choice(["a", "b", "A", '"', "_", "-", "5"])) + opt(r.choice([" ", ""]) + r.choice(["1", "2", "3", "9", "0"])) + opt(r.choice([" !", " a x", " 2 2"]) if r.random() < 0.05 else "")
+            return opt(r.choice(["yy", '"ayw', "maj"])), ":" + opt(where) + r.choice(["d", "d", "d", "de", "delete", " d"]) + tail + "<CR>", ""
         return sub(r, t) + opt("j"), ":" + opt(r.choice(["", "%", "1,2"])) + lt(k[1:]) + opt(r.choice(["", "", "g"]) if k != ":&&" else "") + "<CR>", ""
     # Normal mode, its g and z commands and brackets.
     if k in "123456789": return "", k + r.choice("lwxjhe"), ""

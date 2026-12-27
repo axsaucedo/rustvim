@@ -127,3 +127,8 @@ x 0x0F -7 007\n	3<C-a>w.w<C-x>w10<C-a>u
 99999999999999999999999\n	<C-x>
 -0x10 5\n	V2<C-x>
 ab\n\n	x<C-a>u
+a\n  b\nc\nd\n	jl:d<CR>up
+1\n2\n3\n4\n5\n	:2,3d a 2<CR>"ap
+1\n2\n3\n	yy:%d " all<CR>p
+ab\n\ncd\n	lmaj:1delete<CR>u
+1\n2\n	:d 0<CR>
