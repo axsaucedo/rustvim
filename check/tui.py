@@ -1,4 +1,4 @@
-"""Drives the terminal program on a real pty, reads its screen as a terminal would, and looks at the bytes on disk. See tui/README.md."""
+"""Drives the terminal program on a real pty, reads its screen as a terminal would, and looks at the bytes on disk. See adrs/terminal.md."""
 import codecs, fcntl, json, os, re, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
 from nvim import ROOT, tokens
 
@@ -207,7 +207,7 @@ def beside_neovim():
         yield "%s: the cursor at the start and at the end, %s and %s" % (c["id"], c["first"], c["last"]), first and last
 
 
-# --- our own rules, from tui/README.md ---
+# --- our own rules, from adrs/terminal.md ---
 def opening():
     def plain(*args):  # no terminal
         r = subprocess.run([MODAL, *args], capture_output=True, stdin=subprocess.DEVNULL, cwd=DIR, timeout=LIMIT)
@@ -385,7 +385,7 @@ def size():
     m.type(":q<CR>"); m.end()
 
 
-# research/look.md, written out here again on purpose: a check that reads the colours from the program would prove nothing.
+# adrs/terminal.md, written out here again on purpose: a check that reads the colours from the program would prove nothing.
 NEON, DEEP = (184, 44, 255), (55, 13, 77)
 PURPLE, BLUE, PINK, BAR, CHOSEN, RED = (168, 112, 255), (0, 176, 255), (255, 94, 135), (30, 20, 48), (50, 34, 77), (255, 92, 92)
 BRIGHT, NAME, DIM = (230, 230, 230), (176, 176, 186), (150, 150, 150)

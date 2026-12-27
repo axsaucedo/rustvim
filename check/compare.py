@@ -1,4 +1,4 @@
-"""The engine behind PROTOCOL.md, and what counts as a difference (ADR-001)."""
+"""The engine behind PROTOCOL.md, and what counts as a difference (adrs/checks.md)."""
 import hashlib, os, select, subprocess, time
 from nvim import ROOT, case_limit, esc, run
 

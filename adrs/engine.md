@@ -1,17 +1,25 @@
-# ADR-002: One small engine with no dependencies
+# The engine
 
-Status: accepted.
+Scope: `engine/`
 
-The engine is one Rust crate that uses only the standard library. Text, cursor and mode go in and come out, and nothing in it knows about a terminal, a file or a test.
+The library `rustvim-engine`: keys go in one at a time, and text, cursor, mode and the rest can be read after each. It behaves as Neovim 0.11.5 does with its default options. `adrs/checks.md` says how that is judged.
 
-## Text and positions
+## The engine uses only the standard library and knows no terminal, file or test
 
-- Text is a list of lines, not a rope, since Vim's own rules are about lines and the files are small. Whether the text ends in a newline is kept beside it.
+It is one crate with no dependencies. `FORBIDDEN.md` names what may not be borrowed, and `check/lint.py` enforces it.
+
+Why: a program of any kind can take it in, and the hard part, Vim's rules, is ours to correct.
+
+## Text is a list of lines, and a position is a line and a byte
+
+- Lines and not a rope. Whether the text ends in a newline is kept beside it.
 - A position is a line and a byte offset, as Neovim reports it. One shared function turns a byte offset into a screen column (tab stops at 8, wide characters 2). `j`, `k` and blocks work in screen columns, and `$` keeps an endless wanted column.
 - A text may hold bytes that are not UTF-8, since Neovim records such bytes in a macro after `f`, `t` and `r` and we follow it. The engine keeps each as one private character, `U+10FF80` for byte 80 and so on, and the documentation of `text()` says so. A host that writes bytes turns them back.
 - A character is a base with its combining marks, everywhere, patterns included.
 
-## Keys
+Why: Vim's own rules are about lines, Neovim reports bytes, and the files are small.
+
+## Keys are fed one at a time, and nothing can hang the caller
 
 - Keys are fed one at a time. An unfinished command waits in the engine, and the state can be read after every key.
 - The queue knows typed keys from keys that a macro or a mapping puts in. An undo step closes only when a typed key is read, so one `u` takes back a whole macro.
@@ -19,14 +27,18 @@ The engine is one Rust crate that uses only the standard library. Text, cursor a
 - Each fed key has a budget of steps. When a macro or a pattern uses it up, the engine stops, reports an error and stays usable. It ends as CTRL-C would: normal mode, the queue empty, and what was changed so far is one undo step. Nothing can hang the caller.
 - Neovim's built-in mappings (`Y`, `&`, insert CTRL-U and CTRL-W, visual `*`, `#` and `@`, `Q`) are part of the engine.
 
-## Repeat and undo
+Why: Vim's undo and failure rules depend on which key was typed and which came from a macro, and a host cannot stop an engine that runs away.
+
+## Repeat and undo record what was done, never a difference between two texts
 
 - `.` replays a recorded command: register, count, operator, motion or the size of the selection, and the insert keys. It is never a difference between two texts. A new count replaces both old counts. CTRL-O in insert mode ends that record and the undo step.
 - `.` follows Neovim where that surprises: after a visual `p` or `P` it deletes the same size and pastes nothing. A `u` inside a macro takes back all that the macro has done so far.
 - A command can cost an undo step and change no text, so steps are never worked out from a difference between two texts.
 - An undo step holds the line changes, the cursor before, and the marks and visual area it moved, so undo brings a deleted line's mark back. `U` keeps its own copy of the line.
 
-## Patterns
+Why: the same text can come from commands that repeat and undo differently.
+
+## Patterns have their own backtracking matcher
 
 Our own backtracking matcher over the whole text, so `a\nb` crosses lines. It remembers failed pairs of node and position in patterns without back references, which keeps `\(a*\)*b` from growing without end.
 
@@ -34,19 +46,10 @@ Our own backtracking matcher over the whole text, so `a\nb` crosses lines. It re
 - **In a replacement:** `&` `\0` to `\9` `~` `\r \n \t \\ \& \u \U \l \L \e \E`.
 - **Out, and reported as an error rather than matched as text:** lookbehind, `\@>`, `\&`, `\%[]`, the `\%` position items, `\%d` and its kind, `\Z`, equivalence classes, `\i \f \p` and their capitals, `\b`, and `\=` in a replacement. Lookbehind is the one a Vim user will miss. `\zs` covers most of its uses.
 
-## What a host sees
+Why: no library has Vim's pattern language, and a pattern that is half understood would change the wrong text.
+
+## The host does what the engine does not know
 
 Make an editor from text. Send a key: a character, a control key or a named key such as an arrow. Read the text, cursor with its unit, the wanted column that `j` and `k` aim for, mode, unfinished command, selection (other end and kind), the `:` or `/` line being typed, registers, marks, the last message, whether a macro records, and whether the text changed. An Ex line that the engine does not know, such as `:w` or `:q`, is handed to the host at once: the engine stops in front of the next key of a macro until the host has acted and says whether it worked. So `:w` in a macro saves the text as it is at that moment, and a `:w` that fails ends the macro, as in Neovim. A host that says nothing before the next typed key counts as ok. What would ask a person a question in Neovim, a backwards range or the flag `c`, is an error and changes nothing. Options are fixed at Neovim's defaults. Nothing else is public.
 
-## Folders
-
-```
-engine/      the library, and a small program that replays cases from its input
-tui/         the terminal program, with crossterm for the terminal alone
-check/       generator, Neovim driver, comparer, shrinker, in Python
-recorded/    Neovim's answers
-holdout/     checks by somebody who did not build the feature
-exceptions/  accepted differences, one file each
-```
-
-`FORBIDDEN.md` names what may not be borrowed.
+Why: a `:w` in a macro has to save the text as it is at that moment, and only the host can say whether that worked.

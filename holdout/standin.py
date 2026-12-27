@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The contract in tui/README.md over a headless Neovim, only to show that the checks in tui.py can pass. FAULT names one planted fault, to show that they can fail."""
+"""The contract in adrs/terminal.md over a headless Neovim, only to show that the checks in tui.py can pass. FAULT names one planted fault, to show that they can fail."""
 import codecs, fcntl, json, os, select, signal, struct, sys, termios, time, tty
 
 import run

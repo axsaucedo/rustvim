@@ -1,4 +1,4 @@
-//! A small terminal program around the engine: it opens one file, edits it and saves it. tui/README.md says what it does.
+//! A small terminal program around the engine: it opens one file, edits it and saves it. adrs/terminal.md says what it does.
 
 mod file;
 mod keys;

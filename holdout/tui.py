@@ -12,7 +12,7 @@ LIMIT = 6  # seconds for one thing to show on the screen
 QUIET = 0.3  # longer than any motion of 200 ms pauses between two frames
 MODES = ('NORMAL', 'INSERT', 'REPLACE', 'VISUAL', 'V-LINE', 'V-BLOCK', 'COMMAND')
 
-# --- The look, from .github/adrs/001-modal-editor-core/research/look.md
+# --- The look, from adrs/terminal.md
 NEON, NEON_GROUND = (184, 44, 255), (55, 13, 77)
 PURPLE, BLUE, PINK, SELECTED = (168, 112, 255), (0, 176, 255), (255, 94, 135), (50, 34, 77)
 BRIGHT, NAME, DIM = (230, 230, 230), (176, 176, 186), (150, 150, 150)
@@ -571,7 +571,7 @@ def environment(**more):
 # --- The checks
 
 CHECKS = []
-SOURCES = {'saving': 'live Neovim', 'files': 'the contract', 'leaving': 'the contract', 'screen': 'the contract', 'look': 'the contract and research/look.md'}
+SOURCES = {'saving': 'live Neovim', 'files': 'the contract', 'leaving': 'the contract', 'screen': 'the contract', 'look': 'the contract'}
 
 
 class Desk:
