@@ -1,7 +1,7 @@
 //! A text box in another program, written from the public documentation of the engine alone. With --brief it prints only the counts.
 //! Each check names its source: "nvim" for an answer taken from live Neovim 0.11.5 with the same text and keys, "adr" for a rule of adrs/engine.md,
 //! "doc" for what only the public documentation promises.
-use rustvim_engine::{Editor, Key, RegisterKind, cells};
+use rustvim_engine::{Editor, Key, RegisterKind};
 use std::time::{Duration, Instant};
 
 /// What a host builds around the engine: it turns its own events into keys, acts on the lines that are its own, and draws.
@@ -108,7 +108,11 @@ impl TextBox {
     fn place(&self) -> (usize, usize) {
         let (line, byte) = self.editor.cursor();
         let text = &self.editor.lines()[line - 1];
-        let column = cells(text).find(|c| c.0 == byte).map_or(0, |c| c.1);
+        let column = self
+            .editor
+            .cells(text)
+            .find(|c| c.0 == byte)
+            .map_or(0, |c| c.1);
         (line, column)
     }
 
@@ -118,7 +122,9 @@ impl TextBox {
         let (from, to) = (s.start.min(s.cursor), s.start.max(s.cursor));
         let lines = self.editor.lines();
         // The end is where the last character starts, so its length has to be found.
-        let end = cells(&lines[to.0 - 1])
+        let end = self
+            .editor
+            .cells(&lines[to.0 - 1])
             .map(|c| c.0)
             .find(|&b| b > to.1)
             .unwrap_or(lines[to.0 - 1].len());
