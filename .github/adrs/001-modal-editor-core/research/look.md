@@ -1,6 +1,6 @@
 # The look of what this project draws
 
-The owner wants every screen to follow the purple neon look of phactory. This page holds the exact values, read on 2026-12-24 from phactory's `docs/look.md`, `adrs/client.md`, `src/look.rs` and `src/draw.rs`. Those files are its source of truth.
+Every screen follows the purple neon look of phactory. This page holds the exact values, read on 2026-12-24 from phactory's `docs/look.md`, `adrs/client.md`, `src/look.rs` and `src/draw.rs`. Those files are its source of truth.
 
 | Use | Value |
 |---|---|
@@ -18,5 +18,4 @@ The owner wants every screen to follow the purple neon look of phactory. This pa
 - **Elsewhere** the program draws the same look itself. A line takes its colour from its place, `(x + y) / 56` turns through purple, blue, hot pink and back, so lines that meet agree.
 - **Lines** are thin, with round corners. A title sits in the line with a blank on both sides. No blank row above the status line.
 - **Motion.** A thing goes from where it was to where it goes in 200 ms on the curve `1 - (1 - t)^4`. The state changes first and the drawing follows, so no key waits for it. Nothing moves when nothing changed, and then nothing is drawn.
-- **Marks for agent states** do not apply, since this program shows no agents.
 - **Plain output stays plain.** Whatever goes to a pipe or a file holds no colour: `make parity`, `make count`, the replay program and `--json`. The program that draws refuses to start when its output is not a terminal.

@@ -1,13 +1,13 @@
 # ADR-001: Neovim, typed, is the judge
 
-Status: accepted 2026-12-24 by the orchestrator after a separate review.
+Status: accepted.
 
-Neovim 0.11.5 decides whether the engine is right, given the same text and the same keys. Where Vim differs, Neovim wins, since it is the one the owner uses. Vim 9.1 is a second opinion that raises an alarm and is never the answer.
+Neovim 0.11.5 decides whether the engine is right, given the same text and the same keys. Where Vim differs, Neovim wins. Vim 9.1 is a second opinion that raises an alarm and is never the answer.
 
 ## How it is asked
 
 - Keys are typed over RPC, one at a time, the next only after Neovim has read the last. `:normal!`, `-s` and all keys at once each give wrong answers, above all about undo.
-- Neovim runs with `--embed -u NONE -i NONE -n`, a screen of 80 by 24, the options in `check/options.vim`, and all its folders inside `./tmp`. It never sees the owner's files. `inccommand` is empty, the one value that is not Neovim's default, since the preview changes marks.
+- Neovim runs with `--embed -u NONE -i NONE -n`, a screen of 80 by 24, the options in `check/options.vim`, and all its folders inside `./tmp`. It never sees your own files. `inccommand` is empty, the one value that is not Neovim's default, since the preview changes marks.
 - One Neovim is kept running and reset between cases.
 - Generated keys never include a command that runs a program, writes a file or leaves the editor. The list is in the command index.
 
@@ -26,7 +26,6 @@ Text and its final newline, mode, cursor, wanted column, registers with their ty
 ## Other checks
 
 - Real editing sessions on real files come before random cases in every phase.
-- A separate worker writes the holdout checks of a phase from the intents before its builder starts.
 - `make test` replays recorded answers in seconds and needs no Neovim. `make parity` asks live.
 - The harness is Python with its standard library and shares no code with the engine.
 

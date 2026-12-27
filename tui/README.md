@@ -1,6 +1,6 @@
 # The terminal program
 
-`rustvim FILE` opens one file, edits it with the engine and saves it. This page is the contract that the builder and the holdout writer share.
+`rustvim FILE` opens one file, edits it with the engine and saves it. This page says what it does, and the checks hold it to that.
 
 ## Opening
 

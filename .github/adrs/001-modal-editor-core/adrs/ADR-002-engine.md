@@ -1,6 +1,6 @@
 # ADR-002: One small engine with no dependencies
 
-Status: accepted 2026-12-24 by the orchestrator after a separate review.
+Status: accepted.
 
 The engine is one Rust crate that uses only the standard library. Text, cursor and mode go in and come out, and nothing in it knows about a terminal, a file or a test.
 
@@ -45,7 +45,7 @@ engine/      the library, and a small program that replays cases from its input
 tui/         the terminal program, with crossterm for the terminal alone
 check/       generator, Neovim driver, comparer, shrinker, in Python
 recorded/    Neovim's answers
-holdout/     checks by a separate worker
+holdout/     checks by somebody who did not build the feature
 exceptions/  accepted differences, one file each
 ```
 
