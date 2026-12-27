@@ -53,7 +53,7 @@ impl Registers {
         // A clipboard has no width for a block, so it is as wide as its longest line.
         if let (RegisterKind::Block(_), '+') = (text.kind, small) {
             let cells = |l: &String| l.chars().map(|c| width(8, c, 0)).sum();
-            text.kind = RegisterKind::Block(text.lines.iter().map(cells).max().unwrap_or(0));
+            text.kind = RegisterKind::Block(text.lines.iter().map(cells).max().unwrap_or(0).max(1));
         }
         let old = self
             .named
