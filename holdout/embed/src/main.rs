@@ -1,5 +1,5 @@
 //! A text box in another program, written from the public documentation of the engine alone. With --brief it prints only the counts.
-//! Each check names its source: "nvim" for an answer taken from live Neovim 0.11.5 with the same text and keys, "adr" for a rule of ADR-002,
+//! Each check names its source: "nvim" for an answer taken from live Neovim 0.11.5 with the same text and keys, "adr" for a rule of adrs/engine.md,
 //! "doc" for what only the public documentation promises.
 use rustvim_engine::{Editor, Key, RegisterKind, cells};
 use std::time::{Duration, Instant};

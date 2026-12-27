@@ -1,4 +1,4 @@
-"""The commands behind make test, parity and record. See PROTOCOL.md and ADR-001."""
+"""The commands behind make test, parity and record. See PROTOCOL.md and adrs/checks.md."""
 import argparse, collections, glob, hashlib, json, multiprocessing, os, random, re, subprocess, sys, time
 import gen, nvim, patterns, stress, tui
 from compare import Engine, compare, differ, digest, show

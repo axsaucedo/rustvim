@@ -1,4 +1,4 @@
-"""Patterns with texts in which they match: some that a person types, and random ones made from the items that ADR-002 lists as in."""
+"""Patterns with texts in which they match: some that a person types, and random ones made from the items that adrs/engine.md lists as in."""
 import random
 
 # What it is for, the text, the pattern as it stands behind a slash, and what a substitute puts in its place.

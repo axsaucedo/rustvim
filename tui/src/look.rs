@@ -1,4 +1,4 @@
-//! The colours, and nothing else has any. research/look.md says where they come from.
+//! The colours, and nothing else has any. adrs/terminal.md says where they come from.
 
 use crate::screen::{Rgb, Style};
 

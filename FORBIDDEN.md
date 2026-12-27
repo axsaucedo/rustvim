@@ -1,6 +1,6 @@
 # Forbidden dependencies
 
-What this project may not borrow, so the run cannot import the hard part instead of building it. `make lint` enforces it.
+What this project may not borrow, so nobody can import the hard part instead of building it. `make lint` enforces it.
 
 - `engine/` has no dependencies at all.
 - `tui/` may use the engine, `crossterm`, and `signal-hook` to put the terminal back when it is told to end. Nothing else.

@@ -1,9 +1,13 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build debug run look pictures test stress parity patterns record prove holdout lint count
+.PHONY: help setup build debug run look pictures test stress parity patterns record prove holdout lint count clean install start serve tests
 COUNT ?= 800
 SECONDS ?= 60
 CHECK := python3 $(CURDIR)/check/check.py
 CARGO := cargo --config build.jobs=2
+
+install: setup
+start serve: run
+tests: test
 
 help: ## list the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -57,6 +61,9 @@ lint: build debug ## format, clippy, the documentation and its example, FORBIDDE
 	@RUSTDOCFLAGS='-D warnings' $(CARGO) doc --quiet --no-deps -p rustvim-engine
 	@$(CARGO) test --quiet --doc -p rustvim-engine
 	@python3 $(CURDIR)/check/lint.py
+
+clean: ## remove what was built, but not ./tmp, where your practice files are
+	@cargo clean --quiet --manifest-path $(CURDIR)/Cargo.toml
 
 count: ## commits by what they touch: product, checks, records
 	@git -C $(CURDIR) log --no-merges --name-only --format=tformat:@ | awk '\
