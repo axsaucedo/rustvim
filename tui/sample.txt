@@ -18,7 +18,7 @@ Berlin	Germany	3700000
 Kyoto	Japan	1450000
 Zürich	Switzerland	430000
 
-Wide characters take two columns: 日本語 テスト 한국어 and 🙂 🚀 too.
+Wide characters take two columns: 日本語 テスト 한국어.
 Accents take none of their own: café, naïve, é.
 Control characters are spelled:   
 
