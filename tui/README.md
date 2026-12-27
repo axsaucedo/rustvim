@@ -1,6 +1,6 @@
 # The terminal program
 
-`modal FILE` opens one file, edits it with the engine and saves it. This page is the contract that the builder and the holdout writer share.
+`rustvim FILE` opens one file, edits it with the engine and saves it. This page is the contract that the builder and the holdout writer share.
 
 ## Opening
 

@@ -3,7 +3,7 @@
 //! Make an [`Editor`] from a text, send it one [`Key`] at a time, and read what became of the text, the cursor and the rest after any of them.
 //!
 //! ```
-//! use engine::{Editor, Key};
+//! use rustvim_engine::{Editor, Key};
 //!
 //! let mut editor = Editor::new("one two\nthree\n");
 //! let keys = [Key::Char('d'), Key::Char('w'), Key::Char(':'), Key::Char('w'), Key::Enter];

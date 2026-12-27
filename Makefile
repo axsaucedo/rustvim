@@ -15,10 +15,10 @@ build: ## build the engine, its replay program and the terminal program
 	@$(CARGO) build --release --quiet --bins --examples
 
 run: build ## edit a file in the terminal program: FILE=...
-	@$(CURDIR)/target/release/modal $(if $(FILE),'$(FILE)')
+	@$(CURDIR)/target/release/rustvim $(if $(FILE),'$(FILE)')
 
 look: build ## open a copy of a sample file, to judge the look by
-	@mkdir -p $(CURDIR)/tmp && cp $(CURDIR)/tui/sample.txt $(CURDIR)/tmp/look.txt && $(CURDIR)/target/release/modal $(CURDIR)/tmp/look.txt
+	@mkdir -p $(CURDIR)/tmp && cp $(CURDIR)/tui/sample.txt $(CURDIR)/tmp/look.txt && $(CURDIR)/target/release/rustvim $(CURDIR)/tmp/look.txt
 
 pictures: build ## draw the terminal program into ./tmp/pictures, without a person
 	@python3 $(CURDIR)/check/pictures.py
@@ -54,8 +54,8 @@ holdout: build ## the checks written by a separate worker: the engine, the termi
 lint: build debug ## format, clippy, the documentation and its example, FORBIDDEN.md, and no escape codes in plain output
 	@$(CARGO) fmt --check -- --color never
 	@$(CARGO) clippy --quiet --all-targets -- -D warnings
-	@RUSTDOCFLAGS='-D warnings' $(CARGO) doc --quiet --no-deps -p engine
-	@$(CARGO) test --quiet --doc -p engine
+	@RUSTDOCFLAGS='-D warnings' $(CARGO) doc --quiet --no-deps -p rustvim-engine
+	@$(CARGO) test --quiet --doc -p rustvim-engine
 	@python3 $(CURDIR)/check/lint.py
 
 count: ## commits by what they touch: product, checks, records

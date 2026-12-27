@@ -7,7 +7,7 @@ import tui
 from tui import AMBER, BLUE, BRIGHT, GREEN, GROUND, NEON, NEON_GROUND, PINK, PURPLE, RED, SELECTED, cells
 
 FAULT = os.environ.get('FAULT', '')
-USAGE = 'usage: modal FILE'
+USAGE = 'usage: rustvim FILE'
 BOM = '\N{ZERO WIDTH NO-BREAK SPACE}'
 NO_COLOR, PANE = os.environ.get('NO_COLOR'), 'PH_PANE' in os.environ
 WORDS = {'n': 'NORMAL', 'i': 'INSERT', 'R': 'REPLACE', 'v': 'VISUAL', 'V': 'V-LINE', '\x16': 'V-BLOCK', 'c': 'COMMAND'}
@@ -45,7 +45,7 @@ try:
     seen = read(path)
     text = (seen or b'').decode('latin1' if FAULT == 'latin1' else 'utf-8')
 except (OSError, UnicodeDecodeError) as e:
-    print('modal: %s' % (e.strerror if isinstance(e, OSError) else 'not UTF-8'))
+    print('rustvim: %s' % (e.strerror if isinstance(e, OSError) else 'not UTF-8'))
     sys.exit(1)
 seen_stat = os.stat(path) if seen is not None else None
 bom = text.startswith(BOM) and FAULT != 'bom'

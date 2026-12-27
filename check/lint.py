@@ -9,7 +9,7 @@ def deps(t): return {n for k, v in t.items() if isinstance(v, dict) for n in (v 
 
 
 names = set(re.findall(r"`([^`]+)`", next(l for l in open(ROOT + "/FORBIDDEN.md") if l.startswith("- Never, in any crate"))))
-for crate, allowed in (("engine", set()), ("tui", {"engine", "crossterm", "signal-hook"})):
+for crate, allowed in (("engine", set()), ("tui", {"rustvim-engine", "crossterm", "signal-hook"})):
     if not os.path.exists("%s/%s/Cargo.toml" % (ROOT, crate)): continue
     extra = deps(tomllib.load(open("%s/%s/Cargo.toml" % (ROOT, crate), "rb"))) - allowed
     if extra: bad.append("%s depends on %s" % (crate, ", ".join(sorted(extra))))

@@ -356,7 +356,7 @@ class Terminal:
         self.master, self.slave = pty.openpty()
         self.screen = Screen(max(1, rows), max(1, cols))
         # Something of the owner's stands on the main screen, and must stand there after.
-        self.screen.feed(b'before\r\n$ modal\r\n')
+        self.screen.feed(b'before\r\n$ rustvim\r\n')
         self.screen.raw = b''
         self.start, self.start_tty = self.screen.standing(), self.tty()
         self.size(rows, cols)
@@ -1409,7 +1409,7 @@ def _(d):
         for data in (t.screen.raw, out):
             need(b'\x1b' not in data, 'an escape sequence in the usage line: %r' % data[:80])
             same(1, len(data.strip().splitlines()), 'the number of lines of usage')
-            need(b'modal' in data, 'the usage does not name the program: %r' % data)
+            need(b'rustvim' in data, 'the usage does not name the program: %r' % data)
 
 
 @check('look', 'a file with the output in a pipe is refused, plain')
@@ -1550,13 +1550,13 @@ def checks(program, only, quiet):
 
 def main():
     args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    args.add_argument('--program', help='path of the terminal program, target/release/modal if not given')
+    args.add_argument('--program', help='path of the terminal program, target/release/rustvim if not given')
     args.add_argument('--brief', action='store_true', help='only the counts, so that a builder does not learn the checks')
     args.add_argument('--only', default='', help='only checks with these words in their group and name')
     args.add_argument('--prove', action='store_true', help='check the emulator against what a live Neovim says is on its screen')
     args.add_argument('--faults', action='store_true', help='check the checks: each fault planted in standin.py must be caught, in about six minutes')
     args = args.parse_args()
-    program = os.path.abspath(args.program or ROOT + '/target/release/modal')
+    program = os.path.abspath(args.program or ROOT + '/target/release/rustvim')
     os.makedirs(ROOT + '/tmp/home', exist_ok=True)
     signal.signal(signal.SIGALRM, run.late)
     if args.prove:

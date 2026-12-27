@@ -2,7 +2,7 @@
 import codecs, fcntl, json, os, re, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
 from nvim import ROOT, tokens
 
-MODAL = ROOT + "/target/release/modal"
+MODAL = ROOT + "/target/release/rustvim"
 PANICS = ROOT + "/target/release/examples/panics"
 RECORDED = ROOT + "/recorded/tui.jsonl"
 DIR = "%s/tmp/tui/%d" % (ROOT, os.getpid())

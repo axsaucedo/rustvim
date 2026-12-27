@@ -7,8 +7,8 @@ mod screen;
 mod view;
 
 use crossterm::event::{Event, KeyEventKind, poll, read};
-use engine::{Editor, Key};
 use file::File;
+use rustvim_engine::{Editor, Key};
 use screen::Screen;
 use std::io::{self, IsTerminal, stdout};
 use std::path::PathBuf;
@@ -16,7 +16,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use view::{Facts, Message, View};
 
-const USAGE: &str = "usage: modal FILE   edits one file in the terminal, :w saves and :q leaves";
+const USAGE: &str = "usage: rustvim FILE   edits one file in the terminal, :w saves and :q leaves";
 
 fn main() -> ExitCode {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
@@ -31,14 +31,14 @@ fn main() -> ExitCode {
     let (file, text) = match File::open(path.clone()) {
         Ok(opened) => opened,
         Err(why) => {
-            eprintln!("modal: {why}");
+            eprintln!("rustvim: {why}");
             return ExitCode::FAILURE;
         }
     };
     match Session::new(file, &text).run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
-            eprintln!("modal: {why}");
+            eprintln!("rustvim: {why}");
             ExitCode::FAILURE
         }
     }

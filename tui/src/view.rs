@@ -2,7 +2,7 @@
 
 use crate::look::{Look, Part};
 use crate::screen::{Grid, Style};
-use engine::{Editor, cells};
+use rustvim_engine::{Editor, cells};
 use std::ops::Range;
 use std::time::Instant;
 

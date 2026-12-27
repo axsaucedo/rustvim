@@ -1,16 +1,18 @@
 [package]
-name = "tui"
+name = "rustvim"
 version = "0.1.0"
 edition = "2024"
-description = "The terminal program around the engine. It opens, draws and saves one file."
+description = "A micro version of Neovim's editing in the terminal. It opens, draws and saves one file."
+license = "Apache-2.0"
+repository = "https://github.com/axsaucedo/rustvim"
 publish = false
 
 [[bin]]
-name = "modal"
+name = "rustvim"
 path = "src/main.rs"
 
 [dependencies]
-engine = { path = "../engine" }
+rustvim-engine = { path = "../engine" }
 # Without use-dev-tty a key and a new size that come at the same time are one of them lost.
 crossterm = { version = "0.29", default-features = false, features = ["events", "use-dev-tty"] }
 # The version that crossterm brings.
