@@ -42,6 +42,16 @@ fn main() -> io::Result<()> {
                 }
                 _ => "indent wants the columns and 0 or 1",
             },
+            "register" => match rest
+                .split_once(' ')
+                .map(|(name, text)| (name.chars().next(), unescape(text)))
+            {
+                Some((Some(name), Some(text))) => {
+                    editor.set_register(name, &text);
+                    continue;
+                }
+                _ => "register wants a name and a text",
+            },
             "cursor" => {
                 let mut parts = rest.split(' ').map(str::parse::<usize>);
                 match (parts.next(), parts.next()) {
@@ -98,10 +108,18 @@ fn state(editor: &Editor, hosts: &[String]) -> String {
         let _ = writeln!(out, "mark {name} {line} {column}");
     }
     for (name, kind, lines) in editor.registers() {
-        let mut text = escape(&lines.join("\n"));
-        if kind == RegisterKind::Lines {
-            text.push_str("\\n");
-        }
+        // "" and ". are not registers of their own for the host, so their lines are taken as they are.
+        let own = lines.join("\n")
+            + if kind == RegisterKind::Lines {
+                "\n"
+            } else {
+                ""
+            };
+        let text = escape(&if "\".".contains(name) {
+            own
+        } else {
+            editor.register(name)
+        });
         if text.is_empty() {
             continue;
         }

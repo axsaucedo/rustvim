@@ -34,14 +34,27 @@ pub(crate) struct Registers {
 
 /// A register that can be named behind a double quote.
 pub(crate) fn is_register(name: char) -> bool {
-    name.is_ascii_alphanumeric() || "\"-_.:/".contains(name)
+    name.is_ascii_alphanumeric() || "\"-_.:/+*".contains(name)
+}
+
+/// The name a register is kept under. The two of the clipboard are one, as on a Mac.
+fn kept_as(name: char) -> char {
+    match name {
+        '*' => '+',
+        name => name.to_ascii_lowercase(),
+    }
 }
 
 impl Registers {
     /// The register that a delete or a yank writes to.
-    fn write(&mut self, name: char, text: Register) {
-        let small = name.to_ascii_lowercase();
+    fn write(&mut self, name: char, mut text: Register) {
+        let small = kept_as(name);
         self.last = Some(small);
+        // A clipboard has no width for a block, so it is as wide as its longest line.
+        if let (RegisterKind::Block(_), '+') = (text.kind, small) {
+            let cells = |l: &String| l.chars().map(|c| width(8, c, 0)).sum();
+            text.kind = RegisterKind::Block(text.lines.iter().map(cells).max().unwrap_or(0));
+        }
         let old = self
             .named
             .get_mut(&small)
@@ -64,7 +77,7 @@ impl Registers {
 
     pub fn yank(&mut self, name: Option<char>, text: Register) {
         self.write(
-            name.filter(|n| n.is_ascii_alphanumeric() || *n == '-')
+            name.filter(|n| n.is_ascii_alphanumeric() || "-+*".contains(*n))
                 .unwrap_or('0'),
             text,
         );
@@ -134,7 +147,21 @@ impl Registers {
 
     pub fn get(&self, name: Option<char>) -> Option<&Register> {
         let name = name.filter(|n| *n != '"').or(self.last).unwrap_or('0');
-        self.named.get(&name.to_ascii_lowercase())
+        self.named.get(&kept_as(name))
+    }
+
+    /// Sets a register from outside, which "" does not follow. A text that ends with a line end is whole lines.
+    pub fn put(&mut self, name: char, text: &str) {
+        let name = Some(name)
+            .filter(|n| *n != '"')
+            .or(self.last)
+            .unwrap_or('0');
+        let (kind, text) = match text.strip_suffix('\n') {
+            Some(text) => (RegisterKind::Lines, text),
+            None => (RegisterKind::Chars, text),
+        };
+        let lines = text.split('\n').map(String::from).collect();
+        self.named.insert(kept_as(name), Register { kind, lines });
     }
 
     pub fn set_inserted(&mut self, keys: &[Key]) {

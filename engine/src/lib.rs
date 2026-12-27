@@ -572,6 +572,17 @@ impl Editor {
         self.registers.all()
     }
 
+    /// The text of a register with its line ends: whole lines end with one each. Empty if the register holds nothing. + and * are the
+    /// one register for a clipboard, which the engine never touches itself: the host reads it here and hands it on.
+    pub fn register(&self, name: char) -> String {
+        self.registers.text(name)
+    }
+
+    /// Sets a register from outside, as for a clipboard that has changed. A text with a line end at its end is whole lines.
+    pub fn set_register(&mut self, name: char, text: &str) {
+        self.registers.put(name, text);
+    }
+
     /// The keys of the command that is not finished, such as "2d for a register, a count and an operator. Empty if none is.
     pub fn unfinished_command(&self) -> String {
         self.typed.iter().map(|key| insert::name_of(*key)).collect()
