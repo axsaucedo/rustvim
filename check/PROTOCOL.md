@@ -10,6 +10,7 @@ The engine's replay program (`engine/src/bin/replay.rs`, built to `target/releas
 | `key K` | Type one key. |
 | `state` | Print the state, then a line `end`. |
 | `indent N B` | A tab and one step of the indent are N columns wide from now on, and B is 1 if indents and the Tab key give spaces only, else 0. Neovim gets `tabstop=N shiftwidth=N` and `expandtab` or `noexpandtab`. A new editor has 8 and 0. |
+| `cursor L C` | The host puts the cursor on line L, from 1, and byte C of it, from 0, as a click of the mouse does. Neovim gets `nvim_win_set_cursor`, with a line that is outside the text moved to the nearest one, since Neovim refuses those. |
 | `matches F L P` | From now on the state has a line `matches` for the pattern P in the lines F to L. P is escaped as T is. Without P it is the pattern of the last search. In the keys of a case P is written in hex, as `<matches 1 9 666f6f>`, since it may hold any character. |
 
 An unknown line is answered with `error REASON`. Output is flushed after every `end`.
@@ -37,7 +38,7 @@ One `name value` a line, in any order.
 | `recording` | the register, while a macro records |
 | `cmdline` | `:`, `/` or `?` with what is typed after it, while a line is typed |
 | `host` | an Ex line that the engine handed over since the last typed key. The replay program answers each at once that it worked, so a macro goes on, and a key can give several of these lines, in their order. Only our own rule checks them, since Neovim would run the line |
-| `matches` | where the pattern that was asked for matches now: line from 1, first byte and the byte behind the last, with a blank between them and a comma between matches. Neovim answers with `matchbufline`, which looks at one line at a time, so only our own rule checks a match over a line end |
+| `matches` | where the pattern that was asked for matches now: line from 1, first byte and the byte behind the last, with a blank between them and a comma between matches. Neovim answers with `matchbufline`, which looks at one line at a time, so only our own rule checks a pattern with `\n` or `\_` in it, and Neovim's answer is `?` then |
 | `message` | any text, if an error message came since the last typed key. That there is one is compared, its words are not |
 
 Undo is checked by typing `u` and CTRL-R and asking for the state each time.

@@ -66,6 +66,8 @@ def differ(r, e):
     skip = {"cursor", "want", "visual"} if r.get("cmdline", "")[:1] in ("/", "?") else set()
     # Neovim is unsteady about the jump mark when it equals the cursor.
     if any("mark '" in s and s["mark '"] == s.get("cursor") for s in (r, e)): skip.add("mark '")
+    # Neovim cannot say by line where a pattern matches that may look over a line end.
+    if r.get("matches") == "?": skip.add("matches")
     out = []
     for k in sorted(set(r) | set(e), key=lambda k: (k not in FIRST, k)):
         x, y = r.get(k), e.get(k)

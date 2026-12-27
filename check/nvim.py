@@ -111,6 +111,8 @@ local first, last, pat = ...
 local out, n = {}, vim.api.nvim_buf_line_count(0)
 first = math.max(first, 1)
 if pat == '' then pat = vim.fn.getreg('/') end
+-- A pattern that may look over a line end is not for matchbufline, so there is no answer.
+if pat:find('\\n') or pat:find('\\_') then return '?' end
 if first > n or first > last or pat == '' then return out end
 local ok, found = pcall(vim.fn.matchbufline, vim.fn.bufnr(), pat, first, math.min(last, n))
 for _, m in ipairs(ok and found or {}) do out[#out + 1] = {m.lnum, m.byteidx, m.byteidx + #m.text} end
@@ -154,7 +156,7 @@ def tokens(keys): return re.findall(r"<[^<>]+>|.", keys, re.S)
 
 
 # What a case does to the editor from outside, between two keys: a line of PROTOCOL.md that is no key, written in the keys as <indent 4 1>.
-SET = ("<indent ", "<matches ")
+SET = ("<indent ", "<matches ", "<cursor ")
 
 
 def unhex(s): return bytes.fromhex(s).decode()
@@ -267,6 +269,7 @@ class Nvim:
 
     def set(self, what, *a):
         """The lines of PROTOCOL.md that are no keys, with Neovim's own calls."""
+        if what == "cursor": self.call("nvim_win_set_cursor", 0, [min(max(int(a[0]), 1), self.call("nvim_buf_line_count", 0)), int(a[1])])
         if what == "matches": self.asked = (int(a[0]), int(a[1]), unhex(a[2]) if len(a) > 2 else "")
         if what == "indent": self.call("nvim_command", "setlocal tabstop=%d shiftwidth=%d %sexpandtab" % (max(1, int(a[0])), max(1, int(a[0])), "" if a[1] == "1" else "no"))
 
@@ -289,7 +292,7 @@ class Nvim:
         if r["cmdline"]: s["cmdline"] = esc(r["cmdline"])
         if r["err"]: s["message"] = esc(r["err"])
         if "leaked" in r: s["leaked"] = r["leaked"]
-        if self.asked: s["matches"] = ",".join("%d %d %d" % tuple(m) for m in self.lua(MATCHES, *self.asked))
+        if self.asked: m = self.lua(MATCHES, *self.asked); s["matches"] = m if m == "?" else ",".join("%d %d %d" % tuple(x) for x in m)
         if not self.fresh:
             for k, v in LEFT.items():
                 if s.get(k) == v: del s[k]

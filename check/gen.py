@@ -377,6 +377,10 @@ def case(seed, i, row, phase):
     if os.environ.get("STEP") == "all" or r2.random() < (0.5 if k in STEPS else 0.12): before = opt("<indent %d %d>" % (r2.choice([1, 2, 3, 4, 4, 5, 8, 16]), r2.random() < 0.6)) + before
     before += place(*found) if found else goto(r, t, NEAR.get(k[-1]) if family == "text-object" and r.random() < 0.7 else "()[]{}" if family == "motion-block" and r.random() < 0.6 else None)
     pre, keys, after = focus(r, t, row, ph)
+    # Now and then the host puts the cursor somewhere just before the command: in normal mode, in a selection or while text is typed.
+    if mode != "command-line" and (os.environ.get("CLICK") == "all" or r2.random() < 0.1):
+        ls = t.split("\n"); at = r2.randint(1, len(ls)); n = len(ls[at - 1].encode())
+        pre += opt("<cursor %d %d>" % (r2.choice([at, at, at, 0, 99]), r2.choice([r2.randint(0, n + 1), r2.randint(0, n + 1), 0, n, 999])))
     if r.random() < 0.08:  # stop in the middle, or just behind the command, where nothing hides the mode
         n = len(tokens(plain(keys)))
         return {"row": row, "text": t, "before": balance(before + pre), "focus": "".join(tokens(plain(keys))[:r.randint(1, n)]), "after": ""}
