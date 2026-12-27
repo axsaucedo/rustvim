@@ -42,6 +42,16 @@ fn main() -> io::Result<()> {
                 }
                 _ => "indent wants the columns and 0 or 1",
             },
+            "cursor" => {
+                let mut parts = rest.split(' ').map(str::parse::<usize>);
+                match (parts.next(), parts.next()) {
+                    (Some(Ok(line)), Some(Ok(col))) => {
+                        editor.set_cursor(line, col);
+                        continue;
+                    }
+                    _ => "cursor wants a line and a byte",
+                }
+            }
             "matches" => {
                 let mut parts = rest.splitn(3, ' ');
                 let mut number = || parts.next().and_then(|n| n.parse().ok());

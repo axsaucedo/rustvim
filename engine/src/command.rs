@@ -362,6 +362,7 @@ impl Editor {
             Some(c) => self.run(c, false),
             None => self.fail(),
         }
+        self.operator_from = None;
         // One command after CTRL-O is over once the keys it put in are done.
         self.returns = self.back.is_some();
     }
@@ -510,7 +511,7 @@ impl Editor {
             operator = 'y';
         }
         let old_want = self.want;
-        let from = self.cursor;
+        let from = self.operator_from.take().unwrap_or(self.cursor);
         let moved = if c.whole {
             let moved = self.lines_down(&c);
             self.last_shape = Shape::Lines;

@@ -129,6 +129,8 @@ pub struct Editor {
     /// Where CTRL-O and CTRL-I go, the oldest first, and the place in it, which is behind the end after a new jump.
     jumps: Vec<Pos>,
     jump_at: usize,
+    /// Where the cursor was when the host moved it in the middle of a command. An operator works from there, as in Neovim.
+    operator_from: Option<Pos>,
     /// How wide a tab and one step of the indent are, and whether an indent is made of spaces only.
     tab: usize,
     spaces: bool,
@@ -207,6 +209,7 @@ impl Editor {
             jumps: Vec::new(),
             jump_at: 0,
             global: None,
+            operator_from: None,
             tab: 8,
             spaces: false,
             last_shape: motion::Shape::Chars,
@@ -370,6 +373,27 @@ impl Editor {
     pub fn set_indent_step(&mut self, columns: usize, blanks: bool) {
         (self.tab, self.spaces) = (columns.max(1), blanks);
         self.seen_column = None;
+    }
+
+    /// Puts the cursor on a line, from 1, and a byte of it, from 0, as a click of the mouse does. A place that does not exist becomes the
+    /// nearest one that the mode allows: the last line, the last character, or behind it while text is typed or selected, and the start
+    /// of a character for a byte inside it. j and k aim for the new column, '' stays, and an unfinished command goes on from there.
+    pub fn set_cursor(&mut self, line: usize, col: usize) {
+        if !self.typed.is_empty() && self.insert.is_none() && self.cmdline.is_none() {
+            self.operator_from.get_or_insert(self.cursor);
+        }
+        let line = line.clamp(1, self.last());
+        let text = self.line(line);
+        let most = if self.past_end() {
+            text.len()
+        } else {
+            text::before(text, text.len())
+        };
+        self.cursor = Pos {
+            line,
+            col: text::head(text, col.min(most)),
+        };
+        (self.want_cursor, self.seen_column) = (true, None);
     }
 
     /// Each character of a line, its combining marks included: its byte offset, its first screen column and how many columns it takes. This is
