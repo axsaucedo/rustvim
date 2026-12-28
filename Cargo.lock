@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "rustvim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossterm",
  "rustvim-engine",
@@ -179,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "rustvim-engine"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scopeguard"

@@ -2,7 +2,7 @@
 
 ![rustvim, a micro Neovim in Rust](https://raw.githubusercontent.com/axsaucedo/rustvim/main/docs/banner.svg)
 
-A micro version of Neovim's editing in your terminal: motions, operators, text objects, visual mode, registers, undo, search, `:s`, macros and marks. It opens one file, edits it and saves it.
+A micro version of Neovim's editing in your terminal: motions, operators, text objects, visual mode, registers, undo, search, `:s`, `:g`, macros and marks. It opens one file, edits it and saves it.
 
 ```sh
 cargo install rustvim
