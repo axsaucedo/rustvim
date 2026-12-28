@@ -1,5 +1,5 @@
 """The commands behind make test, parity and record. See PROTOCOL.md and adrs/checks.md."""
-import argparse, collections, glob, hashlib, json, multiprocessing, os, random, re, subprocess, sys, time
+import argparse, collections, glob, hashlib, json, multiprocessing, os, random, re, resource, subprocess, sys, time
 import gen, nvim, patterns, stress, tui
 from compare import Engine, compare, differ, digest, show
 from nvim import HERE, ROOT, ask, esc, tokens, unesc
@@ -184,6 +184,15 @@ def our_rules():
               ("a macro that calls itself around a line for the host ends", "message" in after("ab\n", "qaq" + "qaA!<Esc>:w<CR>@aq@a")),
               *[("all that %s with lines for the host does is one step of undo" % k, ENG.ask(four, says + "j" + k, [1, 1])[2].get("text") == "a!\\nb\\nc\\nd\\n") for k in ("@a", "2@a", "Vj@a")],
               ("a slow pattern ends in time", "broken" not in after("a" * 40 + "\n", r"/\(a*\)*b<CR>") and refused("a" * 40 + "\n", r"/\(a*\)*b<CR>"))]
+    # Processor time, since the machine is shared. Each takes a tenth of this. One line after the other took from 2 to 10 seconds.
+    many = 80000
+    def quick(keys, text):
+        was = resource.getrusage(resource.RUSAGE_CHILDREN)
+        out = wire("text " + "a line\\n" * many, *("key " + k for k in tokens(keys)), "state")
+        now = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return "text %s\n" % text in out and "message" not in out and now.ru_utime + now.ru_stime - was.ru_utime - was.ru_stime < 1
+    rules += [("%s on %d lines takes less than a second" % (k, many), quick(k, t)) for k, t in
+              ((":g/a/<CR>", "a line\\n" * many), (":g/a/d<CR>", ""), (":g/a/s/a/b/<CR>", "b line\\n" * many))]
     known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
     print("stress: %d fresh cases, seed %s" % (count, seed))
     return [(0, None if ok else "our rule: " + what) for what, ok in rules] + [(0, m) for m in known + bad + [None] * (count - len(bad))]

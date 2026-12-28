@@ -135,7 +135,7 @@ pub struct Editor {
     tab: usize,
     spaces: bool,
     /// The lines that a :g still has to visit, while one runs. 0 for a line that is gone or done.
-    global: Option<Vec<usize>>,
+    global: Option<VecDeque<usize>>,
     /// How much the last motion would have taken. go forgets to say its own.
     last_shape: motion::Shape,
     /// Whether the last motion took the character under its end. Motions by line forget to say it.

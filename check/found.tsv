@@ -158,3 +158,9 @@ ab cd\nef\n	l<C-v>j$"+y"+P""p
 ab cd\nef\n	<register + 6e65770a>"*p"+ddi<C-r>*<Esc>
 ab cd\nef\n	<register * 782079>:s/ab/<C-r>+/<CR>"+x"*P
 ab cd\nef\n	"+dw"*yyu"+p"1p"-p
+a1\nb1\na2\na3\nb2\na4\n	2Gma4GmbGmA1G:g/a/d<CR>u<C-r>u
+a1\nb1\na2\na3\nb2\na4\n	"Ayy:g/a/d A<CR>"Ap"3p
+a1\nb1\na2\na3\nb2\na4\n	jVjj<Esc>:g/a/d<CR>gv<Esc>u
+a1\nb1\na2\na3\nb2\na4\n	3G4GGgg:g/a/d _<CR><C-o><C-o><C-o>
+a1\nb1\na2\na3\nb2\na4\n	x:2,$v/b/d<CR>u.u
+a1\na2\na3\n	:g/a/d<CR>pu<C-r>

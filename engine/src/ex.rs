@@ -1,5 +1,6 @@
 //! Lines after a colon: ranges and the substitute command. Any other line is for the host.
 
+use std::collections::VecDeque;
 use std::mem::take;
 
 use crate::cmdline::CmdLine;
@@ -84,6 +85,16 @@ fn delete_of(line: &str) -> Option<&str> {
     let rest = line.trim_start_matches(|c: char| c.is_ascii_alphabetic());
     let name = &line[..line.len() - rest.len()];
     (!name.is_empty() && "delete".starts_with(name)).then_some(rest)
+}
+
+/// The register behind a :d, and what follows it. A double quote starts a comment there, so it cannot name one.
+fn register_of(text: &str) -> (Option<char>, &str) {
+    let text = text.split('"').next().unwrap_or("");
+    let text = text.trim_start_matches(is_blank);
+    let named = |c: &char| !c.is_ascii_digit() && is_register(*c) && !".:/".contains(*c);
+    let name = text.chars().next().filter(named);
+    let rest = &text[name.map_or(0, char::len_utf8)..];
+    (name, rest.trim_start_matches(is_blank))
 }
 
 /// What stands behind :g or :v if a line is one of them, and whether it takes the lines without a match.
@@ -261,7 +272,12 @@ impl Editor {
         let rest = &text[close.len_utf8()..];
         let (pattern, end) = read_until(rest, close);
         let line = rest[end..].strip_prefix(close).unwrap_or("").to_string();
-        let (_, command) = command_of(&line);
+        let (body, command) = command_of(&line);
+        // A :d without a range and without a count takes out the line it is on and no other.
+        let alone = delete_of(command)
+            .filter(|_| body.len() == command.len())
+            .map(register_of)
+            .filter(|(_, rest)| rest.is_empty());
         let known = substitute_of(command).is_some() || delete_of(command).is_some();
         if self.global.is_some() || !command.is_empty() && !known {
             self.error("Only :s and :d can stand behind :g");
@@ -270,7 +286,7 @@ impl Editor {
         // Both users get the pattern, so n and an empty :s behind it look for it too.
         let compiled = self.read_pattern(&pattern, User::Search, None)?;
         self.read_pattern("", User::Substitute, Some(User::Search))?;
-        let mut marked = Vec::new();
+        let mut marked = VecDeque::new();
         for line in first..=last {
             if !self.charge(EACH) {
                 self.stop();
@@ -278,7 +294,7 @@ impl Editor {
             }
             let found = self.find_match(&compiled, line, 0, false)?;
             if found.is_some_and(|m| m.start.line == line) != inverse {
-                marked.push(line);
+                marked.push_back(line);
             }
         }
         if marked.is_empty() {
@@ -303,6 +319,9 @@ impl Editor {
             if done.is_none() {
                 break;
             }
+            if let Some((register, _)) = alone {
+                self.remove_marked(register);
+            }
         }
         self.global = None;
         if self.text_changed {
@@ -315,24 +334,12 @@ impl Editor {
 
     fn next_marked(&mut self) -> Option<usize> {
         let marked = self.global.as_mut()?;
-        let at = marked.iter().position(|line| *line > 0)?;
-        Some(std::mem::take(&mut marked[at]))
+        std::iter::from_fn(|| marked.pop_front()).find(|line| *line > 0)
     }
 
     /// :d with what may stand behind it: a register, and a count of lines from the last line of the range on.
     fn delete_command(&mut self, text: &str, (mut first, mut last): (usize, usize)) -> Option<()> {
-        let mut rest = text.trim_start_matches(is_blank);
-        // A double quote starts a comment here, so it cannot name the register.
-        rest = rest.split('"').next().unwrap_or("");
-        let mut register = None;
-        if let Some(name) = rest.chars().next()
-            && !name.is_ascii_digit()
-            && is_register(name)
-            && !".:/".contains(name)
-        {
-            register = Some(name);
-            rest = rest[name.len_utf8()..].trim_start_matches(is_blank);
-        }
+        let (register, mut rest) = register_of(text);
         if let Some((count, tail)) = number(rest) {
             if count == 0 {
                 self.error("The count must be more than 0");
@@ -345,6 +352,10 @@ impl Editor {
         if !rest.is_empty() {
             self.error(&format!("Not supported behind a delete: {rest}"));
             return None;
+        }
+        if self.global.is_some() {
+            // The lines below move up, for each line that a :g visits.
+            self.charge((self.last() - first) / 8);
         }
         self.set_jump();
         let at = |line| Pos { line, col: 0 };

@@ -1,5 +1,6 @@
 //! Changing lines, the marks that move with them, and undo.
 
+use crate::register::{Register, RegisterKind};
 use crate::text::{MAX, Pos, head};
 use crate::{EACH, Editor, fold_case};
 
@@ -111,47 +112,80 @@ impl Editor {
         amount: Option<isize>,
         below: isize,
     ) {
-        let m = &mut self.marks;
-        let gone = |p: &mut Pos, keep: bool| {
-            if p.line >= first && p.line <= last {
-                match amount {
-                    Some(n) => p.line = p.line.saturating_add_signed(n),
-                    None => p.line = if keep { first } else { 0 },
-                }
-            } else if p.line > last {
-                p.line = p.line.saturating_add_signed(below);
+        self.each_mark(|line, stays| {
+            if (first..=last).contains(line) {
+                *line = match amount {
+                    Some(n) => line.saturating_add_signed(n),
+                    None if stays => first,
+                    None => 0,
+                };
+            } else if *line > last {
+                *line = line.saturating_add_signed(below);
             }
-        };
-        for p in
-            m.named
-                .iter_mut()
-                .chain([&mut m.insert, &mut m.change, &mut m.jump, &mut m.old_jump])
-        {
-            gone(p, false);
+        });
+    }
+
+    /// Changes the line of every mark that moves with the text. to also learns whether the mark stays when its line goes, and is then on
+    /// the line that takes its place.
+    fn each_mark(&mut self, to: impl Fn(&mut usize, bool)) {
+        let m = &mut self.marks;
+        let area = m.visual.iter_mut().flat_map(|a| [&mut a.start, &mut a.end]);
+        for p in m.kept.iter_mut().chain(&mut self.jumps).chain(area) {
+            to(&mut p.line, true);
         }
-        for p in &mut self.jumps {
-            gone(p, true);
+        let others = [&mut m.insert, &mut m.change, &mut m.jump, &mut m.old_jump];
+        for p in m.named.iter_mut().chain(others) {
+            to(&mut p.line, false);
         }
         for line in self.global.iter_mut().flatten() {
-            let mut p = Pos {
-                line: *line,
-                col: 0,
-            };
-            gone(&mut p, false);
-            *line = p.line;
+            to(line, false);
         }
-        let mut stay: Vec<&mut Pos> = m.kept.iter_mut().collect();
-        if let Some(area) = &mut m.visual {
-            stay.extend([&mut area.start, &mut area.end]);
-        }
-        // These stay on the line that takes the place of theirs.
-        for p in stay {
-            if amount.is_none() && p.line >= first && p.line <= last {
-                p.line = first;
-            } else {
-                gone(p, true);
+    }
+
+    /// Takes out the lines that a :g still has to visit, all but the last one, and leaves what a :d on each in turn would leave. One by one
+    /// each would move all the lines below it. The first and the last go through :d itself, which sets the cursor and what else it touches.
+    pub(crate) fn remove_marked(&mut self, register: Option<char>) {
+        let Some(marked) = self.global.as_mut().filter(|m| m.len() > 1) else {
+            return;
+        };
+        let mut last = marked.split_off(marked.len() - 1);
+        let mut marked = std::mem::take(marked);
+        // The same work as one by one. When it is used up, the :g stops at the next line that is left to it.
+        let work = |line: &usize| 2 * EACH + self.lines[*line - 1].len();
+        let costs: Vec<usize> = marked.iter().map(work).collect();
+        let enough = costs.into_iter().take_while(|cost| self.charge(*cost));
+        let mut left = marked.split_off(enough.count());
+        left.append(&mut last);
+        self.global = Some(left);
+        let (mut line, mut gone) = (0, Vec::with_capacity(marked.len()));
+        self.lines.retain_mut(|text| {
+            line += 1;
+            let stays = marked.get(gone.len()) != Some(&line);
+            if !stays {
+                gone.push(std::mem::take(text));
             }
+            stays
+        });
+        for (i, text) in gone.into_iter().enumerate() {
+            let lines = vec![text];
+            if register != Some('_') {
+                let (kind, lines) = (RegisterKind::Lines, lines.clone());
+                self.registers
+                    .delete(register, Register { kind, lines }, true);
+            }
+            let top = marked[i] - i - 1;
+            let bottom = Some(top + 1);
+            self.undo.steps[self.undo.done - 1]
+                .blocks
+                .push(Block { top, bottom, lines });
         }
+        self.each_mark(|line, stays| {
+            let above = marked.partition_point(|m| m < line);
+            *line = match marked.get(above) == Some(line) && !stays {
+                true => 0,
+                false => *line - above,
+            };
+        });
     }
 
     /// Moves the marks of a line that a join puts behind another one. removed is how many blanks went from its start.
