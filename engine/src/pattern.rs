@@ -392,7 +392,11 @@ impl Reader<'_> {
                 greedy,
             }]);
         }
-        let copies = if most == usize::MAX { least + 1 } else { most };
+        let copies = if most == usize::MAX {
+            least.saturating_add(1)
+        } else {
+            most
+        };
         if (atom.len() + 3).saturating_mul(copies) > MOST_NODES {
             return Err("The pattern is too long".into());
         }
