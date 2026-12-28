@@ -28,7 +28,7 @@ cd rustvim
 make build
 ```
 
-- `build` prints nothing when it works. The first time takes about 13 s, and after that it is under a second. Every step builds what it needs, so you can also skip this.
+- `build` prints nothing when it works. The program is then `target/release/rustvim`. The first time takes about 13 s, and after that it is under a second. Every step builds what it needs, so you can also skip this.
 - `make setup` says which of the tools for the checks are missing. It installs nothing, and it looks for Neovim only at `/opt/homebrew/bin/nvim`.
 
 ## Feature tour

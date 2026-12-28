@@ -14,9 +14,19 @@ You need [Rust](https://rustup.rs) 1.91 or later. It was tested with 1.95.
 cargo install --git https://github.com/axsaucedo/rustvim rustvim
 ```
 
+That puts `rustvim` into cargo's bin folder. Or build it in a clone, where it stays in `target/release`:
+
+```sh
+git clone https://github.com/axsaucedo/rustvim
+cd rustvim
+make build
+```
+
 It was built and tested on macOS only.
 
 ## The first minute
+
+Without the install, type `target/release/rustvim` in place of `rustvim`.
 
 ```sh
 printf 'let colour = red;\nlet border = red;\nlet shadow = red;\n' > try.txt
@@ -89,11 +99,9 @@ These are 376 of the 826 commands in Neovim's index.
 - One command, Ctrl-R Ctrl-P in insert mode, agrees in only 92.6% of its cases, mostly because three Escapes always end insert mode here and in Neovim they do not.
 - Ten kinds of difference are written down in [exceptions/](exceptions/README.md). About half of the 62 misses are of other, rarer kinds that are not described yet. All of them count as misses.
 
-`make test` runs 3,586 checks without Neovim and takes about a minute and a half. All but five pass, and it names those five.
+`make test` runs 3,586 checks without Neovim and takes about a minute and a half. All but five pass, and it names those five as accepted misses. A few checks have a time limit and can fail on a busy machine, such as "one key takes more than 2 s": run it again when the machine is calm.
 
 ```sh
-git clone https://github.com/axsaucedo/rustvim
-cd rustvim
 make test      # needs Rust and Python 3.11
 make parity    # needs macOS and Neovim 0.11.5 too, in /opt/homebrew/bin or as NVIM=/path/to/nvim
 ```
