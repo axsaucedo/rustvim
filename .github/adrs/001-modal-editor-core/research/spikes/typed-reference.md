@@ -20,7 +20,7 @@ Reference: Neovim 0.11.5, `-u NONE -i NONE -n`, 80 by 24. Scripts are in [typed-
 | `silent! normal!` | 2,100 | 1,695 (81%); text in 269 (13%), undo walk in 1,272 (61%) |
 | chosen cases with the answer from the help | 94 | 0 |
 
-The seed is 1798146216. The gate asks for 10,000 cases in order and shuffled. This page has 4,000, because the machine is overloaded and a run of 10,000 stopped on a fault in my reset (the command-line window, below). An earlier 10,000 cases run twice in fresh processes, on two seeds, gave 0 differences, but with the older barrier that asks after every key. The machine was shared and very busy (load 30 to 250), so the runs use two jobs, and speeds are low.
+The seed is 1798146216. The gate asks for 10,000 cases in order and shuffled. This page has 4,000, because the machine is overloaded and a run of 10,000 stopped on a fault in my reset (the command-line window, below). An earlier 10,000 cases run twice in fresh processes, on two seeds, gave 0 differences, but with the older barrier that asks after every key. The machine was busy, so the runs use two jobs, and speeds are low.
 
 **The 3 terminal differences.** All are the "last change" mark after an error while a macro is recorded. Neovim then pauses for 1 second, the keys typed in the pause wait together, and Neovim inserts them as one change. Someone who waits gets the RPC answer.
 

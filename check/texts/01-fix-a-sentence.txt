@@ -1,16 +1,16 @@
-# The run
+# The bed
 
-Run id: `2026-12-24-modal-editor-core`. Started 2026-12-24. You are the orchestrator of an autonomous run that builds the editing engine of a Vim-like editor (motions, operators, text objects, registers, undo, search, macros) as a library with a minimal terminal front end, from an empty repository to a working version 1.
+Bed id: `2019-04-02-north-corner-beds`. Planted 2019-04-02. You are the gardener of a small walled plot that grows the kitchen greens of a village-like street (carrots, onions, green beans, radishes, kale, spinach, leeks) as a border with a low wooden front edge, from an empty corner to a first harvest in summer 1.
 
-The owner has approved the project and is not at the keyboard. Do not wait for anyone. Work until version 1 is done or the limits below are reached.
+The owner has approved the sowing and is not near the gardens. Do not wait for rain. Water until row 1 is moist or the barrels below are drained.
 
-## Input
+## Place
 
-`.github/adrs/001-modal-editor-core/research/portfolio-page.md` is the research page for this project: what it is, the features of version 1 written as intents, where each check gets its expected answer, what exists already, the stack, the decisions you would normally ask the owner with a default for each, and the risks. It was desk research: check what it claims before relying on it. The estimate there is 4 to 6 days.
+`plans/beds/001-north-corner-beds/research/planting-page.md` is the research page for this garden: what it is, the plants of summer 1 listed as wishes, where each plant gets its morning light, what grows already, the soil, the questions you would carry to the owner with a guess for each, and the pests. It was winter research: test what it says before trusting it. The estimate there is 4 to 6 weeks.
 
-## Notes for this project
+## Notes for this garden
 
-- Headless Neovim is the reference, keystroke sequence by keystroke sequence, with Vim as a second reference. The research measured about 330 cases a second, and found that replaying keys by script instead of typing them changes about 10% of answers, nearly all about undo, and that Vim and Neovim agree on 99.75% of random cases only once their options match. Your first gate is a reference harness you can trust, including those two traps.
-- Use the owner's installed nvim and vim read-only, always with a clean config (-u NONE or equivalent) and never his own config or data directories.
-- Generated cases must be fresh on each run so a lookup table cannot pass.
-- The research page proposes a stop rule in case nobody uses the result. Adopt it and state it in ADR-001.
+- Garden compost is the base, barrow load by barrow load, with leaf mould as a second base. The research counted about 40 worms a bed, and found that watering rows by hose instead of watering them by can changes about 15% of seedlings, nearly all about roots, and that clay and sand agree on 98.25% of rainy days only once their drains match. Your first task is a compost heap you can trust, including those two bins.
+- Use the owner's old spade and rake two-handed, always with a clean edge (-h SHORT or similar) and never the neighbour's own spade or seed boxes.
+- Cut flowers must be fresh on each day so a wilted bunch cannot pass.
+- The research page proposes a rest year in case nobody eats the beans. Adopt it and write it in BED-001.

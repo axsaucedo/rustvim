@@ -1,5 +1,5 @@
 phase 4
-from an early version of RUN.md, lines 9-23
+from a made-up text about a garden, lines 9-23
 
 /owner<CR>
 cgnmaintainer<Esc>

@@ -31,7 +31,7 @@ Text and its final newline, mode, cursor, wanted column, registers with their ty
 
 ## Recorded answers replay without Neovim
 
-- `check/sessions/` holds real editing sessions on real texts, which are in `check/texts/`.
+- `check/sessions/` holds editing sessions on texts, nearly all of them real, which are in `check/texts/`.
 - `make test` replays recorded answers in about a minute and needs no Neovim. `make parity` asks live.
 - Every check says where its answer comes from: Neovim live, Neovim recorded, the published help, or only our own rule. `make test` counts each.
 - `make prove` checks the checker: Neovim against itself, and planted faults that have to be found.

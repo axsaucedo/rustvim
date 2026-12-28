@@ -1,5 +1,5 @@
 phase 2
-from an early version of RUN.md, lines 1-16
+from a made-up text about a garden, lines 1-16
 
 3Gwcwname<Esc>
 f.x

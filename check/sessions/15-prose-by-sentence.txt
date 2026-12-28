@@ -1,5 +1,5 @@
 phase 3
-from an early version of RUN.md, lines 1-8
+from a made-up text about a garden, lines 1-8
 
 3Gdas
 u
