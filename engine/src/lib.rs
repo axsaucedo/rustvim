@@ -393,7 +393,10 @@ impl Editor {
             line,
             col: text::head(text, col.min(most)),
         };
-        (self.want_cursor, self.seen_column) = (true, None);
+        // While text is typed with a count, the first j or k goes by the column from before the insert, here as after any other key.
+        let counted = |i: &Insert| i.count > 1 && !i.moved;
+        self.want_cursor |= !self.insert.as_ref().is_some_and(counted);
+        self.seen_column = None;
     }
 
     /// Each character of a line, its combining marks included: its byte offset, its first screen column and how many columns it takes. This is

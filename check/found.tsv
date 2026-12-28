@@ -174,3 +174,6 @@ a\x09\nbc\nxy\n	<C-v>j$h"+yG"+P""P
 a\x09\nbc\nxy\n	<C-v>j$h"*yG"+P""P
 a\x09\nbc\nxy\n	<C-v>j$h"+y<register + 78>G""P"+P""P
 a\x01b\n日\n	<C-v>j$"+y"+P""P
+ab\ncdefg\n	l3i<cursor 2 4><Up>
+ab\ncdefg\n	l3i<cursor 2 4>x<Up>y<Esc>j
+ab\ncdefg\n	li<cursor 2 4><Up>
