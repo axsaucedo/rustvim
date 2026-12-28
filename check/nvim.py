@@ -91,9 +91,16 @@ local f, s = vim.fn, {regs = {}, marks = {}}
 local function pos(p) local q = f.getpos(p) return q[2] .. ' ' .. q[3] - 1 end
 s.lines, s.eol, s.empty = vim.api.nvim_buf_get_lines(0, 0, -1, true), vim.bo.eol, f.wordcount().bytes == 0
 s.cursor, s.want = pos('.'), f.winsaveview().curswant
+local own = f.getreginfo('"')
 for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./:+'):gmatch('.') do
   local i = f.getreginfo(r)
   if i.regcontents then s.regs[r] = {i.regtype, i.regcontents} end
+end
+-- Reading "+ puts what the clipboard holds in place of the last yank to it, also for "", so that yank is put back.
+if own.regcontents and (own.points_to == '+' or own.points_to == '*') then
+  local kept = vim.g.kept
+  f.setreg(own.points_to, {regcontents = own.regcontents, regtype = own.regtype})
+  vim.g.kept = kept
 end
 for m in ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ[]<>^.'"):gmatch('.') do
   if f.getpos("'" .. m)[2] > 0 then s.marks[m] = pos("'" .. m) end

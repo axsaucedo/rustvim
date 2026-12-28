@@ -703,6 +703,7 @@ impl Editor {
             }
             return;
         }
+        self.registers.fetch(Some(name));
         let inline = matches!(how, Key::Ctrl('o' | 'p'));
         if name == '-' || inline {
             if self.registers.get(Some(name)).is_none() && !inline {

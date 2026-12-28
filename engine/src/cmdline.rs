@@ -122,6 +122,7 @@ impl Editor {
         let Some(name) = name.filter(|n| is_register(*n) && *n != '_') else {
             return;
         };
+        self.registers.fetch(Some(name));
         let lines = match (&self.registers.inserted, self.registers.get(Some(name))) {
             (Some(keys), _) if name == '.' => {
                 vec![keys.iter().filter_map(|k| char_of(*k)).collect()]

@@ -164,3 +164,13 @@ a1\nb1\na2\na3\nb2\na4\n	jVjj<Esc>:g/a/d<CR>gv<Esc>u
 a1\nb1\na2\na3\nb2\na4\n	3G4GGgg:g/a/d _<CR><C-o><C-o><C-o>
 a1\nb1\na2\na3\nb2\na4\n	x:2,$v/b/d<CR>u.u
 a1\na2\na3\n	:g/a/d<CR>pu<C-r>
+é\n	<C-v>"+y
+\x09\n	<C-v>"+d
+d\x09\n	<C-v>"+D
+\x09\x09\nx	<indent 1 1>"+y<C-v>2<End>
+7\n	<C-v><cursor 1 1>"*d
+a\x09\nbc\nxy\n	<C-v>j$h"+yG""P
+a\x09\nbc\nxy\n	<C-v>j$h"+yG"+P""P
+a\x09\nbc\nxy\n	<C-v>j$h"*yG"+P""P
+a\x09\nbc\nxy\n	<C-v>j$h"+y<register + 78>G""P"+P""P
+a\x01b\n日\n	<C-v>j$"+y"+P""P

@@ -450,6 +450,7 @@ impl Editor {
     fn paste_over(&mut self, c: Command, mode: char) {
         let name = c.register;
         // The delete may write to the register, so it is read first.
+        self.registers.fetch(name);
         let register = self.registers.get(name).cloned();
         let delete = Command {
             operator: Some('d'),

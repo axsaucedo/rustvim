@@ -157,6 +157,7 @@ impl Editor {
         let Some(name) = name else {
             return self.error("No previously used register");
         };
+        self.registers.fetch(Some(name));
         let keys = match (name, self.registers.get(Some(name))) {
             ('.', _) => self.registers.inserted.clone(),
             (':', Some(line)) => Some(keys_of(&format!(":{}\r", line.lines.concat()))),
