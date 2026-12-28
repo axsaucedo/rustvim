@@ -1,6 +1,6 @@
 # Command index
 
-**Answer.** Neovim 0.11.5 has 826 rows that matter here: the insert, normal, visual, operator-pending and command-line parts of `index.txt`, Neovim's built-in mappings, and 37 Ex rows. 367 are in version 1 and 459 are out. Each of the 367 was typed once into its own clean Neovim, and each did something. The table is [commands.tsv](command-index/commands.tsv).
+**Answer.** Neovim 0.11.5 has 826 rows that matter here: the insert, normal, visual, operator-pending and command-line parts of `index.txt`, Neovim's built-in mappings, and 37 Ex rows. 376 are in and 450 are out. Each of the 376 was typed once into its own clean Neovim, and each did something. The table is [commands.tsv](command-index/commands.tsv).
 
 A row is in when the verb of an intent covers it ("move", "paste", "undo") on the things that intent names. It is out when no intent names it.
 
@@ -11,29 +11,29 @@ A row is in when the verb of an intent covers it ("move", "paste", "undo") on th
 | motion | 1 | 56 |
 | motion-block (sentence, paragraph, bracket) | 1 | 9 |
 | find-char | 2 | 6 |
-| operator | 3 | 27 |
+| operator | 3 | 29 |
 | text-object | 4 | 72 |
 | insert | 5 | 58 |
-| visual | 6 | 36 |
+| visual | 6 | 40 |
 | register | 7 | 22 |
 | undo | 8 | 3 |
 | repeat | 9 | 1 |
 | search, with typing a pattern | 10 | 30 |
-| substitute | 11 | 10 |
+| substitute, with `:d`, `:g` and `:v` | 11 | 13 |
 | macro | 12 | 7 |
 | mark | 13 | 30 |
 
 Many rows are second names: arrow keys, CTRL-H for h, `a)` for `a(`. `undo` and `repeat` have few rows but touch every other family, so their parity must be counted over sequences and not over rows.
 
-Of the 459 rows that are out, 190 must never be typed by the generator and 269 are harmless. The largest groups are windows (77), scrolling (36), mouse (29), Neovim's list mappings such as `]b` (26), completion (27) and folds (25). Out rows have no family; the reason column says why.
+Of the 450 rows that are out, 190 must never be typed by the generator and 260 are harmless. The largest groups are windows (77), scrolling (36), mouse (29), Neovim's list mappings such as `]b` (26), completion (27) and folds (25). Out rows have no family; the reason column says why.
 
 ## How it was checked
 
 From a folder that may be written to, with `HOME` and the XDG folders pointed at `./tmp`, run `nvim -u NONE -i NONE -n -l` with:
 
 - `build.lua index.txt` joins the index with our choices in `in.tsv` and `out.tsv`. It lists rows that nobody decided. There are none, and every tagged line of the index has a row.
-- `verify.lua` types the 367 rows and prints what each changed. Rows the index calls "same as" another are typed both ways and compared.
-- `verify.lua safe` types 240 of the rows that are out but harmless. The editor, the buffer and the window all survive. Mouse rows are not typed.
+- `verify.lua` types the 376 rows and prints what each changed. Rows the index calls "same as" another are typed both ways and compared.
+- `verify.lua safe` types 231 of the rows that are out but harmless. The editor, the buffer and the window all survive. Mouse rows are not typed.
 - `verify.lua hazards` types the dangerous ones, with a screen attached.
 - `verify.lua hard` runs the hard cases below.
 
@@ -73,8 +73,6 @@ Every process runs under `sandbox-exec`, which refuses to start any program and 
 
 The subjects come from the names of tests in Vim v9.1.0000 (normal, visual, textobjects, registers, undo, search, substitute, put, marks, edit, join, gn, charsearch, blockedit) and Neovim v0.11.5's `test/functional/editor`. No test text was copied.
 
-Vim's `test_increment` was left aside, since CTRL-A is out.
-
 ## What version 1 leaves unclear
 
 Each has the simplest honest choice. To change one, move its row between `out.tsv` and `in.tsv` and run `build.lua` again.
@@ -82,9 +80,9 @@ Each has the simplest honest choice. To change one, move its row between `out.ts
 | Question | Choice |
 |---|---|
 | `J`, which no intent names | In, as deleting a line break. |
-| CTRL-A and CTRL-X | Out. They are the likeliest thing a Vim user would miss. |
+| CTRL-A and CTRL-X | In, also on a selection and with `g` there. |
 | `gq` `gw` `=` `g?` | Out. `=` indents by C rules when nothing is set, which is a project of its own. |
-| Which Ex commands | A range, `:s`, `:&`, `:&&`, `:~`. `:g`, `:normal`, `:d`, `:m`, `:t` and the rest are out, since no intent names them. |
+| Which Ex commands | A range, `:s`, `:&`, `:&&`, `:~`, `:d`, and `:g` and `:v` with a `:s` or a `:d` behind them. `:normal`, `:m`, `:t` and the rest are out, since no intent names them. |
 | Flags of `:s` | `& e g i I n` and a count. No `c`, which asks a person. |
 | "Vim's patterns" | The index does not list pattern items. ADRs need their own short list from `pattern.txt`. |
 | Undo tree (`g-` `g+` `:undo N`) | Out. Undo and redo in a line only. |

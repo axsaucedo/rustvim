@@ -119,3 +119,61 @@ a\n  b\n    c\nd\n	v2j$yj[p
   a\n\n    bcd\n c\n	lvjlly$[p
   a\n\x09b\n c\n	lvjyG2[p
   a\n    b\n c\n	lv2jyj2]p
+1\n2\n3\n4\n5\n	3GG2Gjdd<C-o><C-o>
+1\n2\n3\n4\n5\n	GGdd<C-o>
+1\n2\n3\n4\n5\n	4GGggGdd<C-o><C-o>
+x 0x0F -7 007\n	3<C-a>w.w<C-x>w10<C-a>u
+9\n-1\n0b11\n	VGg<C-a>.
+99999999999999999999999\n	<C-x>
+-0x10 5\n	V2<C-x>
+ab\n\n	x<C-a>u
+a\n  b\nc\nd\n	jl:d<CR>up
+1\n2\n3\n4\n5\n	:2,3d a 2<CR>"ap
+1\n2\n3\n	yy:%d " all<CR>p
+ab\n\ncd\n	lmaj:1delete<CR>u
+1\n2\n	:d 0<CR>
+a1\nb\na2\nb\na3\n	:g/a/d<CR>u
+a1\nb\na2\nb\na3\n	:v/a/d<CR>:g!#\d#s/a/X/<CR>
+a\nb\na\nb\n	/b<CR>:2,$g//s//[&]/<CR>n
+a\nb\na\nc\n	:g/a/.,+1d x<CR>"xp
+s\n  \n	:g@\n@s/\w/X/ge<CR>u
+ab\ncd\n	:g/zqz/d<CR>x
+\x09a\n  b\nc\n	<indent 4 0>>>j>>j3>>k<lt><lt>
+a\n\x09b\n	<indent 4 1>A<Tab>x<Esc>j>>ox<C-t>y<C-d><C-d>z<Esc>
+a\x09b\x09c\nabcdefgh\n	<indent 3 0>$j<C-v>kld
+  a\n	<indent 2 1>A<CR><Tab>b<BS><BS><Esc>.
+a\x09b\n	<indent 0 0>$
+foo Foo\nxfoo\n	<matches 1 9 5c63666f6f>
+foo Foo\nxfoo\n	/Foo<CR><matches 1 9>x
+a1 22 x\n333\n	<matches 2 2 5c645c2b>dd
+ab\n\ncd\n	<matches 0 99 782a>
+é日本é\n	<matches 1 1 e697a55c7a73e69cac>
+abc\ndef\nghi\n	G<cursor 2 1>j''x
+abc\ndef\nghi\n	d<cursor 2 1>w.
+abc\ndef\nghi\n	v<cursor 3 9>d
+abc\ndef\nghi\n	ix<cursor 3 3>y<Esc>.u
+ab\x09c\nd\n	<cursor 1 2>j<cursor 9 9>ix<Esc>
+ab cd\nef\n	yw"+yyp"0p""p
+ab cd\nef\n	l<C-v>j$"+y"+P""p
+ab cd\nef\n	<register + 6e65770a>"*p"+ddi<C-r>*<Esc>
+ab cd\nef\n	<register * 782079>:s/ab/<C-r>+/<CR>"+x"*P
+ab cd\nef\n	"+dw"*yyu"+p"1p"-p
+a1\nb1\na2\na3\nb2\na4\n	2Gma4GmbGmA1G:g/a/d<CR>u<C-r>u
+a1\nb1\na2\na3\nb2\na4\n	"Ayy:g/a/d A<CR>"Ap"3p
+a1\nb1\na2\na3\nb2\na4\n	jVjj<Esc>:g/a/d<CR>gv<Esc>u
+a1\nb1\na2\na3\nb2\na4\n	3G4GGgg:g/a/d _<CR><C-o><C-o><C-o>
+a1\nb1\na2\na3\nb2\na4\n	x:2,$v/b/d<CR>u.u
+a1\na2\na3\n	:g/a/d<CR>pu<C-r>
+é\n	<C-v>"+y
+\x09\n	<C-v>"+d
+d\x09\n	<C-v>"+D
+\x09\x09\nx	<indent 1 1>"+y<C-v>2<End>
+7\n	<C-v><cursor 1 1>"*d
+a\x09\nbc\nxy\n	<C-v>j$h"+yG""P
+a\x09\nbc\nxy\n	<C-v>j$h"+yG"+P""P
+a\x09\nbc\nxy\n	<C-v>j$h"*yG"+P""P
+a\x09\nbc\nxy\n	<C-v>j$h"+y<register + 78>G""P"+P""P
+a\x01b\n日\n	<C-v>j$"+y"+P""P
+ab\ncdefg\n	l3i<cursor 2 4><Up>
+ab\ncdefg\n	l3i<cursor 2 4>x<Up>y<Esc>j
+ab\ncdefg\n	li<cursor 2 4><Up>

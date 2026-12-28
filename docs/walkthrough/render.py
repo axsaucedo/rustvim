@@ -3,7 +3,7 @@
 Under each step of the tour, a `sh` block is run, the lines of a `keys` block are typed into the real program on a pseudo-terminal, and
 the picture that follows shows the screen before the first line and after each one. So the page and its pictures cannot tell different
 stories. A `sh` block between two of keys is for a second terminal. Only the diagram and the film of the README are drawn from here."""
-import html, os, re, subprocess, sys, types
+import html, os, re, signal, subprocess, sys, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE + "/../../check")
@@ -13,6 +13,10 @@ from pictures import H, W
 ROOT = tui.DIR = tui.ROOT  # the program runs where the reader stands
 PAGE, INK, DIM, PURPLE, BLUE, PINK = "#1e1430", "#e6e6e6", "#b0b0ba", "#a870ff", "#00b0ff", "#ff5e87"
 ONLY = sys.argv[1] if len(sys.argv) > 1 else ""
+
+
+# These two would end it at once, and tui.py stops the programs only when the script leaves by itself.
+for number in (signal.SIGTERM, signal.SIGHUP): signal.signal(number, lambda n, _: sys.exit(128 + n))
 
 
 def save(name, w, h, inside):
@@ -34,9 +38,11 @@ def frames(name, shots):
 
 
 def shell(commands):
-    r = subprocess.run(["bash", "-e", "-c", commands], cwd=ROOT, capture_output=True, text=True, timeout=900)
-    if r.returncode: raise SystemExit("%s\n%s%s" % (commands, r.stdout, r.stderr))
-    return r.stdout.rstrip("\n").split("\n")
+    p = subprocess.Popen(["bash", "-e", "-c", commands], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try: out, errors = p.communicate(timeout=900)
+    except BaseException: os.killpg(p.pid, signal.SIGKILL); raise  # with all that the shell started
+    if p.returncode: raise SystemExit("%s\n%s%s" % (commands, out, errors))
+    return out.rstrip("\n").split("\n")
 
 
 def session(name, commands, keys):

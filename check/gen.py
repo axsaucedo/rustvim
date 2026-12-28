@@ -2,7 +2,7 @@
 
 A case is one string of keys in which every part that can go without breaking the rest is wrapped in OPEN and SHUT. The shrinker drops
 such parts, so a shrunk case is still one that this file could have made and never holds a hazard."""
-import csv, random, re
+import csv, os, random, re
 from nvim import ROOT, tokens
 
 OPEN, SHUT = "\x02", "\x03"
@@ -114,16 +114,22 @@ TYPED = ["foo", "bar", "x", "a b", "two ", " ", "wet, ", "(b)", ".", "é", "日�
 
 
 def cnt(r): return opt(r.choice([""] * 5 + ["2", "2", "3", "4", "11"]))
-def reg(r): return opt(r.choice([""] * 6 + ['"' + r.choice(REGS), '"' + r.choice("AB"), '"_', '"-', '"3']))
+def reg(r): return opt(r.choice([""] * 7 + ['"' + r.choice(REGS), '"' + r.choice("AB"), '"_', '"-', '"3', '"+', '"+', '"*']))
 def char(r, t): return lt(r.choice([c for c in t if c not in "\n\t" and ord(c) < 0x300] or ["a"]))
 def find(r, t): return r.choice("fFtT") + char(r, t)
 def typed(r, n=3): return "".join(opt(r.choice(TYPED)) for _ in range(r.randint(1, n)))
 
 
+def numbers(r, t):
+    """Keys that put the cursor on or in front of a number, mostly one that they type first."""
+    n = lambda: r.choice(["7", "-3", "007", "-010", "0x1f", "0XfF", "0x0A", "0b101", "0B1", "99", "0", "-1", "x-5", "2020-01-02", "18446744073709551615", "0x", "08", "a1b2"])
+    return r.choice([goto(r, t, "0123456789"), "A " + n() + "<Esc>" + opt(r.choice(["0", "b", "h"])), "I" + n() + " " + n() + " <Esc>" + opt("jA " + n() + "<Esc>k") + opt(r.choice(["0", "w"]))])
+
+
 def inserted(r, n=4):
     """Text with the keys that only insert mode knows. Only behind a command that cannot fail."""
     keys = ["<CR>", "<CR>", "<Tab>", "<BS>", "<BS>", "<C-h>", "<C-w>", "<C-u>", "<C-t>", "<C-d>", "<C-e>", "<C-y>", "<Left>", "<Right>", "<Up>", "<Home>", "<End>", "<Del>",
-            "<C-g>u", "<C-v>065", "<C-v><Tab>", '<C-r>"', "<C-r>a", "<C-o>x", "<C-o>0", "<C-o>dw", "<C-o>2l"]
+            "<C-g>u", "<C-v>065", "<C-v><Tab>", '<C-r>"', "<C-r>a", "<C-r>+", "<C-o>x", "<C-o>0", "<C-o>dw", "<C-o>2l"]
     return "".join(opt(r.choice(TYPED if r.random() < 0.65 else keys)) for _ in range(r.randint(1, n)))
 
 
@@ -192,6 +198,14 @@ def sub(r, t, where=None, tail=None):
     return ":" + opt(where) + "s" + s + "/" + opt(r.choice(["", "g", "g", "i", "ge", "n", "I", "gi"]) if tail is None else tail) + "<CR>"
 
 
+def matches(r, t):
+    """Asks where a pattern matches, or the last one. Neovim's answer is by line, so no pattern here looks over a line end."""
+    p = r.choice([pattern(r, t).replace("<lt>", "<")] * 3 + ["", "", "x*", "$", "\\cTHE"])
+    if "\\n" in p or "\\_" in p: p = ""
+    n = t.count("\n") + 1
+    return "<matches %d %d%s>" % (*r.choice([(1, 99), (1, n), (2, 3), (0, 2), (r.randint(1, n), r.randint(1, n + 1))]), " " + p.encode().hex() if p else "")
+
+
 def macro(r, t, ph, q=None):
     use, q = not q, q or r.choice(REGS)
     body = "".join(opt(any_of(r, t, min(ph, 3))) for _ in range(r.randint(1, 3)))
@@ -222,7 +236,7 @@ def name(k):
 def fill(r, t, k, ph):
     """The keys of a row with its placeholders filled in."""
     k = k.replace("CTRL-V {char}", "CTRL-V " + r.choice(["<Esc>", "<Tab>", "x", "<CR>"])).replace("{number}", r.choice(["065", "u00e9", "x41", "9"]))
-    parts = {"{char}": lambda: char(r, t), "{motion}": lambda: target(r, t, ph), "{register}": lambda: r.choice(['"', "a", "0", "-"]), "{regname}": lambda: r.choice(['"', "a", "0"]),
+    parts = {"{char}": lambda: char(r, t), "{motion}": lambda: target(r, t, ph), "{register}": lambda: r.choice(['"', "a", "0", "-", "+", "*"]), "{regname}": lambda: r.choice(['"', "a", "0", "+"]),
              "{a-z}": lambda: "a", "{mark}": lambda: "a", "{a-zA-Z0-9}": lambda: "a", "{A-Za-z}": lambda: r.choice("abA"), '{0-9a-zA-Z"}': lambda: r.choice("abA5"), "{pattern}": lambda: pattern(r, t)}
     whole = re.split(r"(\{[^{}]+\})", k)
     return "".join(parts[p]() if p in parts else "" if p == "{count}" else name(p) for p in whole)
@@ -261,6 +275,7 @@ def focus(r, t, row, ph):
         if k == "O": v = "<C-v>" + r.choice(["jl", "2jl", "kh", "je"])
         if k == ":": keys = sub(r, t, "")
         if k == "r": keys += r.choice(["x", "é", "<CR>"])
+        if k[-6:] in ("CTRL-A", "CTRL-X"): pre, keys = numbers(r, t), cnt(r) + keys
         if k in ("c", "s", "C", "S", "R", "A", "I"): keys += typed(r) + "<Esc>"
         elif k in ("d", "x", "D", "X", "y", "Y", "p", "P"): keys = reg(r) + keys
         elif k in ("<", ">"): keys = cnt(r) + keys
@@ -275,6 +290,17 @@ def focus(r, t, row, ph):
     if mode == "ex":
         if k == ":{range}": return "", sub(r, t, r.choice(["1", ".", "$", "%", "1,2", ".,$", ".,.+1", "1,/" + pattern(r, t) + "/", "/" + pattern(r, t) + "/", "$-1,$", "2;+1"])), ""
         if k == ":s": return "", sub(r, t), ""
+        if k in (":g", ":v"):
+            c = r.choice("//////#,;+=@")
+            pat = r.choice([pattern(r, t)] * 8 + [""]).replace(c, "") if c != "/" else r.choice([pattern(r, t)] * 8 + [""])
+            where = r.choice(["", "", "", "%", "1,2", "1,$", ".,+1", ".", "2", "1,/" + pattern(r, t) + "/"])
+            cmd = r.choice(["d", "d", "d", "d a", "delete", ".,+1d", "-1d", "d 2", sub(r, t, "")[1:-4], sub(r, t, "")[1:-4], "s/" + r.choice(["", "a", "\\w"]) + "/X/ge", "s//[&]/", "", "", "+1"])
+            name = {":g": ["g", "g", "g", "global", "g!", "gl"], ":v": ["v", "v", "vglobal", "vg"]}[k]
+            return opt(look(r, t)), ":" + opt(where) + r.choice(name) + c + pat + c + cmd + "<CR>", opt("u")
+        if k == ":d":
+            where = r.choice(["", "", "%", "1", "2", "$", ".", "1,2", "2,3", ".,$", ".,+1", "-1,.", "2;+1", "/" + pattern(r, t) + "/", "1,/" + pattern(r, t) + "/", "'a,.", "9", "0", "0,1"])
+            tail = opt(" " + r.choice(["a", "b", "A", '"', "_", "-", "5"])) + opt(r.choice([" ", ""]) + r.choice(["1", "2", "3", "9", "0"])) + opt(r.choice([" !", " a x", " 2 2"]) if r.random() < 0.05 else "")
+            return opt(r.choice(["yy", '"ayw', "maj"])), ":" + opt(where) + r.choice(["d", "d", "d", "de", "delete", " d"]) + tail + "<CR>", ""
         return sub(r, t) + opt("j"), ":" + opt(r.choice(["", "%", "1,2"])) + lt(k[1:]) + opt(r.choice(["", "", "g"]) if k != ":&&" else "") + "<CR>", ""
     # Normal mode, its g and z commands and brackets.
     if k in "123456789": return "", k + r.choice("lwxjhe"), ""
@@ -299,6 +325,7 @@ def focus(r, t, row, ph):
         y = r.choice(["yy", "2yy", "yw", "y$", "dd", "dw", "<C-v>jly", "<C-v>j$y", "yyx"] if k[0] != "z" else ["<C-v>jey", "<C-v>j$y", "yy"])
         if k[0] in "[]": y = r.choice(["yy", "yy", "2yy", "dd", "yw"])
         return y + goto(r, t), cnt(r) + keys, ""
+    if k in ("CTRL-A", "CTRL-X"): return numbers(r, t), cnt(r) + keys, ""
     if family == "operator" or family == "insert":
         tail = typed(r) + "<Esc>" if k in ("c{motion}",) else inserted(r) + "<Esc>" if k in ("C", "S", "cc", "s", "A", "I", "O", "R", "a", "i", "o", "gI", "gi", "<Insert>") else ""
         pre = "i" + typed(r) + "<Esc>" + goto(r, t) if k == "gi" and r.random() < 0.8 else ""
@@ -311,7 +338,7 @@ def focus(r, t, row, ph):
         if k in ("gn", "gN"): keys = r.choice(["d", "", "c", "y"]) + keys; keys += typed(r) + "<Esc>" if keys[0] == "c" else ""
         elif k[0] in "/?": keys = r.choice(["", "", "d", "y"]) + cnt(r) + keys
         else: keys = cnt(r) + keys
-        return pre, keys, ""
+        return pre, keys, opt(matches(r, t))
     if family == "substitute": return sub(r, t) + opt(r.choice(["j", "k", "x", "u"])), keys, ""
     if family == "macro":
         if k[0] == "q" and len(k) > 1: return "", keys, opt(change(r, t, 2)) + "q@" + keys[1].lower()
@@ -320,8 +347,9 @@ def focus(r, t, row, ph):
     # Marks and jumps.
     if k[0] == "m": return "", keys, opt(motion(r, t, 2)) + r.choice("'`") + keys[1]
     jump = r.choice(["G", "gg", "2G", look(r, t)])
-    if k == "CTRL-O": return jump + opt(r.choice(["G", "gg", "3G"])), cnt(r) + keys, ""
-    if k in ("<Tab>", "CTRL-I"): return jump + opt("gg") + r.choice(["<C-o>", "<C-o><C-o>"]), keys, ""
+    cut = opt(r.choice(["dd", "2dd", "Gdd", "dk", "3dd"]))  # jumps move with deleted lines
+    if k == "CTRL-O": return jump + opt(r.choice(["G", "gg", "3G"])) + cut, cnt(r) + keys, ""
+    if k in ("<Tab>", "CTRL-I"): return jump + opt("gg") + cut + r.choice(["<C-o>", "<C-o><C-o>"]), keys, ""
     pre = "ma" + r.choice([motion(r, t, 2), goto(r, t), change(r, t, 2)]) if "a" in keys else ""
     if k[-1] in "<>": pre = area(r, t, ph) + "<Esc>" + goto(r, t)
     if k[-1] in "[]" and k[0] in "'`": pre = r.choice([change(r, t, 2), yank(r, t, 2)]) + goto(r, t)
@@ -330,6 +358,7 @@ def focus(r, t, row, ph):
     return pre, (r.choice("dyc") if r.random() < 0.2 and k[0] != "g" else "") + keys, ""
 
 
+STEPS = (">>", "<<", ">{motion}", "<{motion}", ">", "<", "CTRL-T", "CTRL-D", "0 CTRL-D", "^ CTRL-D", "<Tab>", "o", "O", "<CR>", "]p", "[p", "cc", "S")
 NEAR = {"(": "()", ")": "()", "b": "()", "{": "{}", "}": "{}", "B": "{}", "[": "[]", "]": "[]", "<": "<>", ">": "<>", "t": "<>/", '"': '"', "'": "'", "`": "`"}
 
 
@@ -343,8 +372,18 @@ def case(seed, i, row, phase):
     found = made(r, thing) if thing and family in ("text-object", "motion-block", "mark") and r.random() < 0.7 else None
     t = found[0] if found else text(r, "mixed" if family == "text-object" and r.random() < 0.8 else None)
     before = "".join(opt(any_of(r, t, ph)) for _ in range(r.choice([0] * 8 + [1, 2] if found else [0, 0, 1, 1, 2])))
+    # Now and then another width of the tab and the indent, and more often where the command is about one of them.
+    r2 = random.Random("%s/%s/indent" % (seed, i))
+    if os.environ.get("STEP") == "all" or r2.random() < (0.5 if k in STEPS else 0.12): before = opt("<indent %d %d>" % (r2.choice([1, 2, 3, 4, 4, 5, 8, 16]), r2.random() < 0.6)) + before
     before += place(*found) if found else goto(r, t, NEAR.get(k[-1]) if family == "text-object" and r.random() < 0.7 else "()[]{}" if family == "motion-block" and r.random() < 0.6 else None)
     pre, keys, after = focus(r, t, row, ph)
+    # Now and then the host puts the cursor somewhere just before the command: in normal mode, in a selection or while text is typed.
+    if mode != "command-line" and (os.environ.get("CLICK") == "all" or r2.random() < 0.1):
+        ls = t.split("\n"); at = r2.randint(1, len(ls)); n = len(ls[at - 1].encode())
+        pre += opt("<cursor %d %d>" % (r2.choice([at, at, at, 0, 99]), r2.choice([r2.randint(0, n + 1), r2.randint(0, n + 1), 0, n, 999])))
+    # Now and then the clipboard has changed, or the host sets another register.
+    if os.environ.get("CLIP") == "all" or r2.random() < (0.3 if family == "register" else 0.05):
+        before = opt("<register %s %s>" % (r2.choice("++*a"), r2.choice(["two", "a b\n", "x\ny", "  1\n2\n", "é", "日本 \n"]).encode().hex())) + before
     if r.random() < 0.08:  # stop in the middle, or just behind the command, where nothing hides the mode
         n = len(tokens(plain(keys)))
         return {"row": row, "text": t, "before": balance(before + pre), "focus": "".join(tokens(plain(keys))[:r.randint(1, n)]), "after": ""}

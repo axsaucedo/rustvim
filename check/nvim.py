@@ -91,9 +91,16 @@ local f, s = vim.fn, {regs = {}, marks = {}}
 local function pos(p) local q = f.getpos(p) return q[2] .. ' ' .. q[3] - 1 end
 s.lines, s.eol, s.empty = vim.api.nvim_buf_get_lines(0, 0, -1, true), vim.bo.eol, f.wordcount().bytes == 0
 s.cursor, s.want = pos('.'), f.winsaveview().curswant
-for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./:'):gmatch('.') do
+local own = f.getreginfo('"')
+for r in ('"0123456789-abcdefghijklmnopqrstuvwxyz./:+'):gmatch('.') do
   local i = f.getreginfo(r)
   if i.regcontents then s.regs[r] = {i.regtype, i.regcontents} end
+end
+-- Reading "+ puts what the clipboard holds in place of the last yank to it, also for "", so that yank is put back.
+if own.regcontents and (own.points_to == '+' or own.points_to == '*') then
+  local kept = vim.g.kept
+  f.setreg(own.points_to, {regcontents = own.regcontents, regtype = own.regtype})
+  vim.g.kept = kept
 end
 for m in ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ[]<>^.'"):gmatch('.') do
   if f.getpos("'" .. m)[2] > 0 then s.marks[m] = pos("'" .. m) end
@@ -103,6 +110,20 @@ if m == 'v' or m == 'V' or m == '\22' then s.visual = m .. ' ' .. pos('v') .. ' 
 s.recording, s.cmdline, s.err, s.seq = f.reg_recording(), f.getcmdtype() .. f.getcmdline(), vim.v.errmsg, f.undotree().seq_cur
 s.leaked = Leaked
 return s
+"""
+
+# Every match inside one line, as matchbufline finds them. It does not look over a line end.
+MATCHES = r"""
+local first, last, pat = ...
+local out, n = {}, vim.api.nvim_buf_line_count(0)
+first = math.max(first, 1)
+if pat == '' then pat = vim.fn.getreg('/') end
+-- A pattern that may look over a line end is not for matchbufline, so there is no answer.
+if pat:find('\\n') or pat:find('\\_') then return '?' end
+if first > n or first > last or pat == '' then return out end
+local ok, found = pcall(vim.fn.matchbufline, vim.fn.bufnr(), pat, first, math.min(last, n))
+for _, m in ipairs(ok and found or {}) do out[#out + 1] = {m.lnum, m.byteidx, m.byteidx + #m.text} end
+return out
 """
 
 # --- the reset, all of it here ---
@@ -119,6 +140,7 @@ local file, old = ...
 local f = vim.fn
 for r in ('0123456789-abcdefghijklmnopqrstuvwxyz"'):gmatch('.') do f.setreg(r, '', 'v') f.setreg(r, {}, 'v') end  -- an emptied register still remembers that it was linewise
 f.setreg('z', 'i' .. old .. '\27', 'v')
+vim.cmd("let g:kept = [[], 'v']")
 f.setreg('/', old)
 vim.v.searchforward, Leaked = 1, nil
 f.setcharsearch({char = '', forward = 1, ['until'] = 1})
@@ -139,6 +161,13 @@ STARTS = tuple("\"123456789dcygzfFtTrmq@'`[]") + ("<lt>", ">", "\x16", "\x07", "
 
 
 def tokens(keys): return re.findall(r"<[^<>]+>|.", keys, re.S)
+
+
+# What a case does to the editor from outside, between two keys: a line of PROTOCOL.md that is no key, written in the keys as <indent 4 1>.
+SET = ("<indent ", "<matches ", "<cursor ", "<register ")
+
+
+def unhex(s): return bytes.fromhex(s).decode()
 
 
 def esc(s):
@@ -223,12 +252,13 @@ class Nvim:
             self.lua(RESET, "text", OLD)
         else: self.lua("vim.cmd('silent edit text')")
         self.call("nvim_command", START)
-        self.used = True
+        self.used, self.asked = True, None
 
     def key(self, k):
         """Type one key and wait until Neovim waits for the next, and disturb it as little as possible. A key sent while a macro still plays,
         or a question between two keys, can change undo steps, marks and the text of a block insert."""
         # A recording keeps a control key given by name in another spelling than a typed one.
+        if k.startswith(SET): return self.set(*k[1:-1].split(" "))
         if re.fullmatch(r"<C-[a-z\[\]^_]>", k): k = chr(ord(k[3].upper()) & 31)
         if k == "<": k = "<lt>"
         need, start, last, self.last = self.taken + 1, time.time(), self.last, k
@@ -244,6 +274,15 @@ class Nvim:
             m = self.call("nvim_get_mode"); ask = now + 0.05
             middle = m["mode"][:2] in ("no", "ni") or last == '"' or k == "@" and m["mode"] == "V"
             if m["blocking"] or middle and last != "@" or now > start + 1 and self.taken >= need: return
+
+    def set(self, what, *a):
+        """The lines of PROTOCOL.md that are no keys, with Neovim's own calls."""
+        if what == "cursor": self.call("nvim_win_set_cursor", 0, [min(max(int(a[0]), 1), self.call("nvim_buf_line_count", 0)), int(a[1])])
+        if what == "register":
+            t = unhex(a[1]) if len(a) > 1 else ""; kind = "V" if t.endswith("\n") else "v"; lines = (t[:-1] if kind == "V" else t).split("\n")
+            self.lua("local name, lines, kind = ... if name == '+' or name == '*' then vim.g.kept = {lines, kind} else vim.fn.setreg(name, lines, kind) end", a[0], lines, kind)
+        if what == "matches": self.asked = (int(a[0]), int(a[1]), unhex(a[2]) if len(a) > 2 else "")
+        if what == "indent": self.call("nvim_command", "setlocal tabstop=%d shiftwidth=%d %sexpandtab" % (max(1, int(a[0])), max(1, int(a[0])), "" if a[1] == "1" else "no"))
 
     def state(self):
         m = self.call("nvim_get_mode")
@@ -264,6 +303,7 @@ class Nvim:
         if r["cmdline"]: s["cmdline"] = esc(r["cmdline"])
         if r["err"]: s["message"] = esc(r["err"])
         if "leaked" in r: s["leaked"] = r["leaked"]
+        if self.asked: m = self.lua(MATCHES, *self.asked); s["matches"] = m if m == "?" else ",".join("%d %d %d" % tuple(x) for x in m)
         if not self.fresh:
             for k, v in LEFT.items():
                 if s.get(k) == v: del s[k]

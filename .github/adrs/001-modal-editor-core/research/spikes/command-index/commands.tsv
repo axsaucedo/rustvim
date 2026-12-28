@@ -96,7 +96,7 @@ insert	CTRL-X CTRL-]	out	-	yes	completion
 insert	CTRL-X s	out	-	yes	completion
 completion-menu	CTRL-E	out	-	yes	completion
 completion-menu	CTRL-Y	out	-	yes	completion
-normal	CTRL-A	out	-	yes	adding to a number: no intent names it
+normal	CTRL-A	3	operator	yes	
 normal	CTRL-B	out	-	yes	scrolling
 normal	CTRL-C	out	-	yes	only stops a running command
 normal	CTRL-D	out	-	yes	scrolling
@@ -122,7 +122,7 @@ normal	CTRL-T	out	-	never	tags; may leave the buffer
 normal	CTRL-U	out	-	yes	scrolling
 normal	CTRL-V	6	visual	yes	
 normal	CTRL-W {char}	out	-	never	windows; takes the next key
-normal	CTRL-X	out	-	yes	adding to a number: no intent names it
+normal	CTRL-X	3	operator	yes	
 normal	CTRL-Y	out	-	yes	scrolling
 normal	CTRL-Z	out	-	never	suspends the editor
 normal	CTRL-\ CTRL-N	out	-	yes	only the harness needs it, to get back to normal mode
@@ -583,14 +583,14 @@ operator-pending	V	3	operator	yes
 operator-pending	CTRL-V	3	operator	yes	
 visual	CTRL-\ CTRL-N	out	-	yes	only the harness needs it, to get back to normal mode
 visual	CTRL-\ CTRL-G	out	-	yes	only the harness needs it, to get back to normal mode
-visual	CTRL-A	out	-	yes	adding to a number: no intent names it
+visual	CTRL-A	6	visual	yes	
 visual	CTRL-C	6	visual	yes	
 visual	CTRL-G	out	-	yes	select mode
 visual	<BS>	out	-	yes	select mode; in visual mode it moves like h
 visual	CTRL-H	out	-	yes	select mode; in visual mode it moves like h
 visual	CTRL-O	out	-	yes	select mode
 visual	CTRL-V	6	visual	yes	
-visual	CTRL-X	out	-	yes	adding to a number: no intent names it
+visual	CTRL-X	6	visual	yes	
 visual	<Esc>	6	visual	yes	
 visual	CTRL-]	out	-	never	tags; may leave the buffer
 visual	!{filter}	out	-	never	runs a shell command
@@ -632,8 +632,8 @@ visual	a{	4	text-object	yes
 visual	a}	4	text-object	yes	
 visual	c	6	visual	yes	
 visual	d	6	visual	yes	
-visual	g CTRL-A	out	-	yes	adding to a number: no intent names it
-visual	g CTRL-X	out	-	yes	adding to a number: no intent names it
+visual	g CTRL-A	6	visual	yes	
+visual	g CTRL-X	6	visual	yes	
 visual	gJ	6	visual	yes	
 visual	gq	out	-	yes	formatting: no intent names it
 visual	gv	6	visual	yes	
@@ -793,10 +793,10 @@ ex	:s	11	substitute	yes
 ex	:&	11	substitute	yes	
 ex	:&&	11	substitute	yes	
 ex	:~	11	substitute	yes	
-ex	:g	out	-	yes	no intent names it; needs only ranges and one Ex command if wanted
-ex	:v	out	-	yes	no intent names it; needs only ranges and one Ex command if wanted
+ex	:d	11	substitute	yes	
+ex	:g	11	substitute	yes	
+ex	:v	11	substitute	yes	
 ex	:normal	out	-	never	keys inside it are not typed, so undo differs (portfolio page, 10% of answers)
-ex	:d	out	-	yes	no intent names it; the operators do the same
 ex	:y	out	-	yes	no intent names it; the operators do the same
 ex	:pu	out	-	yes	no intent names it; p does nearly the same
 ex	:m	out	-	yes	no intent names it

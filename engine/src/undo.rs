@@ -1,5 +1,6 @@
 //! Changing lines, the marks that move with them, and undo.
 
+use crate::register::{Register, RegisterKind};
 use crate::text::{MAX, Pos, head};
 use crate::{EACH, Editor, fold_case};
 
@@ -47,6 +48,30 @@ struct Step {
     named: [Pos; 26],
     visual: Option<Area>,
     was_empty: bool,
+}
+
+/// A text cut in two at the place that was changed last, so that a change close to it moves few lines. A step can hold a change for each
+/// line of a long text.
+struct Cut {
+    above: Vec<String>,
+    /// From the last line up.
+    below: Vec<String>,
+}
+
+impl Cut {
+    fn len(&self) -> usize {
+        self.above.len() + self.below.len()
+    }
+
+    /// Cuts it behind so many lines.
+    fn go(&mut self, top: usize) {
+        while self.above.len() > top {
+            self.below.extend(self.above.pop());
+        }
+        while self.above.len() < top {
+            self.above.extend(self.below.pop());
+        }
+    }
 }
 
 #[derive(Default)]
@@ -111,39 +136,80 @@ impl Editor {
         amount: Option<isize>,
         below: isize,
     ) {
+        self.each_mark(|line, stays| {
+            if (first..=last).contains(line) {
+                *line = match amount {
+                    Some(n) => line.saturating_add_signed(n),
+                    None if stays => first,
+                    None => 0,
+                };
+            } else if *line > last {
+                *line = line.saturating_add_signed(below);
+            }
+        });
+    }
+
+    /// Changes the line of every mark that moves with the text. to also learns whether the mark stays when its line goes, and is then on
+    /// the line that takes its place.
+    fn each_mark(&mut self, to: impl Fn(&mut usize, bool)) {
         let m = &mut self.marks;
-        let gone = |p: &mut Pos, keep: bool| {
-            if p.line >= first && p.line <= last {
-                match amount {
-                    Some(n) => p.line = p.line.saturating_add_signed(n),
-                    None => p.line = if keep { first.max(2) - 1 } else { 0 },
-                }
-            } else if p.line > last {
-                p.line = p.line.saturating_add_signed(below);
-            }
+        let area = m.visual.iter_mut().flat_map(|a| [&mut a.start, &mut a.end]);
+        for p in m.kept.iter_mut().chain(&mut self.jumps).chain(area) {
+            to(&mut p.line, true);
+        }
+        let others = [&mut m.insert, &mut m.change, &mut m.jump, &mut m.old_jump];
+        for p in m.named.iter_mut().chain(others) {
+            to(&mut p.line, false);
+        }
+        for line in self.global.iter_mut().flatten() {
+            to(line, false);
+        }
+    }
+
+    /// Takes out the lines that a :g still has to visit, all but the last one, and leaves what a :d on each in turn would leave. One by one
+    /// each would move all the lines below it. The first and the last go through :d itself, which sets the cursor and what else it touches.
+    pub(crate) fn remove_marked(&mut self, register: Option<char>) {
+        let Some(marked) = self.global.as_mut().filter(|m| m.len() > 1) else {
+            return;
         };
-        for p in
-            m.named
-                .iter_mut()
-                .chain([&mut m.insert, &mut m.change, &mut m.jump, &mut m.old_jump])
-        {
-            gone(p, false);
-        }
-        for p in &mut self.jumps {
-            gone(p, true);
-        }
-        let mut stay: Vec<&mut Pos> = m.kept.iter_mut().collect();
-        if let Some(area) = &mut m.visual {
-            stay.extend([&mut area.start, &mut area.end]);
-        }
-        // These stay on the line that takes the place of theirs.
-        for p in stay {
-            if amount.is_none() && p.line >= first && p.line <= last {
-                p.line = first;
-            } else {
-                gone(p, true);
+        let mut last = marked.split_off(marked.len() - 1);
+        let mut marked = std::mem::take(marked);
+        // The same work as one by one. When it is used up, the :g stops at the next line that is left to it.
+        let work = |line: &usize| 2 * EACH + self.lines[*line - 1].len();
+        let costs: Vec<usize> = marked.iter().map(work).collect();
+        let enough = costs.into_iter().take_while(|cost| self.charge(*cost));
+        let mut left = marked.split_off(enough.count());
+        left.append(&mut last);
+        self.global = Some(left);
+        let (mut line, mut gone) = (0, Vec::with_capacity(marked.len()));
+        self.lines.retain_mut(|text| {
+            line += 1;
+            let stays = marked.get(gone.len()) != Some(&line);
+            if !stays {
+                gone.push(std::mem::take(text));
             }
+            stays
+        });
+        for (i, text) in gone.into_iter().enumerate() {
+            let lines = vec![text];
+            if register != Some('_') {
+                let (kind, lines) = (RegisterKind::Lines, lines.clone());
+                self.registers
+                    .delete(register, Register { kind, lines }, true);
+            }
+            let top = marked[i] - i - 1;
+            let bottom = Some(top + 1);
+            self.undo.steps[self.undo.done - 1]
+                .blocks
+                .push(Block { top, bottom, lines });
         }
+        self.each_mark(|line, stays| {
+            let above = marked.partition_point(|m| m < line);
+            *line = match marked.get(above) == Some(line) && !stays {
+                true => 0,
+                false => *line - above,
+            };
+        });
     }
 
     /// Moves the marks of a line that a join puts behind another one. removed is how many blanks went from its start.
@@ -339,13 +405,14 @@ impl Editor {
         }
     }
 
-    /// Where the cursor goes for a block that is about to be swapped: the saved place if it is in it, else the first line that differs.
-    fn place_of_change(&self, block: &Block, old: usize, saved: Pos, only: bool) -> Option<Pos> {
+    /// Where the cursor goes for a block that takes the place of the old lines: the saved place if it is in it, else the first line that
+    /// differs.
+    fn place_of_change(block: &Block, old: &[String], saved: Pos, only: bool) -> Option<Pos> {
         let (top, new) = (block.top, block.lines.len());
         if (top..=top + new + 1).contains(&saved.line) {
             return Some(saved);
         }
-        let pairs = block.lines.iter().zip(&self.lines[top..top + old]);
+        let pairs = block.lines.iter().zip(old);
         let same = pairs.take_while(|(a, b)| a == b).count();
         let line = match same < new {
             true => top + same + 1,
@@ -370,24 +437,28 @@ impl Editor {
         };
         self.marks.end = Pos::default();
         let block_count = blocks.len();
+        let mut text = Cut {
+            above: std::mem::take(&mut self.lines),
+            below: Vec::new(),
+        };
         for (i, block) in blocks.into_iter().rev().enumerate() {
-            let top = block.top;
-            let bottom = block.bottom.unwrap_or(self.last() + 1);
-            if top > self.last() || top >= bottom || bottom > self.last() + 1 {
+            let (top, last) = (block.top, text.len());
+            let bottom = block.bottom.unwrap_or(last + 1);
+            if top > last || top >= bottom || bottom > last + 1 {
                 break;
             }
             let (old, new) = (bottom - top - 1, block.lines.len());
+            text.go(top);
+            let taken: Vec<String> = (0..old).filter_map(|_| text.below.pop()).collect();
             if target.is_none_or(|t| top < t.line - 1) {
                 let only = target.is_none() && i + 1 == block_count;
-                target = self
-                    .place_of_change(&block, old, saved_cursor, only)
-                    .or(target);
+                target = Self::place_of_change(&block, &taken, saved_cursor, only).or(target);
             }
             // The cursor leaves lines that go at the end of the text, and then the change is below it.
-            self.cursor.line = self.cursor.line.min((self.last() - old).max(1));
-            let taken: Vec<String> = self.lines.splice(top..top + old, block.lines).collect();
-            if self.lines.is_empty() {
-                self.lines.push(String::new());
+            self.cursor.line = self.cursor.line.min((last - old).max(1));
+            text.above.extend(block.lines);
+            if text.len() == 0 {
+                text.above.push(String::new());
                 self.empty = true;
             } else if old + new > 0 {
                 self.empty = false;
@@ -416,6 +487,8 @@ impl Editor {
                 lines: taken,
             });
         }
+        text.go(text.len());
+        self.lines = text.above;
         let last = self.last();
         self.marks.start.line = self.marks.start.line.min(last);
         self.marks.end.line = self.marks.end.line.min(last);

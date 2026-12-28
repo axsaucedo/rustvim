@@ -1,5 +1,5 @@
 """The commands behind make test, parity and record. See PROTOCOL.md and adrs/checks.md."""
-import argparse, collections, glob, hashlib, json, multiprocessing, os, random, re, subprocess, sys, time
+import argparse, collections, glob, hashlib, json, multiprocessing, os, random, re, resource, subprocess, sys, time
 import gen, nvim, patterns, stress, tui
 from compare import Engine, compare, differ, digest, show
 from nvim import HERE, ROOT, ask, esc, tokens, unesc
@@ -146,6 +146,18 @@ def our_rules():
     rules = [("a text comes back as it went in", "text " + odd + "\n" in wire("text " + odd, "state")),
              ("an empty text and one empty line are not the same", "text \n" in wire("text ", "state") and "text \\n\n" in wire("text \\n", "state")),
              ("a new text leaves nothing from the one before", "text b\n" in wire("text a", "key x", "text b", "state")),
+             ("an indent of 0 columns counts as 1", "text  a\n" in wire("text a", "indent 0 1", "key >", "key >", "state")),
+             ("a match over a line end has an entry for each line", "matches 1 1 2,2 0 1\n" in wire("text ab\\ncd\\n", "matches 1 9 b\\\\nc", "state")),
+             ("matches without a pattern and without a search are none", "matches \n" in wire("text ab", "matches 1 9", "state")),
+             ("matches change nothing", "text ab\n" in wire("text ab", "matches 1 9 b", "state") and "reg /" not in wire("text ab", "matches 1 9 b", "state")),
+             ("matches want two lines", wire("matches x").startswith("error ")),
+             ("a cursor outside the text goes to the nearest place", "cursor 2 1\n" in wire("text ab\\ncd\\n", "cursor 9 9", "state") and "cursor 1 0\n" in wire("text ab\\ncd\\n", "key j", "cursor 0 0", "state")),
+             ("a cursor inside a character goes to its start", "cursor 1 1\n" in wire("text aé\\n", "cursor 1 2", "state")),
+             ("a cursor wants two numbers", wire("cursor 1").startswith("error ")),
+             ("the two registers of the clipboard are one", "reg + v b\n" in wire("text ab", "register * b", "state") and "reg *" not in wire("text ab", "register * b", "state")),
+             ("a register set from outside is not what \"\" means", 'reg "' not in wire("text ab", "register + b", "state")),
+             ("a register wants a name and a text", wire("register").startswith("error ")),
+             ("an indent wants two numbers", wire("indent x").startswith("error ")),
              ("a state ends with a line end", wire("state").endswith("\nend\n")),
              ("an unknown line, key and escape are errors", [l[:6] for l in wire("foo", "key <Foo>", "text \\q").split("\n")] == ["error "] * 3 + [""]),
              ("every key of the protocol is known", "error" not in wire(*["key " + k for k in re.findall("<[A-Z][^>]*>", open(HERE + "/PROTOCOL.md").read()) if k != "<C-x>"], "key <lt>", "key  ", "key é"))]
@@ -156,7 +168,7 @@ def our_rules():
     for p in out:
         rules += [("the pattern item in %s is out, so /%s is an error and moves nothing" % (p, p), refused("xab ab\n", "/" + patterns.keys(p) + "<CR>") and after("xab ab\n", "/" + patterns.keys(p) + "<CR>").get("cursor") == "1 0"),
                   ("the pattern item in %s is out, so :s is an error and changes nothing" % p, refused("xab ab\n", ":s/" + patterns.keys(p) + "/X/<CR>"))]
-    rules += [("%s is an error and changes nothing" % k, refused("ab\nab\nab\n", patterns.keys(k) + "<CR>")) for k in (r":s/a/\=1/", ":s/a/b/c", ":3,1s/a/b/", ":s/a/b/x", ":9s/a/b/", r":s/\(a/b/")]
+    rules += [("%s is an error and changes nothing" % k, refused("ab\nab\nab\n", patterns.keys(k) + "<CR>")) for k in (r":s/a/\=1/", ":s/a/b/c", ":3,1s/a/b/", ":3,1d", ":g/a/w", ":g/a/normal x", ":g/a/g/b/d", ":3,1g/a/d", ":g a d", ":s/a/b/x", ":9s/a/b/", r":s/\(a/b/")]
     host = after("ab\nab\n", ":w<CR>")
     # The macro is typed while it records, so its text stands in the first line once already.
     four, says = "a\nb\nc\nd\n", "qaA!<Esc>:w<CR>:q<CR>A?<Esc>q$x"
@@ -172,6 +184,15 @@ def our_rules():
               ("a macro that calls itself around a line for the host ends", "message" in after("ab\n", "qaq" + "qaA!<Esc>:w<CR>@aq@a")),
               *[("all that %s with lines for the host does is one step of undo" % k, ENG.ask(four, says + "j" + k, [1, 1])[2].get("text") == "a!\\nb\\nc\\nd\\n") for k in ("@a", "2@a", "Vj@a")],
               ("a slow pattern ends in time", "broken" not in after("a" * 40 + "\n", r"/\(a*\)*b<CR>") and refused("a" * 40 + "\n", r"/\(a*\)*b<CR>"))]
+    # Processor time, since the machine is shared. Each takes a tenth of this. One line after the other took from 2 to 10 seconds.
+    many = 80000
+    def quick(keys, text):
+        was = resource.getrusage(resource.RUSAGE_CHILDREN)
+        out = wire("text " + "a line\\n" * many, *("key " + k for k in tokens(keys)), "state")
+        now = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return "text %s\n" % text in out and "message" not in out and now.ru_utime + now.ru_stime - was.ru_utime - was.ru_stime < 1
+    rules += [("%s on %d lines takes less than a second" % (k, many), quick(k, t)) for k, t in
+              ((":g/a/<CR>", "a line\\n" * many), (":g/a/d<CR>", ""), (":g/a/d<CR>u", "a line\\n" * many), (":g/a/d<CR>u<C-r>", ""), (":g/a/s/a/b/<CR>", "b line\\n" * many))]
     known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
     print("stress: %d fresh cases, seed %s" % (count, seed))
     return [(0, None if ok else "our rule: " + what) for what, ok in rules] + [(0, m) for m in known + bad + [None] * (count - len(bad))]

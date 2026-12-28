@@ -101,8 +101,8 @@ impl Editor {
     /// Where a screen column is in a line. As in Neovim, what it knows of the cursor's own column goes wrong here if there is no tab.
     pub(crate) fn find_column(&mut self, line: usize, column: usize, past_end: bool) -> usize {
         let text = self.line(line);
-        let col = at_column(text, column, past_end);
-        if column >= MAX || columns(text, col).0 != column {
+        let col = at_column(self.tab, text, column, past_end);
+        if column >= MAX || columns(self.tab, text, col).0 != column {
             self.seen_column = None;
         } else if char_at(text, col) != '\t'
             && let Some((_, seen)) = &mut self.seen_column
@@ -197,8 +197,11 @@ impl Editor {
         }
     }
 
-    /// Remembers the cursor for ''.
+    /// Remembers the cursor for ''. A :g does that once, and its commands not at all.
     pub(crate) fn set_jump(&mut self) {
+        if self.global.is_some() {
+            return;
+        }
         self.marks.old_jump = self.marks.jump;
         self.marks.jump = self.cursor;
         if self.jumps.len() == JUMPS {
@@ -232,8 +235,13 @@ impl Editor {
             self.jump_at -= 1;
         }
         self.jump_at = self.jump_at.checked_add_signed(by)?;
-        self.cursor = *self.jumps.get(self.jump_at)?;
-        self.cursor.line = self.cursor.line.min(self.last());
+        let to = *self.jumps.get(self.jump_at)?;
+        // A jump whose lines were deleted at the end of the text is an error, and the place in the list has moved all the same.
+        if to.line > self.last() {
+            self.error("E19: Mark has invalid line number");
+            return Some(());
+        }
+        self.cursor = to;
         self.check_cursor();
         self.want_cursor = true;
         Some(())
@@ -353,7 +361,7 @@ impl Editor {
                 Some(CHARS)
             }
             (Some('g'), 'M') => {
-                let (_, all) = columns(self.line(self.cursor.line), MAX);
+                let (_, all) = columns(self.tab, self.line(self.cursor.line), MAX);
                 self.go_to_column(if c.count > 0 && c.count <= 100 {
                     all * c.count / 100
                 } else {

@@ -32,7 +32,7 @@
 //!
 //! [`Editor::host_line`], [`Editor::message`] and [`Editor::text_changed`] tell only of the last typed key, so read them after every one,
 //! also in the middle of a paste. Everything else can be read whenever it is needed. A line number is from 1 and a column in a line is a
-//! byte offset from 0. For screen columns there is [`cells`].
+//! byte offset from 0. For screen columns there is [`Editor::cells`].
 
 mod cmdline;
 mod command;
@@ -41,6 +41,7 @@ mod insert;
 mod macros;
 mod marks;
 mod motion;
+mod number;
 mod object;
 mod operator;
 mod pattern;
@@ -58,7 +59,6 @@ use text::{MAX, Pos, columns};
 use undo::{Marks, Undo};
 
 pub use register::RegisterKind;
-pub use text::cells;
 
 /// One key as a person types it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +129,13 @@ pub struct Editor {
     /// Where CTRL-O and CTRL-I go, the oldest first, and the place in it, which is behind the end after a new jump.
     jumps: Vec<Pos>,
     jump_at: usize,
+    /// Where the cursor was when the host moved it in the middle of a command. An operator works from there, as in Neovim.
+    operator_from: Option<Pos>,
+    /// How wide a tab and one step of the indent are, and whether an indent is made of spaces only.
+    tab: usize,
+    spaces: bool,
+    /// The lines that a :g still has to visit, while one runs. 0 for a line that is gone or done.
+    global: Option<VecDeque<usize>>,
     /// How much the last motion would have taken. go forgets to say its own.
     last_shape: motion::Shape,
     /// Whether the last motion took the character under its end. Motions by line forget to say it.
@@ -201,6 +208,10 @@ impl Editor {
             seen_column: None,
             jumps: Vec::new(),
             jump_at: 0,
+            global: None,
+            operator_from: None,
+            tab: 8,
+            spaces: false,
             last_shape: motion::Shape::Chars,
             last_inclusive: false,
             marks: Marks {
@@ -357,6 +368,46 @@ impl Editor {
         }
     }
 
+    /// Sets how wide a tab character and one step of the indent are, as tabstop and shiftwidth do in Neovim, and whether indents and the
+    /// Tab key give spaces only, as expandtab does. A new editor has 8 and tabs. 0 columns count as 1.
+    pub fn set_indent_step(&mut self, columns: usize, blanks: bool) {
+        (self.tab, self.spaces) = (columns.max(1), blanks);
+        self.seen_column = None;
+    }
+
+    /// Puts the cursor on a line, from 1, and a byte of it, from 0, as a click of the mouse does. A place that does not exist becomes the
+    /// nearest one that the mode allows: the last line, the last character, or behind it while text is typed or selected, and the start
+    /// of a character for a byte inside it. j and k aim for the new column, '' stays, and an unfinished command goes on from there.
+    pub fn set_cursor(&mut self, line: usize, col: usize) {
+        if !self.typed.is_empty() && self.insert.is_none() && self.cmdline.is_none() {
+            self.operator_from.get_or_insert(self.cursor);
+        }
+        let line = line.clamp(1, self.last());
+        let text = self.line(line);
+        let most = if self.past_end() {
+            text.len()
+        } else {
+            text::before(text, text.len())
+        };
+        self.cursor = Pos {
+            line,
+            col: text::head(text, col.min(most)),
+        };
+        // While text is typed with a count, the first j or k goes by the column from before the insert, here as after any other key.
+        let counted = |i: &Insert| i.count > 1 && !i.moved;
+        self.want_cursor |= !self.insert.as_ref().is_some_and(counted);
+        self.seen_column = None;
+    }
+
+    /// Each character of a line, its combining marks included: its byte offset, its first screen column and how many columns it takes. This is
+    /// how the cursor and blocks count columns, with the width of a tab that this editor has, so a host that draws by it agrees with them.
+    pub fn cells<'a>(
+        &self,
+        line: &'a str,
+    ) -> impl Iterator<Item = (usize, usize, usize)> + use<'a> {
+        text::cells(self.tab, line)
+    }
+
     /// The command failed, so what was to come after it does not.
     fn fail(&mut self) {
         if !self.pushed.is_empty()
@@ -462,7 +513,7 @@ impl Editor {
     pub fn wanted_column(&self) -> usize {
         if self.cmdline.as_ref().and_then(|l| l.matched) == Some(true) {
             let (line, col) = self.cursor();
-            return columns(self.line(line), col).0;
+            return columns(self.tab, self.line(line), col).0;
         }
         if self.want_cursor || self.insert.as_ref().is_some_and(|i| !i.moved) {
             self.cursor_column()
@@ -524,6 +575,17 @@ impl Editor {
         self.registers.all()
     }
 
+    /// The text of a register with its line ends: whole lines end with one each. Empty if the register holds nothing. + and * are the
+    /// one register for a clipboard, which the engine never touches itself: the host reads it here and hands it on.
+    pub fn register(&self, name: char) -> String {
+        self.registers.text(name)
+    }
+
+    /// Sets a register from outside, as for a clipboard that has changed. A text with a line end at its end is whole lines.
+    pub fn set_register(&mut self, name: char, text: &str) {
+        self.registers.put(name, text);
+    }
+
     /// The keys of the command that is not finished, such as "2d for a register, a count and an operator. Empty if none is.
     pub fn unfinished_command(&self) -> String {
         self.typed.iter().map(|key| insert::name_of(*key)).collect()
@@ -583,7 +645,7 @@ impl Editor {
 
     /// While a pattern is typed Neovim sees the cursor at the start of a tab, and it goes on with that until the cursor moves.
     fn see_column(&mut self) {
-        let column = columns(self.line(self.cursor.line), self.cursor.col).0;
+        let column = columns(self.tab, self.line(self.cursor.line), self.cursor.col).0;
         self.seen_column = Some((self.cursor, column));
         self.want_cursor = true;
     }
@@ -596,7 +658,7 @@ impl Editor {
             return column;
         }
         let line = self.line(self.cursor.line);
-        let (first, after) = columns(line, self.cursor.col);
+        let (first, after) = columns(self.tab, line, self.cursor.col);
         let on_tab = line.as_bytes().get(self.cursor.col) == Some(&b'\t');
         if on_tab && self.insert.is_none() && self.visual.is_none_or(|(_, p)| p < self.cursor) {
             after - 1

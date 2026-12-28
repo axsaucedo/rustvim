@@ -1,6 +1,6 @@
 """The engine behind PROTOCOL.md, and what counts as a difference (adrs/checks.md)."""
 import hashlib, os, select, subprocess, time
-from nvim import ROOT, case_limit, esc, run
+from nvim import ROOT, SET, case_limit, esc, run, unhex
 
 ENGINE = [os.environ.get("ENGINE") or ROOT + "/target/release/replay"]
 LIMIT = 10
@@ -14,7 +14,11 @@ class Engine:
         if not self.p: self.p, self.buf = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE), b""
         self.send("text " + esc(t))
 
-    def key(self, k): self.send("key " + k)
+    def key(self, k):
+        # The text that such a line ends with is hex in the keys of a case and escaped on the wire.
+        n = 3 if k.startswith("<matches ") else 2 if k.startswith("<register ") else 0
+        if n: f = k[1:-1].split(" "); k = "<%s>" % " ".join(f[:n] + [esc(unhex(x)) for x in f[n:]] + [""] * (len(f) == n == 2))
+        self.send(k[1:-1] if k.startswith(SET) else "key " + k)
     def send(self, line): self.p.stdin.write(line.encode("utf-8", "surrogateescape") + b"\n")
 
     def state(self):
@@ -64,6 +68,8 @@ def differ(r, e):
     skip = {"cursor", "want", "visual"} if r.get("cmdline", "")[:1] in ("/", "?") else set()
     # Neovim is unsteady about the jump mark when it equals the cursor.
     if any("mark '" in s and s["mark '"] == s.get("cursor") for s in (r, e)): skip.add("mark '")
+    # Neovim cannot say by line where a pattern matches that may look over a line end.
+    if r.get("matches") == "?": skip.add("matches")
     out = []
     for k in sorted(set(r) | set(e), key=lambda k: (k not in FIRST, k)):
         x, y = r.get(k), e.get(k)

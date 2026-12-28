@@ -136,6 +136,8 @@ s	1:7
 x	1:7
 ~	1:7
 <Del>	1:7
+CTRL-A	1:1	A 7<Esc>	<C-A>
+CTRL-X	1:1	A 7<Esc>	<C-X>
 @normal 5 insert
 A	1:7		Ax<Esc>
 I	2:12		Ix<Esc>
@@ -264,6 +266,10 @@ v	1:7	d	vj
 V	1:7	d	Vw
 CTRL-V	1:7	d	<C-V>j
 @visual 6 visual
+CTRL-A	1:1	A 7<Esc>V	<C-A>
+CTRL-X	1:1	A 7<Esc>V	<C-X>
+g CTRL-A	1:1	A 7<Esc>V	g<C-A>
+g CTRL-X	1:1	A 7<Esc>V	g<C-X>
 CTRL-C	1:7	v	<C-C>
 CTRL-V	1:7	v	<C-V>
 <Esc>	1:7	v	<Esc>
@@ -331,6 +337,9 @@ CTRL-W	1:1	/be ga	<C-W>
 :&	1:1	:s/a/X/<CR>	:2&<CR>
 :&&	1:1	:s/a/X/g<CR>	:2&&<CR>
 :~	1:1	:s/a/X/<CR>/e<CR>	:~<CR>
+:d	1:1		:2,3d<CR>
+:g	1:1		:g/i/d<CR>
+:v	1:1		:v/i/d<CR>
 @text-object 4 text-object
 a"	3:26	d	a"
 a'	3:20	d	a'

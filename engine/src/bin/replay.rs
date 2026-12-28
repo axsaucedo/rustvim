@@ -8,6 +8,8 @@ fn main() -> io::Result<()> {
     let mut out = io::stdout().lock();
     let mut editor = Editor::new("");
     let mut hosts = Vec::new();
+    // What the state says about matches: the pattern, if it is not the last one, and the lines.
+    let mut asked: Option<(Option<String>, usize, usize)> = None;
     for line in io::stdin().lock().lines() {
         let line = line?;
         let (command, rest) = line.split_once(' ').unwrap_or((&line, ""));
@@ -16,6 +18,7 @@ fn main() -> io::Result<()> {
                 Some(text) => {
                     editor = Editor::new(&text);
                     hosts.clear();
+                    asked = None;
                     continue;
                 }
                 None => "the text is not UTF-8 or has an unknown escape",
@@ -32,8 +35,55 @@ fn main() -> io::Result<()> {
                 }
                 None => "unknown key",
             },
+            "indent" => match rest.split_once(' ') {
+                Some((columns, blanks)) if columns.parse::<usize>().is_ok() => {
+                    editor.set_indent_step(columns.parse().unwrap_or(8), blanks == "1");
+                    continue;
+                }
+                _ => "indent wants the columns and 0 or 1",
+            },
+            "register" => match rest
+                .split_once(' ')
+                .map(|(name, text)| (name.chars().next(), unescape(text)))
+            {
+                Some((Some(name), Some(text))) => {
+                    editor.set_register(name, &text);
+                    continue;
+                }
+                _ => "register wants a name and a text",
+            },
+            "cursor" => {
+                let mut parts = rest.split(' ').map(str::parse::<usize>);
+                match (parts.next(), parts.next()) {
+                    (Some(Ok(line)), Some(Ok(col))) => {
+                        editor.set_cursor(line, col);
+                        continue;
+                    }
+                    _ => "cursor wants a line and a byte",
+                }
+            }
+            "matches" => {
+                let mut parts = rest.splitn(3, ' ');
+                let mut number = || parts.next().and_then(|n| n.parse().ok());
+                match (number(), number(), parts.next().map(unescape)) {
+                    (Some(first), Some(last), pattern @ (None | Some(Some(_)))) => {
+                        asked = Some((pattern.flatten(), first, last));
+                        continue;
+                    }
+                    _ => "matches wants two lines and maybe a pattern",
+                }
+            }
             "state" => {
-                out.write_all(state(&editor, &hosts).as_bytes())?;
+                let mut text = state(&editor, &hosts);
+                if let Some((pattern, first, last)) = &asked {
+                    let found = editor.matches(pattern.as_deref(), *first, *last);
+                    let found: Vec<String> = found
+                        .iter()
+                        .map(|(line, from, to)| format!("{line} {from} {to}"))
+                        .collect();
+                    text.insert_str(text.len() - 4, &format!("matches {}\n", found.join(",")));
+                }
+                out.write_all(text.as_bytes())?;
                 out.flush()?;
                 continue;
             }
@@ -58,10 +108,18 @@ fn state(editor: &Editor, hosts: &[String]) -> String {
         let _ = writeln!(out, "mark {name} {line} {column}");
     }
     for (name, kind, lines) in editor.registers() {
-        let mut text = escape(&lines.join("\n"));
-        if kind == RegisterKind::Lines {
-            text.push_str("\\n");
-        }
+        // "" and ". are not registers of their own for the host, so their lines are taken as they are.
+        let own = lines.join("\n")
+            + if kind == RegisterKind::Lines {
+                "\n"
+            } else {
+                ""
+            };
+        let text = escape(&if "\".".contains(name) {
+            own
+        } else {
+            editor.register(name)
+        });
         if text.is_empty() {
             continue;
         }

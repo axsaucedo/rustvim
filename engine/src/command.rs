@@ -195,6 +195,9 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
             }
             let short = if key == Key::Delete { Some('x') } else { None };
             c.key = key;
+            if selecting && matches!(key, Key::Ctrl('a' | 'x')) {
+                (c.operator, c.whole) = (Some('+'), true);
+            }
             return match short {
                 Some(k) if !selecting => shorthand(c, k),
                 Some(_) => Parsed::Command(Command {
@@ -226,6 +229,11 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
             };
             at += 1;
             let Key::Char(next) = *next else {
+                if k == 'g' && selecting && matches!(next, Key::Ctrl('a' | 'x')) {
+                    (c.prefix, c.key) = (Some('g'), *next);
+                    (c.operator, c.whole) = (Some('+'), true);
+                    return Parsed::Command(c);
+                }
                 return Parsed::Wrong;
             };
             (c.prefix, c.key) = (Some(k), Key::Char(next));
@@ -354,6 +362,7 @@ impl Editor {
             Some(c) => self.run(c, false),
             None => self.fail(),
         }
+        self.operator_from = None;
         // One command after CTRL-O is over once the keys it put in are done.
         self.returns = self.back.is_some();
     }
@@ -375,6 +384,7 @@ impl Editor {
             (None, Key::Char('o' | 'O')) => self.open_line_command(c),
             (None, Key::Char('r')) => self.replace(c),
             (None, Key::Char('~')) => self.toggle_case(c),
+            (None, Key::Ctrl('a' | 'x')) => self.add_command(c),
             (None | Some('g'), Key::Char('J')) => self.join_command(c),
             (None | Some('g' | 'z'), Key::Char('p' | 'P'))
             | (Some('[' | ']'), Key::Char('p' | 'P')) => {
@@ -501,7 +511,7 @@ impl Editor {
             operator = 'y';
         }
         let old_want = self.want;
-        let from = self.cursor;
+        let from = self.operator_from.take().unwrap_or(self.cursor);
         let moved = if c.whole {
             let moved = self.lines_down(&c);
             self.last_shape = Shape::Lines;
@@ -656,7 +666,7 @@ impl Editor {
         span.to_line_end = self.want == MAX;
         if span.to_line_end {
             let ends = (span.start.line..=span.end.line)
-                .map(|l| crate::text::columns(self.line(l), MAX).1);
+                .map(|l| crate::text::columns(self.tab, self.line(l), MAX).1);
             span.right = ends.max().unwrap_or(0);
         }
         self.edges = (span.left, span.right);
@@ -667,7 +677,7 @@ impl Editor {
 
     /// The first and the last screen column of the character at a place.
     pub(crate) fn block_edges(&self, p: Pos) -> (usize, usize) {
-        let (first, after) = crate::text::columns(self.line(p.line), p.col);
+        let (first, after) = crate::text::columns(self.tab, self.line(p.line), p.col);
         (first, if after > first { after - 1 } else { first })
     }
 

@@ -1,5 +1,5 @@
 """Drives the terminal program on a real pty, reads its screen as a terminal would, and looks at the bytes on disk. See adrs/terminal.md."""
-import codecs, fcntl, json, os, re, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
+import atexit, codecs, fcntl, json, os, re, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
 from nvim import ROOT, tokens
 
 MODAL = ROOT + "/target/release/rustvim"
@@ -137,6 +137,13 @@ class Modal:
         return code
 
     def put_back(self): return self.term.main and self.term.modes[25] and self.term.shape == 0 and self.term.style == PLAIN and self.after == self.before
+
+
+@atexit.register
+def stop_all():
+    """However a script ends, no program that it started runs on. Without its terminal one would take a whole core."""
+    for p in Modal.started:
+        if p.poll() is None: p.kill(); p.wait()
 
 
 def path(name, data=None):

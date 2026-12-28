@@ -3,7 +3,7 @@
 use crate::command::char_of;
 use crate::insert::special_name;
 use crate::macros::keys_of;
-use crate::text::{KEY_BYTE, Pos, at_column, before, char_at, columns, len_at, width};
+use crate::text::{KEY_BYTE, Pos, at_column, before, cells, char_at, columns, len_at, width};
 use crate::{EACH, Editor, Key};
 use std::collections::BTreeMap;
 
@@ -28,20 +28,42 @@ pub(crate) struct Registers {
     named: BTreeMap<char, Register>,
     /// The register that "" means: the last one that was written.
     last: Option<char>,
+    /// What "" gives when that is one of the clipboard. A yank keeps the width of its block there, which the clipboard forgets.
+    own: Option<Register>,
     /// The keys typed in the last insert without the Esc at its end, for ". and CTRL-A.
     pub inserted: Option<Vec<Key>>,
 }
 
 /// A register that can be named behind a double quote.
 pub(crate) fn is_register(name: char) -> bool {
-    name.is_ascii_alphanumeric() || "\"-_.:/".contains(name)
+    name.is_ascii_alphanumeric() || "\"-_.:/+*".contains(name)
+}
+
+/// The name a register is kept under. The two of the clipboard are one, as on a Mac.
+fn kept_as(name: char) -> char {
+    match name {
+        '*' => '+',
+        name => name.to_ascii_lowercase(),
+    }
 }
 
 impl Registers {
     /// The register that a delete or a yank writes to.
-    fn write(&mut self, name: char, text: Register) {
-        let small = name.to_ascii_lowercase();
-        self.last = Some(small);
+    fn write(&mut self, name: char, mut text: Register) {
+        let small = kept_as(name);
+        self.last = Some(if name == '*' { name } else { small });
+        if small == '+' {
+            self.own = Some(text.clone());
+            // A clipboard has no width for a block, so it is as wide as its longest line. A tab counts as one column there.
+            if let RegisterKind::Block(_) = text.kind {
+                let wide = |l: &String| {
+                    let one = |(at, _, size)| if l.as_bytes()[at] < 128 { 1 } else { size };
+                    cells(1, l).map(one).sum()
+                };
+                let most = text.lines.iter().map(wide).max().unwrap_or(0);
+                text.kind = RegisterKind::Block(most.max(1));
+            }
+        }
         let old = self
             .named
             .get_mut(&small)
@@ -64,7 +86,7 @@ impl Registers {
 
     pub fn yank(&mut self, name: Option<char>, text: Register) {
         self.write(
-            name.filter(|n| n.is_ascii_alphanumeric() || *n == '-')
+            name.filter(|n| n.is_ascii_alphanumeric() || "-+*".contains(*n))
                 .unwrap_or('0'),
             text,
         );
@@ -133,8 +155,35 @@ impl Registers {
     }
 
     pub fn get(&self, name: Option<char>) -> Option<&Register> {
-        let name = name.filter(|n| *n != '"').or(self.last).unwrap_or('0');
-        self.named.get(&name.to_ascii_lowercase())
+        let name = name.filter(|n| *n != '"');
+        if name.is_none() && matches!(self.last, Some('+' | '*')) {
+            return self.own.as_ref();
+        }
+        let name = name.or(self.last).unwrap_or('0');
+        self.named.get(&kept_as(name))
+    }
+
+    /// Called when a command is about to use a register. As in Neovim, what the clipboard holds then takes the place of the last yank to
+    /// it, also for "".
+    pub fn fetch(&mut self, name: Option<char>) {
+        if matches!(name, Some('+' | '*')) && name == self.last {
+            self.own = self.named.get(&'+').cloned();
+        }
+    }
+
+    /// Sets a register from outside, which "" does not follow. A text that ends with a line end is whole lines.
+    pub fn put(&mut self, name: char, text: &str) {
+        let to_last = name == '"';
+        let name = Some(name).filter(|_| !to_last).or(self.last).unwrap_or('0');
+        let (kind, text) = match text.strip_suffix('\n') {
+            Some(text) => (RegisterKind::Lines, text),
+            None => (RegisterKind::Chars, text),
+        };
+        let lines = text.split('\n').map(String::from).collect();
+        self.named.insert(kept_as(name), Register { kind, lines });
+        if to_last {
+            self.fetch(Some(name));
+        }
     }
 
     pub fn set_inserted(&mut self, keys: &[Key]) {
@@ -181,6 +230,7 @@ fn last_byte(text: &str, cut: isize) -> usize {
 
 impl Editor {
     pub(crate) fn paste(&mut self, name: Option<char>, count: usize, how: Paste) {
+        self.registers.fetch(name);
         let register = self.registers.get(name).cloned();
         self.paste_text(name, register, count, how);
     }
@@ -272,12 +322,12 @@ impl Editor {
             if !self.charge(all.len().saturating_mul(last_line - line)) {
                 return self.stop();
             }
-            let column = columns(self.line(line), col).0;
+            let column = columns(self.tab, self.line(line), col).0;
             self.splice(Pos { line, col }, 0, &all);
             for line in line + 1..=last_line {
                 let text = self.line(line);
-                let col = at_column(text, column, true);
-                if columns(text, col).0 >= column {
+                let col = at_column(self.tab, text, column, true);
+                if columns(self.tab, text, col).0 >= column {
                     self.splice(Pos { line, col }, 0, &all);
                 }
             }
@@ -395,7 +445,7 @@ impl Editor {
         let line = self.cursor.line;
         self.save(line - 1, (line + lines.len() + 1).min(self.last() + 1));
         let text = self.line(line);
-        let (first, after) = columns(text, self.cursor.col);
+        let (first, after) = columns(self.tab, text, self.cursor.col);
         let step = len_at(text, self.cursor.col);
         let column = if how.before || step == 0 {
             first
@@ -413,7 +463,7 @@ impl Editor {
             let old = self.line(line + i);
             let (mut at, mut here, mut last) = (0, 0, 0);
             while here < column && at < old.len() {
-                last = width(char_at(old, at), here);
+                last = width(self.tab, char_at(old, at), here);
                 here += last;
                 at += len_at(old, at);
             }
@@ -430,7 +480,7 @@ impl Editor {
                 }
             }
             // Every tab of the block counts as a whole one, wherever it lands.
-            let cells: usize = part.chars().map(|c| width(c, 0)).sum();
+            let cells: usize = part.chars().map(|c| width(self.tab, c, 0)).sum();
             let fill = if how.no_padding {
                 0
             } else {
