@@ -2,7 +2,7 @@
 
 ## What it is
 
-This is the editing engine of Vim as a Rust library, and `rustvim`, a small terminal program that opens, edits and saves one file with it. It does motions, operators, text objects, visual mode, registers, undo, search, substitute, macros and marks. It is for whoever wants to put Vim's keys into a program of their own, and `rustvim` is there to try them. The engine is checked against Neovim 0.11.5: on 7,918 fresh cases both ended in the same state in 7,903, which is 99.81%.
+This is the editing engine of Vim as a Rust library, and `rustvim`, a small terminal program that opens, edits and saves one file with it. It does motions, operators, text objects, visual mode, registers, undo, search, substitute, macros and marks. It is for whoever wants to put Vim's keys into a program of their own, and `rustvim` is there to try them. The engine is checked against Neovim 0.11.5: on 23,750 fresh cases both ended in the same state in 23,688, which is 99.74%.
 
 ## How it is built
 
@@ -551,7 +551,7 @@ This is the one command:
 make test
 ```
 
-It takes about 75 to 90 seconds and does not need Neovim. It ends with a table in which only the patterns are not complete, 438 of 440. The line above the table names the two, `pattern 26` and `pattern 73`, which are accepted. Anything else that misses is a fault.
+It takes about 75 to 90 seconds and does not need Neovim. It ends with a table in which only two rows are not complete: the patterns, 438 of 440, and the made cases, 748 of 751. The line above the table names the five, which are accepted. Anything else that misses is a fault. Some checks are timed, so on a very busy machine one of them can fail: run it again when it is quiet.
 
 To ask Neovim about the exact thing you saw, give it the text and the keys:
 

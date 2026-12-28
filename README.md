@@ -4,7 +4,7 @@ A micro version of Neovim's editing, written in Rust: motions, operators, text o
 
 ![A short film of rustvim: a word is changed, the change is repeated with a dot, a block of three lines is changed at once, and a substitute turns a word into capitals.](docs/film.svg)
 
-On 7,918 new random cases, the engine and Neovim 0.11.5 ended in the same state in **7,903, which is 99.81%**. [How that is measured](#how-close-is-it-to-neovim).
+On 23,750 new random cases, the engine and Neovim 0.11.5 ended in the same state in **23,688, which is 99.74%**. [How that is measured](#how-close-is-it-to-neovim).
 
 ## Install
 
@@ -84,12 +84,12 @@ These are 376 of the 826 commands in Neovim's index.
 
 `make parity` makes new random texts and keys, types them key by key into a real Neovim and into the engine, and compares text, cursor, mode, registers, marks and every undo step. A case counts as a miss if any of these differs.
 
-- The number above is one run of 8,000 cases on 25 December 2026. The three runs before it gave 99.67%, 99.70% and 99.76%.
+- The number above is three runs of 8,000 cases each on 28 December 2026, with 99.71%, 99.72% and 99.79%. Cases that change nothing are not counted. The seeds are `gaps0004`, `gaps0005` and `gaps0006`, so `make parity COUNT=8000 SEED=gaps0004` types the same cases again.
 - The cases come from our own generator and hold only commands that rustvim has. It says nothing about the missing ones.
 - One command, Ctrl-R Ctrl-P in insert mode, agrees in only 92.6% of its cases, mostly because three Escapes always end insert mode here and in Neovim they do not.
-- Nine known differences are written down in [exceptions/](exceptions/README.md). They count as misses.
+- Ten kinds of difference are written down in [exceptions/](exceptions/README.md). About half of the 62 misses are of other, rarer kinds that are not described yet. All of them count as misses.
 
-`make test` replays 3,488 recorded checks without Neovim and takes about a minute and a half. All but two pass, and it names those two.
+`make test` runs 3,586 checks without Neovim and takes about a minute and a half. All but five pass, and it names those five.
 
 ```sh
 git clone https://github.com/axsaucedo/rustvim
