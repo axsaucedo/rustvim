@@ -18,6 +18,6 @@ path = "src/main.rs"
 [dependencies]
 rustvim-engine = { path = "../engine", version = "0.2.0" }
 # Without use-dev-tty a key and a new size that come at the same time are one of them lost.
-crossterm = { version = "0.29", default-features = false, features = ["events", "use-dev-tty"] }
+crossterm = { version = "0.29", default-features = false, features = ["bracketed-paste", "events", "use-dev-tty"] }
 # The version that crossterm brings.
 signal-hook = "0.3"

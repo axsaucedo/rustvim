@@ -458,7 +458,21 @@ def selection():
     m.type(":q!<CR>"); m.end()
 
 
-RULES = [opening, leaving, saving, stray, macros, screen, early, size, colours, motion, selection]
+def pasted():
+    """What a terminal sends for a paste, once it is asked to mark it."""
+    def paste(m, text): os.write(m.master, b"\x1b[200~" + text.encode() + b"\x1b[201~"); m.until(m.taken)
+    f = path("pasted", b"one\ntwo\n"); m = Modal(f); m.ready(); yield "the terminal is asked to mark a paste", bool(m.term.modes.get(2004))
+    for what, keys in (("in normal mode", ""), ("after an operator", "d"), ("while r waits", "r"), ("on selected text", "v")):
+        m.type(keys); paste(m, "xdd:wq\r")
+        yield "a paste %s changes nothing and says why" % what, m.says("insert mode") and m.term.row(0) == "one" and read(f) == b"one\ntwo\n"
+        m.type("<Esc>")
+    m.type("i"); paste(m, "a\x1bdd\r\nb\tc\rd "); m.type("<Esc>:w<CR>")
+    yield "in insert mode it is text, whatever stands in it", m.says("saved") and read(f) == b"add\nb\tc\nd one\ntwo\n"
+    m.type(":"); paste(m, "q!\rx"); yield "on the line after : its first line is typed and does not run", m.until(lambda: m.message() == ":q!") and m.settle().p.poll() is None
+    m.type("<Esc>:q<CR>"); yield "and on leaving the terminal is as it was", m.end() == 0 and m.put_back() and m.term.modes.get(2004) is False
+
+
+RULES = [opening, leaving, saving, stray, macros, pasted, screen, early, size, colours, motion, selection]
 
 
 def results():

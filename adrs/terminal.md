@@ -28,7 +28,7 @@ Lines after `:` that the engine hands over are these, and any other is an error 
 
 A save that fails, for example in a folder that may not be written, says why, keeps the text and does not leave. Saving writes into the same file, so permissions, links to it and hard links stay. That is not safe against a crash in the middle of a write, which is accepted. A missing final newline alone is no change. In a macro each of these lines acts at once, and one that fails ends the macro. Every way out ends with 0. SIGTERM and SIGHUP put the terminal back and save nothing. Text counts as unsaved when it differs from what is on disk after the last save or load, so undoing back to it is clean again.
 
-Pasted text counts as typed keys, so a paste in insert mode gets automatic indent on top of its own. That is a known limit.
+Pasted text is text and never a command. The terminal is asked to mark it (bracketed paste). In insert and replace mode it is typed, without its control characters, on the line after `:`, `/` or `?` only its first line, and anywhere else a message says that it needs insert mode. It is typed key by key, so it gets automatic indent on top of its own. That is a known limit, and so is a terminal that does not mark a paste: there it counts as typed keys.
 
 ## The text has the screen, and two rows are for the status and the message
 

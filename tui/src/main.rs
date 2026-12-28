@@ -104,6 +104,12 @@ impl Session {
                             view.follow(&self.editor);
                         }
                     }
+                    Event::Paste(text) => {
+                        for key in self.pasted(&text) {
+                            self.key(key);
+                            view.follow(&self.editor);
+                        }
+                    }
                     Event::Resize(width, height) => size = (width, height),
                     _ => {}
                 }
@@ -129,6 +135,28 @@ impl Session {
             self.editor.host_done(worked);
             self.stale |= self.editor.text_changed();
         }
+    }
+
+    /// The keys that type a pasted text. It is never a command, so where no text is typed there are none and a message says so.
+    fn pasted(&mut self, text: &str) -> Vec<Key> {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let text = match self.editor.mode() {
+            // While r waits the mode is R too, and only one character would be text.
+            "i" | "R" if !self.editor.pending() => text.as_str(),
+            // A second line would run the first one.
+            "c" => text.lines().next().unwrap_or(""),
+            _ => {
+                self.error("text is pasted in insert mode only");
+                return Vec::new();
+            }
+        };
+        text.chars()
+            .filter_map(|c| match c {
+                '\n' => Some(Key::Enter),
+                '\t' => Some(Key::Tab),
+                c => (!c.is_control()).then_some(Key::Char(c)),
+            })
+            .collect()
     }
 
     /// Whether there is something to lose. The whole text is compared, so it is asked for once a picture and not once a key.

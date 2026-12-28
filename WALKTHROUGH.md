@@ -538,7 +538,7 @@ The other keys here do nothing unless the line says otherwise.
 - **Other habits.** `ZZ`, `CTRL-Z`, folds, completion with `CTRL-N`, spelling and `gf`.
 - **On the screen.** No mouse, no syntax colours, no line numbers, no marking of all matches of a search. Long lines are cut at the edge and not wrapped.
 - **Configuration.** None at all. A tab is 8 columns wide.
-- **Paste from the terminal.** It counts as typed keys. In insert mode, indented text gets more indent on every line. In normal mode, the text runs as commands.
+- **Paste from the terminal.** It is typed key by key in insert mode, so indented text gets more indent on every line. In normal mode it changes nothing and a message says so. Only a terminal that does not mark a paste lets it run as commands.
 - **Safety in a crash.** Saving writes into the file itself. If the machine stops in the middle of it, the file can be cut short.
 
 Where the engine differs from Neovim, `exceptions` says how and why.

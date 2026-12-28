@@ -133,7 +133,7 @@ fn shown(character: &str, columns: usize) -> String {
 }
 
 /// Undoes whatever a picture and open() turned on. The unfinished picture comes first.
-const LEAVE: &str = "\x1b[?2026l\x1b[0m\x1b[0 q\x1b[?25h\x1b[?1049l";
+const LEAVE: &str = "\x1b[?2026l\x1b[0m\x1b[0 q\x1b[?25h\x1b[?2004l\x1b[?1049l";
 static TAKEN: AtomicBool = AtomicBool::new(false);
 
 /// The terminal while the program has it. Dropping it puts the terminal back.
@@ -164,7 +164,8 @@ impl Screen {
             last: Grid::new(0, 0),
             cursor: None,
         };
-        send("\x1b[?1049h")?;
+        // The second one asks the terminal to mark what is pasted.
+        send("\x1b[?1049h\x1b[?2004h")?;
         Ok(screen)
     }
 
