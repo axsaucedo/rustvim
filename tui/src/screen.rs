@@ -2,7 +2,11 @@
 
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use rustvim_engine::Editor;
+use signal_hook::{consts::SIGHUP, consts::SIGTERM, iterator::Signals};
+use std::fmt::Write as _;
+use std::io::{self, Write};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The program never changes how wide a tab is, so any editor counts the columns of a text as the one on the screen does.
 static COUNTS: LazyLock<Editor> = LazyLock::new(|| Editor::new(""));
@@ -11,10 +15,6 @@ static COUNTS: LazyLock<Editor> = LazyLock::new(|| Editor::new(""));
 pub fn cells(text: &str) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
     COUNTS.cells(text)
 }
-use signal_hook::{consts::SIGHUP, consts::SIGTERM, iterator::Signals};
-use std::fmt::Write as _;
-use std::io::{self, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 pub type Rgb = (u8, u8, u8);
 
