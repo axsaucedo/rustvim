@@ -11,7 +11,7 @@ On 23,750 new random cases, the engine and Neovim 0.11.5 ended in the same state
 You need [Rust](https://rustup.rs) 1.91 or later. It was tested with 1.95.
 
 ```sh
-cargo install --git https://github.com/axsaucedo/rustvim rustvim
+cargo install rustvim --locked
 ```
 
 That puts `rustvim` into cargo's bin folder. Or build it in a clone, where it stays in `target/release`:
@@ -48,7 +48,7 @@ rustvim try.txt
 
 ```toml
 [dependencies]
-rustvim-engine = { git = "https://github.com/axsaucedo/rustvim" }
+rustvim-engine = "0.2"
 ```
 
 ```rust
