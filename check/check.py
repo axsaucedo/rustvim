@@ -192,7 +192,7 @@ def our_rules():
         now = resource.getrusage(resource.RUSAGE_CHILDREN)
         return "text %s\n" % text in out and "message" not in out and now.ru_utime + now.ru_stime - was.ru_utime - was.ru_stime < 1
     rules += [("%s on %d lines takes less than a second" % (k, many), quick(k, t)) for k, t in
-              ((":g/a/<CR>", "a line\\n" * many), (":g/a/d<CR>", ""), (":g/a/s/a/b/<CR>", "b line\\n" * many))]
+              ((":g/a/<CR>", "a line\\n" * many), (":g/a/d<CR>", ""), (":g/a/d<CR>u", "a line\\n" * many), (":g/a/d<CR>u<C-r>", ""), (":g/a/s/a/b/<CR>", "b line\\n" * many))]
     known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
     print("stress: %d fresh cases, seed %s" % (count, seed))
     return [(0, None if ok else "our rule: " + what) for what, ok in rules] + [(0, m) for m in known + bad + [None] * (count - len(bad))]

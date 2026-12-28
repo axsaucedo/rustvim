@@ -50,6 +50,30 @@ struct Step {
     was_empty: bool,
 }
 
+/// A text cut in two at the place that was changed last, so that a change close to it moves few lines. A step can hold a change for each
+/// line of a long text.
+struct Cut {
+    above: Vec<String>,
+    /// From the last line up.
+    below: Vec<String>,
+}
+
+impl Cut {
+    fn len(&self) -> usize {
+        self.above.len() + self.below.len()
+    }
+
+    /// Cuts it behind so many lines.
+    fn go(&mut self, top: usize) {
+        while self.above.len() > top {
+            self.below.extend(self.above.pop());
+        }
+        while self.above.len() < top {
+            self.above.extend(self.below.pop());
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Undo {
     steps: Vec<Step>,
@@ -381,13 +405,14 @@ impl Editor {
         }
     }
 
-    /// Where the cursor goes for a block that is about to be swapped: the saved place if it is in it, else the first line that differs.
-    fn place_of_change(&self, block: &Block, old: usize, saved: Pos, only: bool) -> Option<Pos> {
+    /// Where the cursor goes for a block that takes the place of the old lines: the saved place if it is in it, else the first line that
+    /// differs.
+    fn place_of_change(block: &Block, old: &[String], saved: Pos, only: bool) -> Option<Pos> {
         let (top, new) = (block.top, block.lines.len());
         if (top..=top + new + 1).contains(&saved.line) {
             return Some(saved);
         }
-        let pairs = block.lines.iter().zip(&self.lines[top..top + old]);
+        let pairs = block.lines.iter().zip(old);
         let same = pairs.take_while(|(a, b)| a == b).count();
         let line = match same < new {
             true => top + same + 1,
@@ -412,24 +437,28 @@ impl Editor {
         };
         self.marks.end = Pos::default();
         let block_count = blocks.len();
+        let mut text = Cut {
+            above: std::mem::take(&mut self.lines),
+            below: Vec::new(),
+        };
         for (i, block) in blocks.into_iter().rev().enumerate() {
-            let top = block.top;
-            let bottom = block.bottom.unwrap_or(self.last() + 1);
-            if top > self.last() || top >= bottom || bottom > self.last() + 1 {
+            let (top, last) = (block.top, text.len());
+            let bottom = block.bottom.unwrap_or(last + 1);
+            if top > last || top >= bottom || bottom > last + 1 {
                 break;
             }
             let (old, new) = (bottom - top - 1, block.lines.len());
+            text.go(top);
+            let taken: Vec<String> = (0..old).filter_map(|_| text.below.pop()).collect();
             if target.is_none_or(|t| top < t.line - 1) {
                 let only = target.is_none() && i + 1 == block_count;
-                target = self
-                    .place_of_change(&block, old, saved_cursor, only)
-                    .or(target);
+                target = Self::place_of_change(&block, &taken, saved_cursor, only).or(target);
             }
             // The cursor leaves lines that go at the end of the text, and then the change is below it.
-            self.cursor.line = self.cursor.line.min((self.last() - old).max(1));
-            let taken: Vec<String> = self.lines.splice(top..top + old, block.lines).collect();
-            if self.lines.is_empty() {
-                self.lines.push(String::new());
+            self.cursor.line = self.cursor.line.min((last - old).max(1));
+            text.above.extend(block.lines);
+            if text.len() == 0 {
+                text.above.push(String::new());
                 self.empty = true;
             } else if old + new > 0 {
                 self.empty = false;
@@ -458,6 +487,8 @@ impl Editor {
                 lines: taken,
             });
         }
+        text.go(text.len());
+        self.lines = text.above;
         let last = self.last();
         self.marks.start.line = self.marks.start.line.min(last);
         self.marks.end.line = self.marks.end.line.min(last);
