@@ -99,7 +99,7 @@ These are 376 of the 826 commands in Neovim's index.
 - One command, Ctrl-R Ctrl-P in insert mode, agrees in only 92.6% of its cases, mostly because three Escapes always end insert mode here and in Neovim they do not.
 - Ten kinds of difference are written down in [exceptions/](exceptions/README.md). About half of the 62 misses are of other, rarer kinds that are not described yet. All of them count as misses.
 
-`make test` runs 3,586 checks without Neovim and takes about a minute and a half. All but five pass, and it names those five as accepted misses. A few others measure time and can fail on a busy machine.
+`make test` runs 3,605 checks without Neovim and takes about a minute and a half. All but five pass, and it names those five as accepted misses. A few others measure time and can fail on a busy machine.
 
 ```sh
 make test      # needs Rust and Python 3.11
