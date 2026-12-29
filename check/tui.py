@@ -502,8 +502,8 @@ def results():
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["record"]: record(); sys.exit()
-    bad = 0
+    bad = played = 0
     for name, rs in results():
-        fails = [m for _, m in rs if m]; bad += len(fails)
+        fails = [m for _, m in rs if m]; bad += len(fails); played += len(rs)
         print("\n".join(["FAILS  " + m for m in fails] + ["%-30s %7d %7d" % (name, len(rs), len(rs) - len(fails))]))
-    sys.exit(bool(bad))
+    sys.exit(bool(bad) or not played)

@@ -22,7 +22,8 @@ SCREEN = {"screen " + g: PY + ["check/tui.py"] for g in ["beside_neovim"] + [g._
 APART = {"holdout engine": NICE + PY + ["holdout/run.py", "--brief", *sorted(glob.glob(ROOT + "/holdout/*.json"))],
          "holdout embed": NICE + ["sh", "-c", " ".join(cargo("build", "--release", "--quiet", "--offline", "--manifest-path", "holdout/embed/Cargo.toml", "--target-dir", EMBED)) + " && " + EMBED + "/release/embed --brief"]}
 # The words are looked for in "GROUP NAME", so a part may take a check of another group too, and none is left out.
-APART_SCREEN = {"holdout screen: " + g: PY + ["holdout/tui.py", "--brief", "--only", g + " "] for g in ("saving", "files", "leaving", "screen", "look")}
+GROUPS = re.findall(r"'(\w+)': ", next(l for l in open(ROOT + "/holdout/tui.py") if l.startswith("SOURCES = ")))
+APART_SCREEN = {"holdout screen: " + g: PY + ["holdout/tui.py", "--brief", "--only", g + " "] for g in GROUPS}
 LINT = {"lint": NICE + ["make", "lint"]}
 FORMAT = {"format": NICE + ["cargo", "fmt", "--check", "--", "--color", "never"], "forbidden": NICE + PY + ["check/lint.py"]}
 
