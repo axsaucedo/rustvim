@@ -1,0 +1,86 @@
+"""Every check side by side, or with "quick" only those that belong to the files that differ from main. What each part prints is in tmp/all."""
+import glob, os, re, subprocess, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT + "/check")
+import tui
+
+COUNT, DONE = 3000, 99.5  # fresh cases against Neovim, and how many of a hundred have to agree, from adrs/checks.md
+PY = [sys.executable]
+NICE = ["nice", "-n", "10"]
+EMBED = ROOT + "/target/embed"
+
+
+def cargo(*a): return ["cargo", "--config", "build.jobs=2", *a]
+
+
+# The parts that wait for a screen measure time, so only the others give way to other work.
+ENGINE = {"replayed": NICE + PY + ["check/check.py", "test"]}
+QUICK = {"replayed": NICE + PY + ["check/check.py", "test", "--quick"]}
+PARITY = {"parity": NICE + PY + ["check/check.py", "parity", "--count", str(COUNT)]}
+SCREEN = {"screen " + g: PY + ["check/tui.py"] for g in ["beside_neovim"] + [g.__name__ for g in tui.RULES]}
+APART = {"holdout engine": NICE + PY + ["holdout/run.py", "--brief", *sorted(glob.glob(ROOT + "/holdout/*.json"))],
+         "holdout embed": NICE + ["sh", "-c", " ".join(cargo("build", "--release", "--quiet", "--offline", "--manifest-path", "holdout/embed/Cargo.toml", "--target-dir", EMBED)) + " && " + EMBED + "/release/embed --brief"]}
+# The words are looked for in "GROUP NAME", so a part may take a check of another group too, and none is left out.
+APART_SCREEN = {"holdout screen: " + g: PY + ["holdout/tui.py", "--brief", "--only", g + " "] for g in ("saving", "files", "leaving", "screen", "look")}
+LINT = {"lint": NICE + ["make", "lint"]}
+FORMAT = {"format": NICE + ["cargo", "fmt", "--check", "--", "--color", "never"], "forbidden": NICE + PY + ["check/lint.py"]}
+
+
+def changed():
+    def git(*a): return subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True, check=True).stdout.split("\n")
+    return [f for f in git("diff", "--name-only", git("merge-base", "origin/main", "HEAD")[0]) + git("ls-files", "-o", "--exclude-standard") if f]
+
+
+def belong(files):
+    def some(*starts): return any(f.startswith(starts) for f in files)
+    both = some("Cargo.", "check/all.py", "Makefile")
+    parts = dict(FORMAT) if files else {}
+    if both or some("engine/", "recorded/", "exceptions/") or any(f.startswith("check/") and f != "check/tui.py" for f in files): parts |= QUICK
+    if both or some("tui/", "check/tui.py"): parts |= SCREEN
+    if some("holdout/run.py", "holdout/embed/", "holdout/phase"): parts |= APART
+    if some("holdout/tui.py"): parts |= APART_SCREEN
+    return parts
+
+
+def red(name, code, out):
+    if code: return "exit %d" % code
+    if "\x1b" in out: return "an escape code in its output"
+    if name == "parity":
+        rate = re.search(r"^OVERALL +([\d.]+)%", out, re.M)
+        if not rate: return "it did not finish"
+        if float(rate[1]) < DONE: return "%s%% agree and not %s%%" % (rate[1], DONE)
+        # A broken command is few cases of all. By chance a row misses one of its eight or so.
+        rows = [(int(a), int(b), row) for a, b, row in re.findall(r"^ +[\d.]+% +(\d+) of (\d+) +\S+ +\S+ +(.+)$", out, re.M)]
+        broken = [row for a, b, row in rows if b >= 4 and 2 * a <= b]
+        if broken: return "half or more is wrong in " + ", ".join(broken)
+
+
+def main(quick):
+    start, old = time.time(), ROOT + "/tmp/all"
+    files = changed() if quick else []
+    parts = belong(files) if quick else {**LINT, **ENGINE, **PARITY, **SCREEN, **APART, **APART_SCREEN}
+    if not parts: return print("Nothing differs from main.")
+    os.makedirs(old, exist_ok=True)
+    for f in glob.glob(old + "/*"): os.unlink(f)
+    if subprocess.run(NICE + ["make", "build"] + ([] if quick else ["debug"]), cwd=ROOT).returncode: return 1
+    print("%4d s  built" % (time.time() - start), flush=True)
+    runs = {}
+    for name, cmd in parts.items():
+        env = {**os.environ, "JOBS": os.environ.get("JOBS", "6"), "PYTHONUNBUFFERED": "1", "ONLY": name.split()[1] if name in SCREEN else "none"}
+        log = open("%s/%s" % (old, name.replace(" ", "-").replace(":", "")), "w+", errors="surrogateescape")
+        runs[name] = (subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT), log)
+    bad = []
+    while runs:
+        for name, (p, log) in list(runs.items()):
+            if p.poll() is None: continue
+            log.seek(0); out = log.read(); del runs[name]; why = red(name, p.returncode, out)
+            print("%4d s  %s%s" % (time.time() - start, name, ": RED, " + why if why else ""), flush=True)
+            if why: bad.append(name); print(out[-3000:])
+            elif name == "parity": print("        " + re.search(r"^OVERALL.*", out, re.M)[0])
+        time.sleep(0.05)
+    print("%4d s  %s" % (time.time() - start, "RED: " + ", ".join(bad) if bad else "all %d parts are green%s" % (len(parts), ", and make all plays the rest" if quick else "")))
+    return bool(bad)
+
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:] == ["quick"]))

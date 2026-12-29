@@ -6,7 +6,7 @@ from nvim import HERE, esc, tokens
 
 DEBUG = ROOT + "/target/debug/replay"
 SECONDS, BYTES = 2, 1 << 30  # processor time for one key, and memory for one case
-JOBS = 2  # the machine is shared
+JOBS = int(os.environ.get("JOBS", 2))  # the machine is shared
 
 ACUTE, JOINER = chr(0x301), chr(0x200D)
 NAMES = [k for k in dict.fromkeys(re.findall("<[A-Z][^>]*>", open(HERE + "/PROTOCOL.md").read())) if k != "<C-x>"] + ["<C-%s>" % chr(c) for c in range(97, 123)]

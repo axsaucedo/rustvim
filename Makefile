@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build debug run look pictures test stress parity patterns record prove holdout lint count clean install start serve tests
+.PHONY: help all quick setup build debug run look pictures test stress parity patterns record prove holdout lint count clean install start serve tests
 COUNT ?= 800
 SECONDS ?= 60
 CHECK := python3 $(CURDIR)/check/check.py
@@ -29,6 +29,12 @@ pictures: build ## draw the terminal program into ./tmp/pictures, without a pers
 
 debug:
 	@$(CARGO) build --quiet
+
+quick: ## while you work: only the checks of the files that differ from main, in seconds
+	@python3 $(CURDIR)/check/all.py quick
+
+all: ## before a merge or a release: lint, every check and 3000 fresh cases against Neovim, side by side: JOBS=6
+	@python3 $(CURDIR)/check/all.py
 
 stress: debug ## random keys and huge counts on odd texts: SECONDS=60 SEED=...
 	@SEED=$(SEED) python3 $(CURDIR)/check/stress.py $(SECONDS)
