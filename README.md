@@ -19,7 +19,7 @@ That puts `rustvim` into cargo's bin folder. Or build it in a clone, where it st
 ```sh
 git clone https://github.com/axsaucedo/rustvim
 cd rustvim
-make build
+make build      # prints nothing when it worked
 ```
 
 It was built and tested on macOS only.
