@@ -33,6 +33,8 @@ Text and its final newline, mode, cursor, wanted column, registers with their ty
 
 - `check/sessions/` holds editing sessions on texts, nearly all of them real, which are in `check/texts/`.
 - `make test` replays recorded answers in about a minute and needs no Neovim. `make parity` asks live.
+- `make all` plays lint, every check and 3000 fresh cases against Neovim, and is what a merge or a release needs. Its parts run side by side, each in a process of its own: a screen check mostly waits, and each Neovim serves one process. It is red when a part fails, when fewer than 99.5% agree, or when half of a row is wrong.
+- `make quick` plays only the parts that belong to the files that differ from main, without the random stress and without Neovim. It is for the time between two keystrokes of work and replaces nothing.
 - Every check says where its answer comes from: Neovim live, Neovim recorded, the published help, or only our own rule. `make test` counts each.
 - `make prove` checks the checker: Neovim against itself, and planted faults that have to be found.
 
