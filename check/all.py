@@ -27,9 +27,13 @@ LINT = {"lint": NICE + ["make", "lint"]}
 FORMAT = {"format": NICE + ["cargo", "fmt", "--check", "--", "--color", "never"], "forbidden": NICE + PY + ["check/lint.py"]}
 
 
+def git(*a): return [f for f in subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True, check=True).stdout.split("\0") if f]
+
+
 def changed():
-    def git(*a): return subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True, check=True).stdout.split("\n")
-    return [f for f in git("diff", "--name-only", git("merge-base", "origin/main", "HEAD")[0]) + git("ls-files", "-o", "--exclude-standard") if f]
+    """Also what is not committed, and both names of a file that moved."""
+    base = git("merge-base", "origin/main", "HEAD")[0].strip()
+    return git("diff", "-z", "--name-only", "--no-renames", base) + git("ls-files", "-z", "-o", "--exclude-standard")
 
 
 # What no check of the engine or the screen reads. Any other file that is not known here plays both, so a new one is never without a check.
