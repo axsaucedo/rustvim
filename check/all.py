@@ -32,14 +32,17 @@ def changed():
     return [f for f in git("diff", "--name-only", git("merge-base", "origin/main", "HEAD")[0]) + git("ls-files", "-o", "--exclude-standard") if f]
 
 
+# What no check of the engine or the screen reads. Any other file that is not known here plays both, so a new one is never without a check.
+PROSE = ("docs/", "adrs/", ".github/copilot-instructions.md", "README.md", "WALKTHROUGH.md", "FORBIDDEN.md", "AGENTS.md", "CLAUDE.md", "LICENSE", "NOTICE", ".gitignore")
+
+
 def belong(files):
     def some(*starts): return any(f.startswith(starts) for f in files)
-    both = some("Cargo.", "check/all.py", "Makefile")
     parts = dict(FORMAT) if files else {}
-    if both or some("engine/", "recorded/", "exceptions/") or any(f.startswith("check/") and f != "check/tui.py" for f in files): parts |= QUICK
-    if both or some("tui/", "check/tui.py"): parts |= SCREEN
-    if some("holdout/run.py", "holdout/embed/", "holdout/phase"): parts |= APART
-    if some("holdout/tui.py"): parts |= APART_SCREEN
+    # The screen shows the engine, so what can change the engine's answer can change the screen.
+    if any(not f.startswith(PROSE + ("tui/", "check/tui.py", "holdout/")) for f in files): parts |= QUICK | SCREEN
+    if some("tui/", "check/tui.py"): parts |= SCREEN
+    if some("holdout/"): parts |= APART | APART_SCREEN
     return parts
 
 
