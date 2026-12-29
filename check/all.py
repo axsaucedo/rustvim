@@ -68,6 +68,8 @@ def red(name, code, out):
         rows = [(int(a), int(b), row) for a, b, row in re.findall(r"^ +[\d.]+% +(\d+) of (\d+) +\S+ +\S+ +(.+)$", out, re.M)]
         broken = [row for a, b, row in rows if b >= 4 and 2 * a <= b]
         if broken: return "half or more is wrong in " + ", ".join(broken)
+        low = [f for a, b, f in re.findall(r"^ +[\d.]+% +(\d+) of (\d+) +(\S+)$", out, re.M) if int(b) >= 20 and int(a) < 0.9 * int(b)]
+        if low: return "fewer than 90% agree in the family " + ", ".join(low)
 
 
 def stop(p):
