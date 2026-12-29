@@ -9,6 +9,6 @@ What comes from them:
 
 - The list of commands in .github/adrs/001-modal-editor-core/research/spikes/command-index/ names the keys that the index of Neovim's documentation lists (runtime/doc/index.txt, https://github.com/neovim/neovim). The documentation is under the Vim license, see ":help license".
 - The answers in recorded/ were recorded by typing keys into Neovim 0.11.5. The cases in check/help.tsv test rules that Neovim's documentation states. Their texts and keys are our own.
-- The ideas for some cases in hard.tsv, in the same folder, come from reading the names of Vim's and Neovim's tests.
+- The ideas for some cases in .github/adrs/001-modal-editor-core/research/spikes/command-index/hard.tsv come from reading the names of Vim's and Neovim's tests.
 
 Ten of the texts in check/texts/ are short excerpts of configuration files that macOS and the BSD systems ship: /etc/shells, /etc/protocols, /etc/services, /etc/rpc, /etc/man.conf and /etc/gettytab. The recorded answers in recorded/ hold them too.
