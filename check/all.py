@@ -52,6 +52,11 @@ def belong(files):
     return parts
 
 
+def stamp():
+    """When each file that a check can depend on was last written."""
+    return {f: os.path.lexists(ROOT + "/" + f) and os.lstat(ROOT + "/" + f).st_mtime_ns for f in git("ls-files", "-z", "-c", "-o", "--exclude-standard") if not f.startswith(PROSE)}
+
+
 def red(name, code, out):
     if code: return "exit %d" % code
     if "\x1b" in out: return "an escape code in its output"
@@ -72,7 +77,7 @@ def stop(p):
 
 
 def main(quick):
-    start, old = time.time(), ROOT + "/tmp/all"
+    start, old, before = time.time(), ROOT + "/tmp/all", stamp()
     files = changed() if quick else []
     parts = belong(files) if quick else {**LINT, **ENGINE, **PARITY, **SCREEN, **APART, **APART_SCREEN}
     if not parts: return print("Nothing differs from main.")
@@ -100,6 +105,8 @@ def main(quick):
             time.sleep(0.05)
     finally:
         for p, _ in runs.values(): stop(p)
+    after = stamp(); moved = [f for f in sorted(set(before) | set(after)) if before.get(f) != after.get(f)]
+    if moved: bad.append("written while this ran, so play it again: " + ", ".join(moved[:5]))
     print("%4d s  %s" % (time.time() - start, "RED: " + ", ".join(bad) if bad else "all %d parts are green%s" % (len(parts), ", and make all plays the rest" if quick else "")))
     return bool(bad)
 
