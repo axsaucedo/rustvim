@@ -1,11 +1,12 @@
 """Every check side by side, or with "quick" only those that belong to the files that differ from main. What each part prints is in tmp/all."""
-import glob, os, re, subprocess, sys, time
+import glob, os, re, signal, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT + "/check")
 import tui
 
 COUNT, DONE = 3000, 99.5  # fresh cases against Neovim, and how many of a hundred have to agree, from adrs/checks.md
+LIMIT = 900  # seconds for a part, many times what the slowest needs, since the machine is shared
 PY = [sys.executable]
 NICE = ["nice", "-n", "10"]
 EMBED = ROOT + "/target/embed"
@@ -64,6 +65,12 @@ def red(name, code, out):
         if broken: return "half or more is wrong in " + ", ".join(broken)
 
 
+def stop(p):
+    """With all that it started, since a program that hangs hears nothing of the end of its script."""
+    try: os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError): pass  # it has ended
+
+
 def main(quick):
     start, old = time.time(), ROOT + "/tmp/all"
     files = changed() if quick else []
@@ -73,20 +80,26 @@ def main(quick):
     for f in glob.glob(old + "/*"): os.unlink(f)
     if subprocess.run(NICE + ["make", "build"] + ([] if quick else ["debug"]), cwd=ROOT).returncode: return 1
     print("%4d s  built" % (time.time() - start), flush=True)
-    runs = {}
-    for name, cmd in parts.items():
-        env = {**os.environ, "JOBS": os.environ.get("JOBS", "6"), "PYTHONUNBUFFERED": "1", "ONLY": name.split()[1] if name in SCREEN else "none"}
-        log = open("%s/%s" % (old, name.replace(" ", "-").replace(":", "")), "w+", errors="surrogateescape")
-        runs[name] = (subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT), log)
-    bad = []
-    while runs:
-        for name, (p, log) in list(runs.items()):
-            if p.poll() is None: continue
-            log.seek(0); out = log.read(); del runs[name]; why = red(name, p.returncode, out)
-            print("%4d s  %s%s" % (time.time() - start, name, ": RED, " + why if why else ""), flush=True)
-            if why: bad.append(name); print(out[-3000:])
-            elif name == "parity": print("        " + re.search(r"^OVERALL.*", out, re.M)[0])
-        time.sleep(0.05)
+    for s in (signal.SIGTERM, signal.SIGHUP): signal.signal(s, lambda *_: sys.exit(1))
+    runs, bad = {}, []
+    try:
+        for name, cmd in parts.items():
+            env = {**os.environ, "JOBS": os.environ.get("JOBS", "6"), "PYTHONUNBUFFERED": "1", "ONLY": name.split()[1] if name in SCREEN else "none"}
+            log = open("%s/%s" % (old, name.replace(" ", "-").replace(":", "")), "w+", errors="backslashreplace")
+            runs[name] = (subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True), log)
+        begun = time.time()
+        while runs:
+            for name, (p, log) in list(runs.items()):
+                late = p.poll() is None
+                if late and time.time() - begun < LIMIT: continue
+                stop(p); p.wait(); log.seek(0); out = log.read(); del runs[name]
+                why = "no end after %d s" % LIMIT if late else red(name, p.returncode, out)
+                print("%4d s  %s%s" % (time.time() - start, name, ": RED, " + why if why else ""), flush=True)
+                if why: bad.append(name); print(out[-3000:])
+                elif name == "parity": print("        " + re.search(r"^OVERALL.*", out, re.M)[0])
+            time.sleep(0.05)
+    finally:
+        for p, _ in runs.values(): stop(p)
     print("%4d s  %s" % (time.time() - start, "RED: " + ", ".join(bad) if bad else "all %d parts are green%s" % (len(parts), ", and make all plays the rest" if quick else "")))
     return bool(bad)
 
