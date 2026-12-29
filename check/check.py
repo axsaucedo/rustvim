@@ -1,5 +1,5 @@
 """The commands behind make test, parity and record. See PROTOCOL.md and adrs/checks.md."""
-import argparse, collections, glob, hashlib, json, multiprocessing, os, random, re, resource, subprocess, sys, time
+import argparse, collections, contextlib, glob, hashlib, io, json, multiprocessing, os, random, re, resource, subprocess, sys, time
 import gen, nvim, patterns, stress, tui
 from compare import Engine, compare, differ, digest, show
 from nvim import HERE, ROOT, ask, esc, tokens, unesc
@@ -7,7 +7,7 @@ from nvim import HERE, ROOT, ask, esc, tokens, unesc
 RECORDED = ROOT + "/recorded/"
 SPIKE = os.path.dirname(gen.INDEX) + "/"
 NOT_BUILT = [int(p) for p in open(HERE + "/not-built").read().split()]
-JOBS = 2  # the machine is shared
+JOBS = int(os.environ.get("JOBS", 2))  # the machine is shared
 ENG = Engine()
 
 
@@ -158,7 +158,7 @@ def not_built():
     return rules
 
 
-def our_rules():
+def our_rules(quick_run=False):
     """What only PROTOCOL.md promises."""
     def wire(*lines): return subprocess.run(ENG.argv, input="\n".join(lines) + "\n", capture_output=True, text=True).stdout
     odd = "a\\\\b\\x01\\x7f é日\\n"
@@ -213,15 +213,28 @@ def our_rules():
     rules += [("%s on %d lines takes less than a second" % (k, many), quick(k, t)) for k, t in
               ((":g/a/<CR>", "a line\\n" * many), (":g/a/d<CR>", ""), (":g/a/d<CR>u", "a line\\n" * many), (":g/a/d<CR>u<C-r>", ""), (":g/a/s/a/b/<CR>", "b line\\n" * many))]
     rules += not_built()
+    rules = [(0, None if ok else "our rule: " + what) for what, ok in rules]
+    if quick_run: return rules
     known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
     print("stress: %d fresh cases, seed %s" % (count, seed))
-    return [(0, None if ok else "our rule: " + what) for what, ok in rules] + [(0, m) for m in known + bad + [None] * (count - len(bad))]
+    return rules + [(0, m) for m in known + bad + [None] * (count - len(bad))]
 
 
-def test(_):
+def test(o):
+    """The replayed checks. What they print has to be plain, so it is looked at here, where nothing has to run twice for it."""
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out): code = replayed(o.quick)
+    finally: print(out.getvalue(), end="")
+    odd = [l for l in out.getvalue().split("\n") if "\x1b" in l]
+    if odd: print("FAILS  an escape code in this output: %r" % odd[0])
+    return code or bool(odd)
+
+
+def replayed(quick_run):
     results = [("Neovim, recorded: " + n, [(c["phase"], (lambda d: d and "%s: text %s keys %s: %s" % (c["id"], esc(c["text"][:200]), c["keys"], show(d)))(
         compare(c, ENG.ask(c["text"], c["keys"], c["walk"])))) for c in recorded(n)]) for n in ("sessions", "hard", "found", "generated", "made", "patterns")]
-    results += [("the published help", list(from_help())), ("our own rule", our_rules()), *tui.results()]
+    results += [("the published help", list(from_help())), ("our own rule", our_rules(quick_run)), *([] if quick_run else tui.results())]
     bad = [m for _, rs in results for ph, m in rs if m and ph not in NOT_BUILT]
     # An accepted difference still counts as a miss below and is named on every run. It only does not stop the run.
     known = [i for f in sorted(glob.glob(ROOT + "/exceptions/*.md")) for i in re.findall(r"^- \*\*Recorded:\*\* (.*)$", open(f).read(), re.M)]
@@ -396,7 +409,7 @@ def one(o):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); s = p.add_subparsers(dest="do", required=True)
-    s.add_parser("test")
+    q = s.add_parser("test"); q.add_argument("--quick", action="store_true", help="without the random stress and without the terminal program")
     q = s.add_parser("record"); q.add_argument("only", nargs="?", help="one file of recorded/, without its ending")
     q = s.add_parser("one"); q.add_argument("text"); q.add_argument("keys")
     q = s.add_parser("parity")
