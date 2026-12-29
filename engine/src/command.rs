@@ -14,7 +14,7 @@ pub(crate) struct Command {
     pub register: Option<char>,
     /// 0 if none was given. 2d3w has 6.
     pub count: usize,
-    /// d c y < >, ~ u U for the three that change case, and on a selection also J, j for gJ, r, I and A
+    /// d c y < >, ~ u U for the three that change case, = for all that do nothing, and on a selection also J, j for gJ, r, I and A
     pub operator: Option<char>,
     /// v, V or CTRL-V between an operator and its motion
     pub force: Option<char>,
@@ -164,6 +164,8 @@ fn operator_of(c: &Command, k: char, selecting: bool) -> Option<char> {
         (None, '~' | 'u' | 'U') if selecting || c.operator == Some(k) => Some(k),
         (Some('g'), '~' | 'u' | 'U') => Some(k),
         (Some('z'), 'y') => Some('z'),
+        // = gq gw and zf are not built. They still take the keys that belong to them, and then do nothing.
+        (None, '=') | (Some('g'), 'q' | 'w') | (Some('z'), 'f') => Some('='),
         _ => None,
     }
 }
@@ -192,6 +194,15 @@ fn parse(keys: &[Key], selecting: bool, names: bool) -> Parsed {
             if key == Key::Ctrl('v') && c.operator.is_some() {
                 c.force = Some('\x16');
                 continue;
+            }
+            if key == Key::Ctrl('w') && c.operator.is_none() {
+                // Windows are not built. A count, a g and the key behind them still belong to it.
+                at += read_count(&keys[at..]).1;
+                at += (keys.get(at) == Some(&Key::Char('g'))) as usize;
+                return match keys.get(at) {
+                    None => wait(&c, true),
+                    Some(_) => Parsed::Wrong,
+                };
             }
             let short = if key == Key::Delete { Some('x') } else { None };
             c.key = key;
@@ -491,6 +502,9 @@ impl Editor {
         let Some(mut operator) = c.operator else {
             return;
         };
+        if operator == '=' {
+            return self.fail();
+        }
         if c.prefix == Some('g') && matches!(c.key, Key::Char('n' | 'N')) {
             if self.select_match(&c)
                 && let Some((mode, start)) = self.visual

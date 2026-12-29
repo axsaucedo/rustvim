@@ -139,6 +139,25 @@ def from_help():
         yield int(phase), "help tag %s: text %s keys %s: %s" % (tag, text, keys, miss) if miss else None
 
 
+def not_built():
+    """What is not built still takes the keys that belong to it: the next x is then as if nothing had been typed."""
+    def after(text, keys): return ENG.ask(text, keys, [0, 0])[0]
+    rules = []
+    lines = "ab (cd) x\nef 'gh' <b>ij</b>, k\n\nkl x\n"
+    def left(ks): return [k for k in ks if [after(lines, "majw" + k + "x").get(n) for n in ("text", "cursor", "mode", "pending")] != alone]
+    alone = [after(lines, "majwx").get(n) for n in ("text", "cursor", "mode", "pending")]
+    motions = """h j k l 0 ^ $ _ | w W b B e E ge gE gg G gj gk g_ gn { } ( ) % + - ; , n N * # fk Fe t, Te `a 'a [[ ]] [( ]) <CR> <Down> <BS> /k<CR> ?a<CR>
+        3j 2w vj Vw <C-v>j <Esc>""".split() + [a + o for a in "ia" for o in ["w", "W", "s", "p", "b", "B", "t", "(", ")", "[", "]", "{", "}", "<lt>", ">", '"', "'", "`"]]
+    for o, twice in (("=", ["="]), ("gq", ["q", "gq"]), ("gw", ["w", "gw"]), ("zf", [])):
+        bad = left([c + o + m for c in ("", "2") for m in motions + twice])
+        rules += [("%s takes its motion and does nothing%s" % (o, ", but not in " + " ".join(bad) if bad else ""), not bad)]
+        ends = [after(lines, "majw" + v + "jl" + o) for v in ("v", "V", "<C-v>")]
+        rules += [("%s on a selection ends it and changes nothing" % o, all(s.get("text") == esc(lines) and s.get("mode") == "n" for s in ends))]
+    bad = left(["<C-w>" + k for k in "s v n w W p t b h j k l H J K L T r R x c o q z d i f ] + - = _ | 5+ 10_ gf gt g] <C-w> <C-s> <Down> <Esc>".split()])
+    rules += [("CTRL-W takes its key and does nothing%s" % (", but not in " + " ".join(bad) if bad else ""), not bad)]
+    return rules
+
+
 def our_rules():
     """What only PROTOCOL.md promises."""
     def wire(*lines): return subprocess.run(ENG.argv, input="\n".join(lines) + "\n", capture_output=True, text=True).stdout
@@ -193,6 +212,7 @@ def our_rules():
         return "text %s\n" % text in out and "message" not in out and now.ru_utime + now.ru_stime - was.ru_utime - was.ru_stime < 1
     rules += [("%s on %d lines takes less than a second" % (k, many), quick(k, t)) for k, t in
               ((":g/a/<CR>", "a line\\n" * many), (":g/a/d<CR>", ""), (":g/a/d<CR>u", "a line\\n" * many), (":g/a/d<CR>u<C-r>", ""), (":g/a/s/a/b/<CR>", "b line\\n" * many))]
+    rules += not_built()
     known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
     print("stress: %d fresh cases, seed %s" % (count, seed))
     return [(0, None if ok else "our rule: " + what) for what, ok in rules] + [(0, m) for m in known + bad + [None] * (count - len(bad))]

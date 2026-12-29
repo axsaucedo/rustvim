@@ -24,6 +24,7 @@ Why: Vim's own rules are about lines, Neovim reports bytes, and the files are sm
 - Keys are fed one at a time. An unfinished command waits in the engine, and the state can be read after every key.
 - The queue knows typed keys from keys that a macro or a mapping puts in. An undo step closes only when a typed key is read, so one `u` takes back a whole macro.
 - Every command ends in ok or failed. A failed one drops the rest of the macro and its counts.
+- `=`, `gq`, `gw`, `zf` and CTRL-W are not built. They take the keys that belong to them, a motion or the key of a window, and then fail. Else those keys would run as commands and change the text.
 - Each fed key has a budget of steps. When a macro or a pattern uses it up, the engine stops, reports an error and stays usable. It ends as CTRL-C would: normal mode, the queue empty, and what was changed so far is one undo step. Nothing can hang the caller.
 - Neovim's built-in mappings (`Y`, `&`, insert CTRL-U and CTRL-W, visual `*`, `#` and `@`, `Q`) are part of the engine.
 

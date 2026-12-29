@@ -88,7 +88,7 @@ These are 376 of the 826 commands in Neovim's index.
 - Configuration, plugins, syntax colours, the mouse and the system clipboard
 - `=`, `gq` and folds
 
-**Take care:** `=`, `gq` and Ctrl-W are ignored, but the keys after them still count. So `=ip` types a `p`. `u` takes it back. Saving writes into the file itself and makes no backup, so use it on files that you have in git. Few people have used it yet: please [open an issue](https://github.com/axsaucedo/rustvim/issues) when a key does not do what your fingers expect.
+**Take care:** `=`, `gq`, `gw`, `zf` and Ctrl-W do nothing, together with the keys that belong to them, as in `=ip`. After `!` and `g?` the next keys still count, so `!ip` types a `p`. `u` takes it back. Saving writes into the file itself and makes no backup, so use it on files that you have in git. Few people have used it yet: please [open an issue](https://github.com/axsaucedo/rustvim/issues) when a key does not do what your fingers expect.
 
 ## How close is it to Neovim?
 

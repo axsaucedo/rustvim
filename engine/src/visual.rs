@@ -192,6 +192,12 @@ impl Editor {
     // --- operators ---
 
     fn operate_visual(&mut self, c: Command, operator: char, mode: char, start: Pos) {
+        if operator == '=' {
+            self.leave_visual();
+            self.check_cursor();
+            self.want_cursor = true;
+            return self.fail();
+        }
         let old_want = self.want;
         // An upper-case key takes whole lines, but in a block only the end of each line.
         let mut wide = mode;

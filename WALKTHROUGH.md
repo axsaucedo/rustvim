@@ -526,7 +526,7 @@ Only your edits should be there. The next step is a file in a git repository wit
 
 ## What is not there
 
-**Take care with three missing commands, since the keys after them still count and can change your text.** `=` is ignored, so `=ip` inserts a `p` and stays in `INSERT`. `gq` is ignored too, so `gqip` pastes. `CTRL-W s` deletes a character and starts to insert. `u` takes it back.
+**Take care with two missing commands, since the keys after them still count and can change your text.** `!` is ignored, so `!ip` inserts a `p` and stays in `INSERT`. `g?ip` does the same. `u` takes it back. `=`, `gq`, `gw`, `zf` and `CTRL-W` are missing too, but they take the keys that belong to them along, so `=ip` does nothing.
 
 The other keys here do nothing unless the line says otherwise.
 
