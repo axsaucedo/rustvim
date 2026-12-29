@@ -4,9 +4,12 @@ use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use rustvim_engine::Editor;
 use signal_hook::{consts::SIGHUP, consts::SIGTERM, iterator::Signals};
 use std::fmt::Write as _;
+use std::fs::File;
 use std::io::{self, Write};
+use std::os::fd::AsFd;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 /// The program never changes how wide a tab is, so any editor counts the columns of a text as the one on the screen does.
 static COUNTS: LazyLock<Editor> = LazyLock::new(|| Editor::new(""));
@@ -136,6 +139,9 @@ fn shown(character: &str, columns: usize) -> String {
 const LEAVE: &str = "\x1b[?2026l\x1b[0m\x1b[0 q\x1b[?25h\x1b[?2004l\x1b[?1049l";
 static TAKEN: AtomicBool = AtomicBool::new(false);
 
+/// How often it is asked whether the terminal is still there.
+const LOOK: Duration = Duration::from_millis(500);
+
 /// The terminal while the program has it. Dropping it puts the terminal back.
 pub struct Screen {
     last: Grid,
@@ -153,10 +159,17 @@ impl Screen {
         let mut signals = Signals::new([SIGTERM, SIGHUP])?;
         std::thread::spawn(move || {
             if signals.forever().next().is_some() {
-                let _no_more_pictures = io::stdout().lock();
-                put_back();
-                std::process::exit(0);
+                leave();
             }
+        });
+        // Without a controlling terminal no signal says that the terminal is gone, and crossterm then reads its end for ever.
+        // It still counts as a terminal, but not even an empty write goes through.
+        let mut terminal = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+        std::thread::spawn(move || {
+            while terminal.write(&[]).is_ok() {
+                std::thread::sleep(LOOK);
+            }
+            leave();
         });
         enable_raw_mode()?;
         TAKEN.store(true, Ordering::SeqCst);
@@ -210,6 +223,13 @@ impl Drop for Screen {
     fn drop(&mut self) {
         put_back();
     }
+}
+
+/// Ends the program from beside it, with nothing saved.
+fn leave() -> ! {
+    let _no_more_pictures = io::stdout().lock();
+    put_back();
+    std::process::exit(0);
 }
 
 /// Gives the terminal back as it was, once.
