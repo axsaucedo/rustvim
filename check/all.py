@@ -8,6 +8,7 @@ import tui
 COUNT, DONE = 3000, 99.5  # fresh cases against Neovim, and how many of a hundred have to agree, from adrs/checks.md
 LIMIT = 900  # seconds for a part, many times what the slowest needs, since the machine is shared
 PY = [sys.executable]
+os.environ.pop("CARGO_BUILD_TARGET", None)  # it would put the outside program into another folder, as in the Makefile
 NICE = ["nice", "-n", "10"]
 EMBED = ROOT + "/target/embed"
 
@@ -57,15 +58,6 @@ def stamp():
     return {f: os.path.lexists(ROOT + "/" + f) and os.lstat(ROOT + "/" + f).st_mtime_ns for f in git("ls-files", "-z", "-c", "-o", "--exclude-standard") if not f.startswith(PROSE)}
 
 
-def fresh():
-    """Cargo goes by the date of a file, so one that was moved or copied here with an old date would not be built."""
-    try: built = min(os.stat(ROOT + "/target/release/" + b).st_mtime for b in ("replay", "rustvim"))
-    except FileNotFoundError: return
-    for f in glob.glob(ROOT + "/engine/**/*.rs", recursive=True) + glob.glob(ROOT + "/tui/**/*.rs", recursive=True):
-        s = os.stat(f)
-        if s.st_mtime <= built < s.st_ctime: os.utime(f)
-
-
 def red(name, code, out):
     if code: return "exit %d" % code
     if "\x1b" in out: return "an escape code in its output"
@@ -90,7 +82,7 @@ def stop(p):
 
 
 def main(quick):
-    fresh()
+    subprocess.run(["make", "dates"], cwd=ROOT, check=True)  # before the stamp, since it writes
     start, old, before = time.time(), ROOT + "/tmp/all", stamp()
     files = changed() if quick else []
     parts = belong(files) if quick else {**LINT, **ENGINE, **PARITY, **SCREEN, **APART, **APART_SCREEN}

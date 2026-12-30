@@ -1,9 +1,13 @@
 .DEFAULT_GOAL := help
-.PHONY: help all quick setup build debug run look pictures test stress parity patterns record prove holdout lint count clean install start serve tests
+.PHONY: help all quick setup dates build debug run look pictures test stress parity patterns record prove holdout lint count clean install start serve tests
 COUNT ?= 800
 SECONDS ?= 60
 CHECK := python3 $(CURDIR)/check/check.py
 CARGO := cargo --config build.jobs=2
+# The checks ask the programs in target/, so nothing in the shell may have them built elsewhere.
+override CARGO_TARGET_DIR := $(CURDIR)/target
+export CARGO_TARGET_DIR
+unexport CARGO_BUILD_TARGET
 
 install: setup
 start serve: run
@@ -15,7 +19,12 @@ help: ## list the targets
 setup: ## look for the tools that the other targets need
 	@for t in cargo python3 git /opt/homebrew/bin/nvim; do command -v $$t || { echo "missing: $$t"; exit 1; }; done
 
-build: ## build the engine, its replay program and the terminal program
+# Cargo goes by the date of a file, so one that was moved or copied here with an old date would not be built.
+dates:
+	@cd $(CURDIR) && for b in release/replay release/rustvim debug/replay; do [ ! -e target/$$b ] || \
+	  find engine tui -name '*.rs' -newercm target/$$b ! -newer target/$$b -exec touch {} +; done
+
+build: dates ## build the engine, its replay program and the terminal program
 	@$(CARGO) build --release --quiet --bins --examples
 
 run: build ## edit a file in the terminal program: FILE=...
@@ -27,7 +36,7 @@ look: build ## open a copy of a sample file, to judge the look by
 pictures: build ## draw the terminal program into ./tmp/pictures, without a person
 	@python3 $(CURDIR)/check/pictures.py
 
-debug:
+debug: dates
 	@$(CARGO) build --quiet
 
 quick: ## while you work: only the checks of the files that differ from main, in seconds
