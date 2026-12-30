@@ -113,7 +113,8 @@ impl File {
                     .is_ok(),
                 Err(_) => false,
             };
-            if back {
+            // What went back is only the part that an earlier save had left, when that one cut the file.
+            if back && self.clean.is_some() {
                 return Err(problem(e));
             }
             self.clean = None;

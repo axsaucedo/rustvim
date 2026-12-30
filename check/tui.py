@@ -302,6 +302,7 @@ def saving():
     f = path("cut", b"one\n" * 1500); m = Modal(f, first=full); m.ready(); m.type("ix<Esc>:w<CR>")
     yield "it says so when the old text has no room either", m.says("cut short") and len(read(f)) == 4000
     m.type("u:q<CR>"); yield "the text then counts as unsaved, also after an undo", m.says("not saved, :w saves") and m.p.poll() is None
+    m.type(":w<CR>"); yield "the next :w that fails says again that the file is cut short", m.says("cut short") and len(read(f)) == 4000
     m.type("1000dd:w<CR>"); yield "and :w saves it once there is room", m.says("saved, 2000 bytes") and read(f) == b"one\n" * 500
     m.type(":q!<CR>"); m.end()
     f = path("unread", b"one\n"); m = Modal(f, first=full); m.ready(); os.chmod(f, 0o200); m.type("yy2000p:w!<CR>")
