@@ -305,6 +305,12 @@ def saving():
     m.type(":w<CR>"); yield "the next :w that fails says again that the file is cut short", m.says("cut short") and len(read(f)) == 4000
     m.type("1000dd:w<CR>"); yield "and :w saves it once there is room", m.says("saved, 2000 bytes") and read(f) == b"one\n" * 500
     m.type(":q!<CR>"); m.end()
+    f = path("repaired", b"one\n" * 1500); m = Modal(f, first=full); m.ready(); m.type("ix<Esc>:w<CR>"); m.says("cut short")
+    plain = lambda: m.until(lambda: "not saved: " in m.message() and "cut short" not in m.message())
+    path("repaired", b"theirs\n"); m.type(":w!<CR>"); kept = plain() and read(f) == b"theirs\n"; m.type(":w<CR>")
+    yield "a cut file that somebody has repaired is theirs, and :w asks", kept and m.says("changed on disk") and read(f) == b"theirs\n"
+    os.remove(f); m.type(":w<CR>"); yield "and one that they have deleted is not said to be cut short", plain() and not os.path.exists(f)
+    m.type(":q!<CR>"); m.end()
     f = path("unread", b"one\n"); m = Modal(f, first=full); m.ready(); os.chmod(f, 0o200); m.type("yy2000p:w!<CR>")
     yield "and when the old text could not be read", m.says("cut short") and m.type(":q!<CR>") and m.end() == 0
 
