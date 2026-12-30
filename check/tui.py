@@ -277,6 +277,10 @@ def saving():
     new = path("new"); m = Modal(new); m.ready(); path("new", b"somebody's\n"); m.type("ix<Esc>:w<CR>")
     yield "a new file that somebody else made is not lost", m.says("changed on disk") and read(new) == b"somebody's\n"
     m.type(":q!<CR>"); m.end()
+    new = path("newer"); m = Modal(new); m.ready(); path("newer", b"somebody's\n"); os.chmod(new, 0o200); m.type("ix<Esc>:w<CR>")
+    refused = m.says("changed on disk"); os.chmod(new, 0o600)
+    yield "nor one that cannot be read", refused and read(new) == b"somebody's\n"
+    m.type(":q!<CR>"); m.end()
     m = Modal(path("no/such/folder")); m.ready(); m.type("ix<Esc>:wq<CR>")
     yield "a save that fails says why and does not leave", m.says("not saved") and m.p.poll() is None
     m.type(":s/x/y/<CR>:foo<CR>")
