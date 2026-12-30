@@ -35,7 +35,8 @@ if not files: bad.append("no Python file was found")
 
 # make test looks at its own output.
 for cmd in (["make", "-C", ROOT, "help"], ["make", "-C", ROOT, "count"]):
-    out = subprocess.run(cmd, capture_output=True).stdout
+    ran = subprocess.run(cmd, capture_output=True); out = ran.stdout
+    if ran.returncode: bad.append("%s ends with %d" % (" ".join(cmd), ran.returncode))
     # The line itself, since a fresh seed may never print it again.
     if b"\x1b" in out: bad.append("an escape code in the output of %s: %r" % (" ".join(cmd), next(l for l in out.split(b"\n") if b"\x1b" in l)))
 
