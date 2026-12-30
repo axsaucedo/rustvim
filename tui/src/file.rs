@@ -94,8 +94,9 @@ impl File {
 
     /// Writes into the same file, so that its permissions and the links to it stay. Gives the number of bytes, or why it did not.
     pub fn save(&mut self, text: &str, over_all: bool) -> Result<usize, String> {
-        // A file that is gone holds nobody's work.
-        if !over_all && self.path.exists() && fs::read(&self.path).ok() != self.disk {
+        // A file that is gone holds nobody's work, and one that can't be read may hold somebody's.
+        let known = || fs::read(&self.path).is_ok_and(|now| Some(now) == self.disk);
+        if !over_all && self.path.exists() && !known() {
             return Err("the file changed on disk, :w! writes over it".into());
         }
         let bytes = self.bytes(text);
