@@ -64,6 +64,8 @@ def red(name, code, out):
         rate = re.search(r"^OVERALL +([\d.]+)%", out, re.M)
         if not rate: return "it did not finish"
         if float(rate[1]) < DONE: return "%s%% agree and not %s%%" % (rate[1], DONE)
+        steps = re.search(r"(\d+) of (\d+) steps agree", out)
+        if not steps or steps[1] != steps[2] or steps[2] == "0": return "real sessions: " + (steps[0] if steps else "no steps")
         # A broken command is few cases of all. By chance a row misses one of its eight or so.
         rows = [(int(a), int(b), row) for a, b, row in re.findall(r"^ +[\d.]+% +(\d+) of (\d+) +\S+ +\S+ +(.+)$", out, re.M)]
         broken = [row for a, b, row in rows if b >= 4 and 2 * a <= b]
