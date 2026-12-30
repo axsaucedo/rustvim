@@ -292,6 +292,16 @@ def saving():
     f = path("fullnew"); m = Modal(f, first=full); m.ready(); m.type("ione<Esc>yy2000p:w<CR>")
     yield "and it leaves no half of a new file", m.says("not saved") and not os.path.exists(f)
     m.type(":q!<CR>"); m.end()
+    f = path("behind"); os.symlink(f, path("ahead")); m = Modal(path("ahead"), first=full); m.ready(); m.type("ione<Esc>yy2000p:w<CR>")
+    yield "nor behind a link, which stays", m.says("not saved") and os.path.islink(path("ahead")) and not os.path.exists(f)
+    m.type(":q!<CR>"); m.end()
+    f = path("cut", b"one\n" * 1500); m = Modal(f, first=full); m.ready(); m.type("ix<Esc>:w<CR>")
+    yield "it says so when the old text has no room either", m.says("cut short") and len(read(f)) == 4000
+    m.type("u:q<CR>"); yield "the text then counts as unsaved, also after an undo", m.says("not saved, :w saves") and m.p.poll() is None
+    m.type("1000dd:w<CR>"); yield "and :w saves it once there is room", m.says("saved, 2000 bytes") and read(f) == b"one\n" * 500
+    m.type(":q!<CR>"); m.end()
+    f = path("unread", b"one\n"); m = Modal(f, first=full); m.ready(); os.chmod(f, 0o200); m.type("yy2000p:w!<CR>")
+    yield "and when the old text could not be read", m.says("cut short") and m.type(":q!<CR>") and m.end() == 0
 
 
 def stray():
