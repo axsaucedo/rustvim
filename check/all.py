@@ -1,4 +1,4 @@
-"""Every check side by side, or with "quick" only those that belong to the files that differ from main. What each part prints is in tmp/all."""
+"""The checks side by side, all but make patterns and make prove, or with "quick" only those that belong to the files that differ from main. What each part prints is in tmp/all."""
 import glob, os, re, signal, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -113,7 +113,7 @@ def main(quick):
         for p, _ in runs.values(): stop(p)
     after = stamp(); moved = [f for f in sorted(set(before) | set(after)) if before.get(f) != after.get(f)]
     if moved: bad.append("written while this ran, so play it again: " + ", ".join(moved[:5]))
-    print("%4d s  %s" % (time.time() - start, "RED: " + ", ".join(bad) if bad else "all %d parts are green%s" % (len(parts), ", and make all plays the rest" if quick else "")))
+    print("%4d s  %s" % (time.time() - start, "RED: " + ", ".join(bad) if bad else "all %d parts are green%s" % (len(parts), ", without Neovim, clippy, the documentation, the stress, and the holdout unless it differs" if quick else ", all but make patterns and make prove")))
     return bool(bad)
 
 

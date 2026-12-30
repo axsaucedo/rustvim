@@ -39,10 +39,10 @@ pictures: build ## draw the terminal program into ./tmp/pictures, without a pers
 debug: dates
 	@$(CARGO) build --quiet
 
-quick: ## while you work: only the checks of the files that differ from main, in seconds
+quick: ## while you work, in seconds: only the checks of the files that differ from main, without Neovim, clippy, the documentation, the stress, and the holdout unless it differs
 	@python3 $(CURDIR)/check/all.py quick
 
-all: ## before a merge or a release: lint, every check and 3000 fresh cases against Neovim, side by side: JOBS=6
+all: ## before a merge or a release: lint, the checks and 3000 fresh cases against Neovim, side by side, all but make patterns and make prove: JOBS=6
 	@python3 $(CURDIR)/check/all.py
 
 stress: debug ## random keys and huge counts on odd texts: SECONDS=60 SEED=...
