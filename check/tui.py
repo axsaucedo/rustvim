@@ -1,5 +1,5 @@
 """Drives the terminal program on a real pty, reads its screen as a terminal would, and looks at the bytes on disk. See adrs/terminal.md."""
-import atexit, codecs, fcntl, json, os, re, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
+import atexit, codecs, fcntl, json, os, re, resource, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
 from nvim import ROOT, tokens
 
 MODAL = ROOT + "/target/release/rustvim"
@@ -80,11 +80,11 @@ class Modal:
     """The program on a pty. It is no controlling terminal, so the program cannot reach the one of whoever runs the checks."""
     started = []
 
-    def __init__(self, *args, size=(80, 24), env={}, argv=None):
+    def __init__(self, *args, size=(80, 24), env={}, argv=None, first=None):
         self.master, self.slave = os.openpty()
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0))
         self.before, self.term, self.raw = termios.tcgetattr(self.slave), Term(*size), b""
-        self.p = subprocess.Popen([argv or MODAL, *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, start_new_session=True, cwd=DIR,
+        self.p = subprocess.Popen([argv or MODAL, *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, start_new_session=True, cwd=DIR, preexec_fn=first,
                                   env={"TERM": "xterm-256color", "PATH": "/nonexistent", "HOME": DIR, **env})
         self.started.append(self.p)
 
@@ -277,11 +277,42 @@ def saving():
     new = path("new"); m = Modal(new); m.ready(); path("new", b"somebody's\n"); m.type("ix<Esc>:w<CR>")
     yield "a new file that somebody else made is not lost", m.says("changed on disk") and read(new) == b"somebody's\n"
     m.type(":q!<CR>"); m.end()
+    new = path("newer"); m = Modal(new); m.ready(); path("newer", b"somebody's\n"); os.chmod(new, 0o200); m.type("ix<Esc>:w<CR>")
+    refused = m.says("changed on disk"); os.chmod(new, 0o600)
+    yield "nor one that cannot be read", refused and read(new) == b"somebody's\n"
+    m.type(":q!<CR>"); m.end()
     m = Modal(path("no/such/folder")); m.ready(); m.type("ix<Esc>:wq<CR>")
     yield "a save that fails says why and does not leave", m.says("not saved") and m.p.poll() is None
     m.type(":s/x/y/<CR>:foo<CR>")
     yield "an unknown line is an error", m.says("foo") and m.term.row(0) == "y"
     m.type(":q!<CR>"); m.end()
+    # A limit on the size of a file stands in for a full disk: it stops the write in the middle, too.
+    def full(): signal.signal(signal.SIGXFSZ, signal.SIG_IGN); resource.setrlimit(resource.RLIMIT_FSIZE, (4000, 4000))
+    old = b"one\n" * 500; f = path("full", old); m = Modal(f, first=full); m.ready(); m.type("yyG2000p:w<CR>")
+    yield "a save that the disk has no room for leaves the file as it was", m.says("not saved") and read(f) == old
+    m.type("uix<Esc>:w<CR>")
+    yield "and the next one that fits is taken", m.says("saved, ") and len(read(f)) == len(old) + 1
+    m.type(":q!<CR>"); m.end()
+    f = path("fullnew"); m = Modal(f, first=full); m.ready(); m.type("ione<Esc>yy2000p:w<CR>")
+    yield "and it leaves no half of a new file", m.says("not saved") and not os.path.exists(f)
+    m.type(":q!<CR>"); m.end()
+    f = path("behind"); os.symlink(f, path("ahead")); m = Modal(path("ahead"), first=full); m.ready(); m.type("ione<Esc>yy2000p:w<CR>")
+    yield "nor behind a link, which stays", m.says("not saved") and os.path.islink(path("ahead")) and not os.path.exists(f)
+    m.type(":q!<CR>"); m.end()
+    f = path("cut", b"one\n" * 1500); m = Modal(f, first=full); m.ready(); m.type("ix<Esc>:w<CR>")
+    yield "it says so when the old text has no room either", m.says("cut short") and len(read(f)) == 4000
+    m.type("u:q<CR>"); yield "the text then counts as unsaved, also after an undo", m.says("not saved, :w saves") and m.p.poll() is None
+    m.type(":w<CR>"); yield "the next :w that fails says again that the file is cut short", m.says("cut short") and len(read(f)) == 4000
+    m.type("1000dd:w<CR>"); yield "and :w saves it once there is room", m.says("saved, 2000 bytes") and read(f) == b"one\n" * 500
+    m.type(":q!<CR>"); m.end()
+    f = path("repaired", b"one\n" * 1500); m = Modal(f, first=full); m.ready(); m.type("ix<Esc>:w<CR>"); m.says("cut short")
+    plain = lambda: m.until(lambda: "not saved: " in m.message() and "cut short" not in m.message())
+    path("repaired", b"theirs\n"); m.type(":w!<CR>"); kept = plain() and read(f) == b"theirs\n"; m.type(":w<CR>")
+    yield "a cut file that somebody has repaired is theirs, and :w asks", kept and m.says("changed on disk") and read(f) == b"theirs\n"
+    os.remove(f); m.type(":w<CR>"); yield "and one that they have deleted is not said to be cut short", plain() and not os.path.exists(f)
+    m.type(":q!<CR>"); m.end()
+    f = path("unread", b"one\n"); m = Modal(f, first=full); m.ready(); os.chmod(f, 0o200); m.type("yy2000p:w!<CR>")
+    yield "and when the old text could not be read", m.says("cut short") and m.type(":q!<CR>") and m.end() == 0
 
 
 def stray():
