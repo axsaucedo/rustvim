@@ -19,7 +19,7 @@ help: ## list the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
 setup: ## look for the tools that the other targets need
-	@for t in cargo python3 git /opt/homebrew/bin/nvim; do command -v $$t || { echo "missing: $$t"; exit 1; }; done
+	@for t in cargo python3 git "$${NVIM:-/opt/homebrew/bin/nvim}"; do command -v $$t || { echo "missing: $$t"; exit 1; }; done
 
 # Cargo goes by the date of a file, so one that was moved or copied here with an old date would not be built.
 dates:
