@@ -103,7 +103,7 @@ def main(quick):
     runs, bad = {}, []
     try:
         for name, cmd in parts.items():
-            env = {**os.environ, "JOBS": os.environ.get("JOBS", "6"), "PYTHONUNBUFFERED": "1", "ONLY": name.split()[1] if name in SCREEN else "none"}
+            env = {**os.environ, "JOBS": os.environ.get("JOBS", "6"), "PYTHONUNBUFFERED": "1", "ONLY": name.split()[1] if name in SCREEN else "none", "ENGINE": ""}  # else check/compare.py would ask that engine and not the built one
             log = open("%s/%s" % (old, name.replace(" ", "-").replace(":", "")), "w+", errors="backslashreplace")
             runs[name] = (subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True), log)
         begun = time.time()
