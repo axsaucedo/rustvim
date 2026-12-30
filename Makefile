@@ -48,8 +48,8 @@ all: ## when a change is nearly done: lint, the checks and 3000 fresh cases agai
 	@$(PY) $(CURDIR)/check/all.py
 
 # In test-all is every check there is: all that make all plays, with make test, make lint, make holdout and 3000 cases of make parity,
-# and what else is started by hand: make patterns, make prove, make stress for 60 s, the holdout's checks asked of Neovim, its emulator
-# against Neovim, and its planted faults. What waits for a screen measures time, so it comes last, one after the other. Not in it, since
+# and what else is started by hand: make patterns, make prove, make stress for 60 s, the holdout's checks asked of Neovim, for
+# the engine and for the screen, its emulator against Neovim, and its planted faults. What waits for a screen measures time, so it comes last, one after the other. Not in it, since
 # they check nothing here: make record (writes the recorded answers), make pictures and docs/walkthrough/render.py (draw), make count,
 # and .github/adrs/*/research (compared Vim with Neovim before there was an engine).
 test-all: setup ## every check there is, needed before a merge or a release, about 20 minutes: JOBS=4 parts at once
