@@ -25,6 +25,7 @@ APART = {"holdout engine": NICE + PY + ["holdout/run.py", "--brief", *sorted(glo
          "holdout embed": NICE + ["sh", "-c", " ".join(cargo("build", "--release", "--quiet", "--offline", "--manifest-path", "holdout/embed/Cargo.toml", "--target-dir", EMBED)) + " && " + EMBED + "/release/embed --brief"]}
 # The words are looked for in "GROUP NAME", so a part may take a check of another group too, and none is left out.
 GROUPS = re.findall(r"'(\w+)': ", next(l for l in open(ROOT + "/holdout/tui.py") if l.startswith("SOURCES = ")))
+if not GROUPS: sys.exit("no group of the screen checks was found in holdout/tui.py")
 APART_SCREEN = {"holdout screen: " + g: PY + ["holdout/tui.py", "--brief", "--only", g + " "] for g in GROUPS}
 # What make all leaves out. Those of REST_SCREEN are timed as the screens are.
 REST = {"patterns": NICE + PY + ["check/check.py", "patterns", "--count", str(COUNT)], "prove": NICE + PY + ["check/prove.py"], "stress": NICE + PY + ["check/stress.py", "60"],
