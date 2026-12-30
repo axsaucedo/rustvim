@@ -99,7 +99,26 @@ impl File {
             return Err("the file changed on disk, :w! writes over it".into());
         }
         let bytes = self.bytes(text);
-        fs::write(&self.path, &bytes).map_err(|e| format!("not saved: {e}"))?;
+        let new = matches!(fs::metadata(&self.path), Err(e) if e.kind() == ErrorKind::NotFound);
+        let old = fs::read(&self.path).ok();
+        if let Err(e) = fs::write(&self.path, &bytes) {
+            // A full disk stops the write in the middle, when the old text is gone already. So that goes back.
+            let back = match &old {
+                Some(old) => {
+                    fs::read(&self.path).is_ok_and(|now| now == *old)
+                        || fs::write(&self.path, old).is_ok()
+                }
+                None => !new || !self.path.exists() || fs::remove_file(&self.path).is_ok(),
+            };
+            return Err(format!(
+                "not saved: {e}{}",
+                if back {
+                    ""
+                } else {
+                    ", and the file on disk is cut short"
+                }
+            ));
+        }
         self.clean.clone_from(&bytes);
         self.disk = Some(bytes);
         Ok(self.clean.len())
