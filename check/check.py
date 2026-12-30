@@ -189,6 +189,10 @@ def our_rules(quick_run=False):
                   ("the pattern item in %s is out, so :s is an error and changes nothing" % p, refused("xab ab\n", ":s/" + patterns.keys(p) + "/X/<CR>"))]
     rules += [("%s is an error and changes nothing" % k, refused("ab\nab\nab\n", patterns.keys(k) + "<CR>")) for k in (r":s/a/\=1/", ":s/a/b/c", ":3,1s/a/b/", ":3,1d", ":g/a/w", ":g/a/normal x", ":g/a/g/b/d", ":3,1g/a/d", ":g a d", ":s/a/b/x", ":9s/a/b/", r":s/\(a/b/")]
     host = after("ab\nab\n", ":w<CR>")
+    def long_line(then):
+        """It stops in the middle, so there are both kinds of word, and what it has not reached is still there."""
+        s = after("ab" * 20000 + "\n", ":s/a/xx/g<CR>" + then); text = s.get("text", "")
+        return text == "ab" * 20000 + "\\n" if then else "message" in s and "xxb" in text and text.replace("xx", "a") == "ab" * 20000 + "\\n"
     # The macro is typed while it records, so its text stands in the first line once already.
     four, says = "a\nb\nc\nd\n", "qaA!<Esc>:w<CR>:q<CR>A?<Esc>q$x"
     rules += [("a line for the host is handed over", host.get("host") == "w" and "message" not in host),
@@ -202,6 +206,8 @@ def our_rules(quick_run=False):
               ("what stands behind a line for the host is played", after(four, says + "jVj@a").get("text") == "a!\\nb!?\\nc!?\\nd\\n"),
               ("a macro that calls itself around a line for the host ends", "message" in after("ab\n", "qaq" + "qaA!<Esc>:w<CR>@aq@a")),
               *[("all that %s with lines for the host does is one step of undo" % k, ENG.ask(four, says + "j" + k, [1, 1])[2].get("text") == "a!\\nb\\nc\\nd\\n") for k in ("@a", "2@a", "Vj@a")],
+              ("the last 1000 steps can be undone", "text %s\n" % ("a" * 1100) in wire("text " + "a" * 1200, *["key x"] * 1100, *["key " + k for k in "2000u"], "state")),
+              ("a substitute that takes too long loses nothing of the line, and u takes it back", long_line("") and long_line("u")),
               ("a slow pattern ends in time", "broken" not in after("a" * 40 + "\n", r"/\(a*\)*b<CR>") and refused("a" * 40 + "\n", r"/\(a*\)*b<CR>"))]
     # Processor time, since the machine is shared. Each takes a tenth of this. One line after the other took from 2 to 10 seconds.
     many = 80000

@@ -229,6 +229,8 @@ def opening():
         m = Modal(f); code = m.end()
         yield "%s is refused with 1 before the screen changes" % what, code == 1 and b"\x1b" not in m.raw and m.raw.count(b"\n") == 1
     os.chmod(locked, 0o600)
+    os.makedirs(DIR + "/shut", exist_ok=True); inside = path("shut/inside", b"x\n"); os.chmod(DIR + "/shut", 0); m = Modal(inside); code = m.end(); os.chmod(DIR + "/shut", 0o700)
+    yield "so is one in a folder that may not be read, which does not open as a new file", code == 1 and b"\x1b" not in m.raw and m.raw.count(b"\n") == 1
     yield "a file that is not UTF-8 is left alone", read(bad) == b"caf\xe9\n"
 
 
@@ -264,6 +266,7 @@ def saving():
     yield ":w refuses when the file changed on disk", m.says("changed on disk") and read(f) == b"other\n"
     m.type(":wq<CR>"); refused = m.says("changed on disk")
     yield ":wq does not leave then", refused and m.p.poll() is None
+    yield "nor does :x, and it writes over nothing", m.type(":x<CR>").settle().p.poll() is None and read(f) == b"other\n"
     m.type(":w!<CR>")
     yield ":w! writes over it", m.says("saved") and read(f) == b"ne\n"
     os.chmod(f, 0o444); m.type("x:w!<CR>")
@@ -286,6 +289,17 @@ def saving():
     m.type(":s/x/y/<CR>:foo<CR>")
     yield "an unknown line is an error", m.says("foo") and m.term.row(0) == "y"
     m.type(":q!<CR>"); m.end()
+    f = path("same", b"one\n"); m = Modal(f); m.ready(); m.type("rx:q<CR>")
+    yield "a change that leaves the length as it is counts as one", m.says("not saved, :w saves") and m.p.poll() is None
+    path("same", b"two\n"); m.type(":w<CR>")
+    yield "also when somebody else made it", m.says("changed on disk") and read(f) == b"two\n"
+    m.type(":q!<CR>"); m.end()
+    f = path("gone", b"one\n"); m = Modal(f); m.ready(); m.type("x:w other<CR>")
+    yield ":w with a name behind it is refused, and saves nothing", m.says("no such command") and read(f) == b"one\n" and not os.path.exists(path("other"))
+    os.remove(f); m.type(":w<CR>")
+    yield "a file that somebody has deleted is made again, with the whole text", m.says("saved, 3 bytes") and read(f) == b"ne\n"
+    os.write(m.master, b"ix\x1b:wq\r")
+    yield "keys that come together with an Escape are commands and no text", m.end() == 0 and read(f) == b"xne\n"
     # A limit on the size of a file stands in for a full disk: it stops the write in the middle, too.
     def full(): signal.signal(signal.SIGXFSZ, signal.SIG_IGN); resource.setrlimit(resource.RLIMIT_FSIZE, (4000, 4000))
     old = b"one\n" * 500; f = path("full", old); m = Modal(f, first=full); m.ready(); m.type("yyG2000p:w<CR>")
@@ -502,6 +516,8 @@ def pasted():
         m.type("<Esc>")
     m.type("i"); paste(m, "a\x1bdd\r\nb\tc\rd "); m.type("<Esc>:w<CR>")
     yield "in insert mode it is text, whatever stands in it", m.says("saved") and read(f) == b"add\nb\tc\nd one\ntwo\n"
+    m.type("gg0R"); paste(m, "zz"); m.type("<Esc>:w<CR>")
+    yield "and in replace mode it replaces", m.until(lambda: read(f) == b"zzd\nb\tc\nd one\ntwo\n")
     m.type(":"); paste(m, "q!\rx"); yield "on the line after : its first line is typed and does not run", m.until(lambda: m.message() == ":q!") and m.settle().p.poll() is None
     m.type("<Esc>:q<CR>"); yield "and on leaving the terminal is as it was", m.end() == 0 and m.put_back() and m.term.modes.get(2004) is False
 
