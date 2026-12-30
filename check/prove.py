@@ -33,12 +33,13 @@ def fresh(ids):
 
 
 def against(a, b):
-    """How many of the cases that both answered agree, and those that do not."""
+    """How many of the cases that both answered agree, and those that do not. None at all is no answer."""
     ids = [i for i in b if b[i] and "states" in a[i]]
     return len(ids), [(i, d) for i in ids for d in [compare(a[i], b[i])] if d]
 
 
 def report(what, total, wrong, ok):
+    ok = ok and total > 0
     print("%s  %s: %d of %d agree" % ("ok   " if ok else "FAILS", what, total - len(wrong), total), flush=True)
     if not ok:
         for i, d in wrong[:10]: print("       text %s keys %s: %s" % (nvim.esc(make(i)[0]), make(i)[1], show(d)))
