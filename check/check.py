@@ -217,7 +217,7 @@ def our_rules(quick_run=False):
     if quick_run: return rules
     known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
     print("stress: %d fresh cases, seed %s" % (count, seed))
-    return rules + [(0, m) for m in known + bad + [None] * (count - len(bad))]
+    return rules + [(0, m) for m in known + bad + [None] * (count - len(bad)) + ([] if count else ["stress: no fresh case was played"])]
 
 
 def test(o):
