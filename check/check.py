@@ -236,6 +236,7 @@ def replayed(quick_run):
         compare(c, ENG.ask(c["text"], c["keys"], c["walk"])))) for c in recorded(n)]) for n in ("sessions", "hard", "found", "generated", "made", "patterns")]
     results += [("the published help", list(from_help())), ("our own rule", our_rules(quick_run)), *([] if quick_run else tui.results())]
     bad = [m for _, rs in results for ph, m in rs if m and ph not in NOT_BUILT]
+    bad += ["no check left in: " + name for name, rs in results if not rs and "terminal" not in name]  # ONLY can leave out the terminal's
     # An accepted difference still counts as a miss below and is named on every run. It only does not stop the run.
     known = [i for f in sorted(glob.glob(ROOT + "/exceptions/*.md")) for i in re.findall(r"^- \*\*Recorded:\*\* (.*)$", open(f).read(), re.M)]
     still = [i for i in known if any(m.startswith(i + ":") for m in bad)]
