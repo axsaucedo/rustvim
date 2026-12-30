@@ -32,6 +32,8 @@ for f in files:
     try: compile(open(ROOT + "/" + f).read(), f, "exec")
     except SyntaxError as e: bad.append("%s:%s cannot be read: %s" % (f, e.lineno, e.msg))
 if not files: bad.append("no Python file was found")
+# make lint plays the example of the documentation, and cargo is green when there is none.
+if "//! ```" not in open(ROOT + "/engine/src/lib.rs").read(): bad.append("no example in the documentation of the engine")
 
 # make test looks at its own output.
 for cmd in (["make", "-C", ROOT, "help"], ["make", "-C", ROOT, "count"]):
