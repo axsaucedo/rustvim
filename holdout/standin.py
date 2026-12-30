@@ -3,7 +3,6 @@
 import codecs, fcntl, json, os, select, signal, struct, sys, termios, time, tty
 
 import run
-import tui
 from tui import AMBER, BLUE, BRIGHT, GREEN, GROUND, NEON, NEON_GROUND, PINK, PURPLE, RED, SELECTED, cells
 
 FAULT = os.environ.get('FAULT', '')

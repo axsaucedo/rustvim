@@ -72,11 +72,13 @@ holdout: build ## more checks, written apart from the code: the engine, the term
 	  perl -e 'alarm 300; exec @ARGV' $(CARGO) build --release --quiet --offline --manifest-path $(CURDIR)/holdout/embed/Cargo.toml --target-dir $(EMBED) && \
 	  perl -e 'alarm 30; exec @ARGV' $(EMBED)/release/embed --brief && exit $$((engine + tui))
 
-lint: build debug ## format, clippy, the documentation and its example, FORBIDDEN.md, and no escape codes in plain output
+lint: build debug ## format, clippy, the documentation and its example, the outside program of the holdout, FORBIDDEN.md, and no escape codes in plain output
 	@$(CARGO) fmt --check -- --color never
 	@$(CARGO) clippy --quiet --all-targets -- -D warnings
 	@RUSTDOCFLAGS='-D warnings' $(CARGO) doc --quiet --no-deps -p rustvim-engine
 	@$(CARGO) test --quiet --doc -p rustvim-engine
+	@$(CARGO) fmt --check --manifest-path $(CURDIR)/holdout/embed/Cargo.toml -- --color never
+	@$(CARGO) clippy --quiet --offline --manifest-path $(CURDIR)/holdout/embed/Cargo.toml --target-dir $(EMBED) -- -D warnings
 	@$(PY) $(CURDIR)/check/lint.py
 
 clean: ## remove what was built, but not ./tmp, where your practice files are
