@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help all quick setup dates build debug run look pictures test stress parity patterns record prove holdout lint count clean install start serve tests
+.PHONY: help all test-all quick setup dates build debug run look pictures test stress parity patterns record prove holdout lint count clean install start serve tests
 COUNT ?= 800
 SECONDS ?= 60
 # python3 can be a script that looks for the real one on each call, so that is asked once, and only by a target that needs it.
@@ -44,8 +44,16 @@ debug: dates
 quick: ## while you work, in seconds: only the checks of the files that differ from main, without Neovim, clippy, the documentation, the stress, and the holdout unless it differs
 	@$(PY) $(CURDIR)/check/all.py quick
 
-all: ## before a merge or a release: lint, the checks and 3000 fresh cases against Neovim, side by side, all but make patterns and make prove: JOBS=6
+all: ## when a change is nearly done: lint, the checks and 3000 fresh cases against Neovim, side by side: JOBS=6
 	@$(PY) $(CURDIR)/check/all.py
+
+# In test-all is every check there is: all that make all plays, with make test, make lint, make holdout and 3000 cases of make parity,
+# and what else is started by hand: make patterns, make prove, make stress for 60 s, the holdout's checks asked of Neovim, its emulator
+# against Neovim, and its planted faults. What waits for a screen measures time, so it comes last, one after the other. Not in it, since
+# they check nothing here: make record (writes the recorded answers), make pictures and docs/walkthrough/render.py (draw), make count,
+# and .github/adrs/*/research (compared Vim with Neovim before there was an engine).
+test-all: setup ## every check there is, needed before a merge or a release, about 20 minutes: JOBS=4 parts at once
+	@$(PY) $(CURDIR)/check/all.py test-all
 
 stress: debug ## random keys and huge counts on odd texts: SECONDS=60 SEED=...
 	@SEED=$(SEED) $(PY) $(CURDIR)/check/stress.py $(SECONDS)
