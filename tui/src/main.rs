@@ -79,8 +79,10 @@ struct Session {
     base: u64,
     /// The kept words that :recover showed last: where they lie and what they say.
     shown: Option<(PathBuf, Vec<u8>)>,
-    /// Whether the text is still exactly those.
+    /// Whether the text is still exactly those, and they still lie there.
     as_shown: bool,
+    /// The one kept text that a line on the screen was about, which is the only one that :forget may delete.
+    named: Option<PathBuf>,
     /// Whether words were handed over and nobody asked yet how that went.
     handed: bool,
     done: bool,
@@ -111,6 +113,10 @@ impl Session {
             stale: false,
             shown: None,
             as_shown: false,
+            named: match &old[..] {
+                [one] => Some(one.path.clone()),
+                _ => None,
+            },
             handed: false,
             done: false,
         }
@@ -217,11 +223,13 @@ impl Session {
     /// Whether there is something to lose, which is then handed over to be kept. The whole text is compared, so it is asked for once a
     /// picture and not once a key.
     fn changed(&mut self) -> bool {
-        if std::mem::take(&mut self.stale) {
+        let there = |(path, _): &(PathBuf, Vec<u8>)| path.exists();
+        let gone = self.as_shown && !self.shown.as_ref().is_some_and(there);
+        if std::mem::take(&mut self.stale) || gone {
             let words = self.file.unsaved(&self.editor.text());
             self.changed = words.is_some();
-            let shown = self.shown.as_ref().map(|(_, words)| words);
-            self.as_shown = self.changed && words.as_ref() == shown;
+            let shown = self.shown.as_ref().filter(|shown| there(shown));
+            self.as_shown = self.changed && words.as_ref() == shown.map(|(_, words)| words);
             // What was shown lies there already.
             kept::give(self.base, words.filter(|_| !self.as_shown));
             self.handed = true;
@@ -259,7 +267,7 @@ impl Session {
     /// Puts kept words on the screen, the newest first and with each call the ones before. Nothing on disk changes.
     fn recover(&mut self) -> bool {
         if self.changed() && !self.as_shown {
-            return self.error("not saved, :w or u first, since :recover takes another text");
+            return self.error("not saved, :w or :q! first, since :recover takes another text");
         }
         let (old, _) = kept::others(None);
         let before = old.iter().position(|o| self.is_shown(o));
@@ -284,6 +292,7 @@ impl Session {
                 old.len()
             ))
         });
+        self.named = Some(one.path.clone());
         self.shown = Some((one.path.clone(), words));
         self.stale = true;
         true
@@ -295,30 +304,29 @@ impl Session {
             .is_some_and(|(path, _)| *path == old.path)
     }
 
-    /// Deletes the kept words that were shown last, or the only ones.
+    /// Deletes the kept words that were shown last, or those that the line at the start was about. Any other might be unseen.
     fn forget(&mut self) -> bool {
         let (old, _) = kept::others(None);
-        let one = match (old.iter().find(|o| self.is_shown(o)), &old[..]) {
-            (Some(one), _) | (None, [one]) => one,
-            (None, []) => return self.error("no unsaved words are kept for this page"),
-            _ => {
-                let why = format!(
-                    "there are {} texts, :recover shows which one goes",
-                    old.len()
-                );
-                return self.error(&why);
-            }
+        let one = old.iter().find(|o| self.named.as_ref() == Some(&o.path));
+        let Some(one) = one else {
+            return self.error(&match old.len() {
+                0 => "no unsaved words are kept for this page".into(),
+                n => format!("{n} kept, :recover shows which one goes"),
+            });
         };
+        let left = old.len() - 1;
         if let Err(why) = one.delete() {
             return self.error(&format!("the kept words are still there: {why}"));
         }
-        let more = match old.len() - 1 {
+        let more = match left {
             0 => String::new(),
+            n if self.changed() => format!(", {n} more, :w or :q! first and then :recover"),
             n => format!(", {n} more, :recover shows the next"),
         };
         self.message = Some(Message::Info(format!("the kept words are deleted{more}")));
         // If they are on the screen, they are unsaved words of this program now.
         self.shown = None;
+        self.named = None;
         self.stale = true;
         true
     }

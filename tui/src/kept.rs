@@ -23,7 +23,7 @@ static FAILED: Mutex<Option<String>> = Mutex::new(None);
 static OWN: Mutex<Own> = Mutex::new(Own {
     start: None,
     file: None,
-    failing: false,
+    failing: None,
 });
 
 struct Own {
@@ -31,7 +31,8 @@ struct Own {
     start: Option<PathBuf>,
     /// The file of this program, which page its words began from, and the open file, since that holds the lock.
     file: Option<(PathBuf, u64, fs::File)>,
-    failing: bool,
+    /// The page whose words had no room at the last try. A save makes it another page, and then it is said anew.
+    failing: Option<u64>,
 }
 
 /// Also after a panic elsewhere, since the words matter most then.
@@ -109,11 +110,15 @@ pub fn flush() {
         if let Some((path, ..)) = own.file.take() {
             let _ = fs::remove_file(path);
         }
+        own.failing = None;
         return;
     };
     let failed = own.write(base, &words).err();
-    let before = std::mem::replace(&mut own.failing, failed.is_some());
-    if let Some(why) = failed.filter(|_| !before) {
+    let before = std::mem::replace(&mut own.failing, failed.as_ref().map(|_| base));
+    let Some(why) = failed else { return };
+    // There can be room again before the next key, so they are tried again unless newer ones wait.
+    lock(&NEXT).get_or_insert((base, Some(words)));
+    if before != Some(base) {
         *lock(&FAILED) = Some(format!("unsaved words are not kept: {why}"));
     }
 }
@@ -193,6 +198,12 @@ pub fn others(page: Option<&[u8]>) -> (Vec<Old>, bool) {
             .to_str()
             .and_then(|n| n.strip_prefix(first)?.split_once('.'));
         let Some((at, base)) = parts else { continue };
+        // A kill in the middle of a first write leaves only the file that was to take its place.
+        let base = match base.strip_suffix(".new") {
+            Some(_) if path.with_extension("").exists() => continue,
+            Some(base) => base,
+            None => base,
+        };
         let (Ok(at), Ok(base)) = (at.parse(), u64::from_str_radix(base, 16)) else {
             continue;
         };

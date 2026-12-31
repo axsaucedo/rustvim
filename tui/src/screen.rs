@@ -154,9 +154,10 @@ impl Screen {
         // The message of a panic is for the main screen, so that comes back before it is printed.
         let print = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |panic| {
+            // First, since a terminal that takes no more letters holds up the rest.
+            last();
             put_back();
             print(panic);
-            last();
         }));
         let mut signals = Signals::new([SIGTERM, SIGHUP])?;
         std::thread::spawn(move || {
