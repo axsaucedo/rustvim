@@ -149,17 +149,19 @@ pub struct Screen {
 }
 
 impl Screen {
-    pub fn open() -> io::Result<Screen> {
+    /// What `last` does is done before the program ends in any way but the usual one.
+    pub fn open(last: fn()) -> io::Result<Screen> {
         // The message of a panic is for the main screen, so that comes back before it is printed.
         let print = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |panic| {
             put_back();
             print(panic);
+            last();
         }));
         let mut signals = Signals::new([SIGTERM, SIGHUP])?;
         std::thread::spawn(move || {
             if signals.forever().next().is_some() {
-                leave();
+                leave(last);
             }
         });
         // Without a controlling terminal no signal says that the terminal is gone, and crossterm then reads its end for ever.
@@ -169,7 +171,7 @@ impl Screen {
             while terminal.write(&[]).is_ok() {
                 std::thread::sleep(LOOK);
             }
-            leave();
+            leave(last);
         });
         enable_raw_mode()?;
         TAKEN.store(true, Ordering::SeqCst);
@@ -225,8 +227,14 @@ impl Drop for Screen {
     }
 }
 
+/// How long the keys that were read already have to become text.
+const LAST_KEYS: Duration = Duration::from_millis(50);
+
 /// Ends the program from beside it, with nothing saved.
-fn leave() -> ! {
+fn leave(last: fn()) -> ! {
+    std::thread::sleep(LAST_KEYS);
+    // Before the terminal, which may take no more letters and hold us up.
+    last();
     let _no_more_pictures = io::stdout().lock();
     put_back();
     std::process::exit(0);

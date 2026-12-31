@@ -1,6 +1,7 @@
 //! A small terminal program around the engine: it opens one file, edits it and saves it. adrs/terminal.md says what it does.
 
 mod file;
+mod kept;
 mod keys;
 mod look;
 mod screen;
@@ -8,6 +9,7 @@ mod view;
 
 use crossterm::event::{Event, KeyEventKind, poll, read};
 use file::File;
+use kept::Old;
 use rustvim_engine::{Editor, Key};
 use screen::Screen;
 use std::io::{self, IsTerminal, stdout};
@@ -35,7 +37,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match Session::new(file, &text).run() {
+    kept::begin(&path);
+    let ended = Session::new(file, &text).run();
+    kept::flush();
+    match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("rustvim: {why}");
@@ -53,6 +58,16 @@ const FRAME: Duration = Duration::from_millis(16);
 /// To see whether more keys are there already. With no time at all crossterm does not look.
 const AT_ONCE: Duration = Duration::from_millis(1);
 
+/// How long after a change it is asked once whether the words could be kept.
+const KEPT_BY: Duration = Duration::from_secs(2);
+
+/// Neovim starts behind the indent.
+fn editor(text: &str) -> Editor {
+    let mut editor = Editor::new(text);
+    editor.key(Key::Char('^'));
+    editor
+}
+
 struct Session {
     editor: Editor,
     file: File,
@@ -60,39 +75,79 @@ struct Session {
     /// Whether the text is not what is on disk, and whether that has to be looked at again.
     changed: bool,
     stale: bool,
+    /// Which page the text began from, as kept words note it.
+    base: u64,
+    /// The kept words that :recover showed last: where they lie and what they say.
+    shown: Option<(PathBuf, Vec<u8>)>,
+    /// Whether the text is still exactly those.
+    as_shown: bool,
+    /// Whether words were handed over and nobody asked yet how that went.
+    handed: bool,
     done: bool,
 }
 
 impl Session {
     fn new(file: File, text: &str) -> Session {
-        let mut editor = Editor::new(text);
-        editor.key(Key::Char('^')); // Neovim starts behind the indent
+        let (old, live) = kept::others(Some(file.clean()));
+        let message = match &old[..] {
+            [] if live => Some("another rustvim has unsaved words on this page".into()),
+            [] => None,
+            [one] => Some(format!(
+                ":recover shows unsaved words from {}, :forget deletes them",
+                one.ago()
+            )),
+            [newest, ..] => Some(format!(
+                ":recover shows {} unsaved texts one by one, the newest from {}",
+                old.len(),
+                newest.ago()
+            )),
+        };
         Session {
-            editor,
+            editor: editor(text),
+            base: kept::mark(file.clean()),
             file,
-            message: None,
+            message: message.map(Message::Info),
             changed: false,
             stale: false,
+            shown: None,
+            as_shown: false,
+            handed: false,
             done: false,
         }
     }
 
     fn run(mut self) -> io::Result<()> {
+        let ended = self.edit();
+        if ended.is_err() {
+            // The keys since the last picture count too.
+            self.changed();
+        }
+        ended
+    }
+
+    fn edit(&mut self) -> io::Result<()> {
         let mut view = View::new();
         let name = self.file.name();
-        let mut screen = Screen::open()?;
+        let mut screen = Screen::open(kept::flush)?;
         // Only from the first poll on is a new size noticed, so the size is asked for after that.
         poll(AT_ONCE)?;
         let mut size = crossterm::terminal::size()?;
         while !self.done {
+            let changed = self.changed();
+            if self.message.is_none() {
+                self.message = kept::failed().map(Message::Error);
+            }
             let facts = Facts {
                 name: &name,
-                changed: self.changed(),
+                changed,
                 message: self.message.as_ref(),
             };
             let (grid, cursor) = view.draw((size.0.into(), size.1.into()), &self.editor, &facts);
             screen.show(grid, cursor)?;
             if view.moves() && !poll(FRAME)? {
+                continue;
+            }
+            if std::mem::take(&mut self.handed) && !poll(KEPT_BY)? {
                 continue;
             }
             let start = Instant::now();
@@ -159,10 +214,17 @@ impl Session {
             .collect()
     }
 
-    /// Whether there is something to lose. The whole text is compared, so it is asked for once a picture and not once a key.
+    /// Whether there is something to lose, which is then handed over to be kept. The whole text is compared, so it is asked for once a
+    /// picture and not once a key.
     fn changed(&mut self) -> bool {
         if std::mem::take(&mut self.stale) {
-            self.changed = self.file.differs(&self.editor.text());
+            let words = self.file.unsaved(&self.editor.text());
+            self.changed = words.is_some();
+            let shown = self.shown.as_ref().map(|(_, words)| words);
+            self.as_shown = self.changed && words.as_ref() == shown;
+            // What was shown lies there already.
+            kept::give(self.base, words.filter(|_| !self.as_shown));
+            self.handed = true;
         }
         self.changed
     }
@@ -175,9 +237,15 @@ impl Session {
             "q" if self.changed() => {
                 return self.error("not saved, :w saves and :q! drops the changes");
             }
-            "q" | "q!" => self.done = true,
+            "q" => self.done = true,
+            "q!" => {
+                kept::give(self.base, None);
+                self.done = true;
+            }
             "wq" => self.done = self.save(false),
             "x" => self.done = !self.changed() || self.save(false),
+            "recover" => return self.recover(),
+            "forget" => return self.forget(),
             _ => return self.error(&format!("no such command here: {line}")),
         }
         self.done
@@ -188,12 +256,87 @@ impl Session {
         false
     }
 
+    /// Puts kept words on the screen, the newest first and with each call the ones before. Nothing on disk changes.
+    fn recover(&mut self) -> bool {
+        if self.changed() && !self.as_shown {
+            return self.error("not saved, :w or u first, since :recover takes another text");
+        }
+        let (old, _) = kept::others(None);
+        let before = old.iter().position(|o| self.is_shown(o));
+        let at = before.map_or(0, |at| (at + 1) % old.len());
+        let Some(one) = old.get(at) else {
+            return self.error("no unsaved words are kept for this page");
+        };
+        let words = match std::fs::read(&one.path) {
+            Ok(words) => words,
+            Err(why) => return self.error(&format!("the kept words can't be read: {why}")),
+        };
+        self.editor = editor(&self.file.text_of(&words));
+        self.base = one.base;
+        self.file.older = one.base != kept::mark(self.file.clean());
+        self.message = Some(if self.file.older {
+            Message::Error("the page has changed since, :w! writes these words over it".into())
+        } else {
+            Message::Info(format!(
+                "words from {}, {} of {}, :w saves them",
+                one.ago(),
+                at + 1,
+                old.len()
+            ))
+        });
+        self.shown = Some((one.path.clone(), words));
+        self.stale = true;
+        true
+    }
+
+    fn is_shown(&self, old: &Old) -> bool {
+        self.shown
+            .as_ref()
+            .is_some_and(|(path, _)| *path == old.path)
+    }
+
+    /// Deletes the kept words that were shown last, or the only ones.
+    fn forget(&mut self) -> bool {
+        let (old, _) = kept::others(None);
+        let one = match (old.iter().find(|o| self.is_shown(o)), &old[..]) {
+            (Some(one), _) | (None, [one]) => one,
+            (None, []) => return self.error("no unsaved words are kept for this page"),
+            _ => {
+                let why = format!(
+                    "there are {} texts, :recover shows which one goes",
+                    old.len()
+                );
+                return self.error(&why);
+            }
+        };
+        if let Err(why) = one.delete() {
+            return self.error(&format!("the kept words are still there: {why}"));
+        }
+        let more = match old.len() - 1 {
+            0 => String::new(),
+            n => format!(", {n} more, :recover shows the next"),
+        };
+        self.message = Some(Message::Info(format!("the kept words are deleted{more}")));
+        // If they are on the screen, they are unsaved words of this program now.
+        self.shown = None;
+        self.stale = true;
+        true
+    }
+
     fn save(&mut self, over_all: bool) -> bool {
         match self.file.save(&self.editor.text(), over_all) {
             Ok(bytes) => {
                 self.changed = false;
                 self.stale = false;
-                self.message = Some(Message::Info(format!("saved, {bytes} bytes")));
+                self.base = kept::mark(self.file.clean());
+                kept::give(self.base, None);
+                let (old, _) = kept::others(Some(self.file.clean()));
+                let more = if old.iter().any(|o| self.is_shown(o)) {
+                    ", the kept words are still there, :forget deletes them"
+                } else {
+                    ""
+                };
+                self.message = Some(Message::Info(format!("saved, {bytes} bytes{more}")));
                 true
             }
             Err(why) => self.error(&why),

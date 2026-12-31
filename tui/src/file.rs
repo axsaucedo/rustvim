@@ -14,6 +14,8 @@ pub struct File {
     clean: Vec<u8>,
     mark: bool,
     crlf: bool,
+    /// Whether the text began from an older page than the one on disk, as kept words can.
+    pub older: bool,
 }
 
 /// The engine keeps each byte that is not UTF-8, as a recorded macro can hold, as one of the last 128 characters.
@@ -54,6 +56,7 @@ impl File {
             clean: Vec::new(),
             mark,
             crlf,
+            older: false,
         };
         file.clean = file.bytes(&text);
         Ok((file, text))
@@ -87,21 +90,46 @@ impl File {
         bytes
     }
 
-    /// Whether the text says something else than the file did when it was last read or saved.
-    pub fn differs(&self, text: &str) -> bool {
-        self.bytes(text) != self.clean
+    /// The text that bytes() made these bytes of.
+    pub fn text_of(&self, bytes: &[u8]) -> String {
+        let mut text = String::new();
+        for part in bytes.utf8_chunks() {
+            text.push_str(part.valid());
+            let stray = |b: &u8| char::from_u32(0x10ff00 + u32::from(*b));
+            text.extend(part.invalid().iter().filter_map(stray));
+        }
+        // Only what bytes() puts in is taken out, since any other of these was typed.
+        if self.mark && text.starts_with(MARK) {
+            text.drain(..MARK.len());
+        }
+        if self.crlf {
+            text = text.replace("\r\n", "\n");
+        }
+        text
+    }
+
+    /// What a save would write, if that is something else than the file said when it was last read or saved.
+    pub fn unsaved(&self, text: &str) -> Option<Vec<u8>> {
+        Some(self.bytes(text)).filter(|bytes| *bytes != self.clean)
+    }
+
+    /// What a save would write if nothing had changed since.
+    pub fn clean(&self) -> &[u8] {
+        &self.clean
     }
 
     /// Writes into the same file, so that its permissions and the links to it stay. Gives the number of bytes, or why it did not.
     pub fn save(&mut self, text: &str, over_all: bool) -> Result<usize, String> {
         // A file that is gone holds nobody's work.
-        if !over_all && self.path.exists() && fs::read(&self.path).ok() != self.disk {
+        let theirs = || self.older || fs::read(&self.path).ok() != self.disk;
+        if !over_all && self.path.exists() && theirs() {
             return Err("the file changed on disk, :w! writes over it".into());
         }
         let bytes = self.bytes(text);
         fs::write(&self.path, &bytes).map_err(|e| format!("not saved: {e}"))?;
         self.clean.clone_from(&bytes);
         self.disk = Some(bytes);
+        self.older = false;
         Ok(self.clean.len())
     }
 }

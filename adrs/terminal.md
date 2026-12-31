@@ -25,10 +25,26 @@ Lines after `:` that the engine hands over are these, and any other is an error 
 | `:q` | Leave. With unsaved changes it refuses and says so. |
 | `:q!` | Leave and drop the changes. |
 | `:wq`, `:x` | Save and leave. `:wq` always writes, `:x` only when something changed. |
+| `:recover` | Show unsaved words that an earlier run left behind. |
+| `:forget` | Delete them. |
 
-A save that fails, for example in a folder that may not be written, says why, keeps the text and does not leave. Saving writes into the same file, so permissions, links to it and hard links stay. That is not safe against a crash in the middle of a write, which is accepted. A missing final newline alone is no change. In a macro each of these lines acts at once, and one that fails ends the macro. Every way out ends with 0. SIGTERM and SIGHUP put the terminal back and save nothing. Without a controlling terminal no signal comes, so the program also looks twice a second whether its terminal is still there, and ends the same way when it is gone. Text counts as unsaved when it differs from what is on disk after the last save or load, so undoing back to it is clean again.
+A save that fails, for example in a folder that may not be written, says why, keeps the text and does not leave. Saving writes into the same file, so permissions, links to it and hard links stay. That is not safe against a crash in the middle of a write, which is accepted. A missing final newline alone is no change. In a macro each of these lines acts at once, and one that fails ends the macro. Every way out ends with 0. SIGTERM and SIGHUP keep the unsaved words, put the terminal back and leave the file alone. Without a controlling terminal no signal comes, so the program also looks twice a second whether its terminal is still there, and ends the same way when it is gone. Text counts as unsaved when it differs from what is on disk after the last save or load, so undoing back to it is clean again.
 
-Pasted text is text and never a command. The terminal is asked to mark it (bracketed paste). In insert and replace mode it is typed, without its control characters, on the line after `:`, `/` or `?` only its first line, and anywhere else a message says that it needs insert mode. It is typed key by key, so it gets automatic indent on top of its own. That is a known limit, and so is a terminal that does not mark a paste: there it counts as typed keys.
+## Unsaved words lie in a second file until somebody says what becomes of them
+
+- **Where.** In `$XDG_STATE_HOME/rustvim`, or else `~/.local/state/rustvim`, and only the owner can read it. Not beside the page, where `git add` would take unsaved words along. A file is named after the page, a number for its whole path, the time, and a number for the page that the words began from. It holds what a save would write and nothing else, so any editor opens it.
+- **When.** Once the text differs from the page, and then at most once a second, by a thread of its own, so no key waits for the disk. When the terminal goes away and on SIGTERM and SIGHUP the last words are written first. A `kill -9` can take the last second. A crash of the whole machine is not covered.
+- **How.** New words are written beside the last ones and then take their place, so a full disk leaves the last whole ones. The message line says once that words are not kept.
+- **When a file goes.** The program deletes its own file at `:w` and `:q!`, and when undo leads back to the page. A file that an earlier run left goes only at `:forget`, or when the page says exactly the same.
+- **Opening the page again** shows the page as it is on disk and one line that says that there are words. `:recover` puts them on the screen and changes nothing on disk, and it refuses while there are other unsaved changes. The undo steps start anew. With more than one text each `:recover` shows the next older one, and `:forget` deletes the one that was shown last. When none was shown and there are several, it refuses.
+- **A page that changed meanwhile.** `:recover` says so, and `:w` refuses until `:w!`, as for any page that somebody else changed.
+- **Two programs on one page** have a file each. Each holds a lock on its own, which the system lets go however the program ends. The second one says that there is another with unsaved words, and can neither show nor delete them.
+
+Why: a closed terminal took everything since the last save. Neovim gets it back from a swap file.
+
+## Pasted text is text and never a command
+
+The terminal is asked to mark it (bracketed paste). In insert and replace mode it is typed, without its control characters, on the line after `:`, `/` or `?` only its first line, and anywhere else a message says that it needs insert mode. It is typed key by key, so it gets automatic indent on top of its own. That is a known limit, and so is a terminal that does not mark a paste: there it counts as typed keys.
 
 ## The text has the screen, and two rows are for the status and the message
 

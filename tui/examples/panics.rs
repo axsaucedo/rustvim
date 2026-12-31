@@ -6,7 +6,7 @@
 mod screen;
 
 fn main() {
-    let mut screen = screen::Screen::open().expect("a terminal");
+    let mut screen = screen::Screen::open(|| ()).expect("a terminal");
     let _ = screen.show(screen::Grid::new(80, 24), (3, 3, 6));
     panic!("on purpose");
 }

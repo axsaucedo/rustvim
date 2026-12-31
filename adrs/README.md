@@ -12,7 +12,7 @@ rustvim is a micro version of Neovim's editing. An engine without dependencies t
 
 ## What runs
 
-One process, `rustvim FILE`, with no server, no configuration and no files of its own. The checks start it on a pseudo-terminal, and `replay`, a small program in `engine/src/bin`, for the engine alone.
+One process, `rustvim FILE`, with no server and no configuration. The only files of its own hold unsaved words, see [terminal.md](terminal.md). The checks start it on a pseudo-terminal, and `replay`, a small program in `engine/src/bin`, for the engine alone.
 
 ## How to run it
 
