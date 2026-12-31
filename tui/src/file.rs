@@ -126,7 +126,8 @@ impl File {
             }
             self.clean = None;
             self.disk = fs::read(&self.path).ok();
-            return Err(problem(e) + ", and the file on disk is cut short");
+            // What matters most comes first, since a narrow window cuts off the end.
+            return Err(format!("not saved, and the file on disk is cut short: {e}"));
         }
         let count = bytes.len();
         self.clean = Some(bytes.clone());
