@@ -36,8 +36,10 @@ if not files: bad.append("no Python file was found")
 if "//! ```" not in open(ROOT + "/engine/src/lib.rs").read(): bad.append("no example in the documentation of the engine")
 
 # make test looks at its own output.
+# Without the flags of the make around it, or this one says with -j that it has no jobserver.
+env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS")}
 for cmd in (["make", "-C", ROOT, "help"], ["make", "-C", ROOT, "count"]):
-    ran = subprocess.run(cmd, capture_output=True); out = ran.stdout
+    ran = subprocess.run(cmd, capture_output=True, env=env); out = ran.stdout
     if ran.returncode or ran.stderr: bad.append("%s ends with %d and says %r" % (" ".join(cmd), ran.returncode, ran.stderr[:200]))
     # The line itself, since a fresh seed may never print it again.
     if b"\x1b" in out: bad.append("an escape code in the output of %s: %r" % (" ".join(cmd), next(l for l in out.split(b"\n") if b"\x1b" in l)))
