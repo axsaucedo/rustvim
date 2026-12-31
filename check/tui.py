@@ -1,5 +1,5 @@
 """Drives the terminal program on a real pty, reads its screen as a terminal would, and looks at the bytes on disk. See adrs/terminal.md."""
-import atexit, codecs, fcntl, json, os, re, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
+import atexit, codecs, fcntl, json, os, re, resource, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
 from nvim import ROOT, tokens
 
 MODAL = ROOT + "/target/release/rustvim"
@@ -80,11 +80,11 @@ class Modal:
     """The program on a pty. It is no controlling terminal, so the program cannot reach the one of whoever runs the checks."""
     started = []
 
-    def __init__(self, *args, size=(80, 24), env={}, argv=None):
+    def __init__(self, *args, size=(80, 24), env={}, argv=None, first=None):
         self.master, self.slave = os.openpty()
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0))
         self.before, self.term, self.raw = termios.tcgetattr(self.slave), Term(*size), b""
-        self.p = subprocess.Popen([argv or MODAL, *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, start_new_session=True, cwd=DIR,
+        self.p = subprocess.Popen([argv or MODAL, *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, start_new_session=True, cwd=DIR, preexec_fn=first,
                                   env={"TERM": "xterm-256color", "PATH": "/nonexistent", "HOME": DIR, **env})
         self.started.append(self.p)
 
@@ -284,6 +284,93 @@ def saving():
     m.type(":q!<CR>"); m.end()
 
 
+def kept():
+    folder = DIR + "/.local/state/rustvim"
+    def words(name):
+        try: return sorted(read(folder + "/" + n) for n in os.listdir(folder) if n.startswith(name + ".") and not n.endswith(".new"))
+        except FileNotFoundError: return []  # no folder yet, or a file that went while we looked
+    def start(name, data=None, **more): m = Modal(path(name, data), **more); m.ready(); return m
+    def killed(m): m.p.kill(); m.end()
+    def quiet(m): m.settle(); return m.message() == ""
+    def leave(m): m.type(":q!<CR>"); return m.end()
+
+    m = start("closed", b"one\n"); m.type("ihello <Esc>"); os.close(m.master); os.close(m.slave); m.p.wait(LIMIT)
+    yield "a terminal that goes away leaves the page as it was and the words beside it", read(path("closed")) == b"one\n" and words("closed") == [b"hello one\n"]
+    modes = [stat.S_IMODE(os.stat(p).st_mode) for p in [folder] + [folder + "/" + n for n in os.listdir(folder)]] if words("closed") else []
+    yield "which nobody else can read", modes[:1] == [0o700] and set(modes[1:]) == {0o600}
+    m = start("closed"); yield "the page opens as it is on disk and says that there are words", m.says(":recover shows unsaved words from ") and m.says(":forget") and m.term.row(0) == "one" and "[+]" not in m.status()
+    m.type(":q<CR>"); m.end(); m = start("closed"); yield "and says so each time, since looking is no answer", m.says(":recover")
+    m.type("x:recover<CR>"); yield ":recover refuses while there are other changes", m.says("not saved") and m.term.row(0) == "ne"
+    m.type("u:recover<CR>"); yield ":recover shows the words and saves nothing", m.until(lambda: m.term.row(0) == "hello one" and "[+]" in m.status()) and read(path("closed")) == b"one\n"
+    m.type(":q<CR>"); yield "so :q refuses", m.says("not saved") and m.p.poll() is None
+    leave(m); yield "and after :q! the words are still there", words("closed") == [b"hello one\n"]
+    m = start("closed"); m.type(":recover<CR>:w<CR>"); m.says("saved, "); m.type(":q<CR>"); m.end()
+    yield ":w saves them, and then no second copy stays", read(path("closed")) == b"hello one\n" and words("closed") == []
+    m = start("closed"); yield "and nothing is said", quiet(m); leave(m)
+
+    for name in ("SIGHUP", "SIGTERM"):
+        m = start(name, b"one\n"); m.type("iab"); m.type("c"); m.p.send_signal(getattr(signal, name)); code = m.end()
+        yield name + " right after a key keeps that key too", code == 0 and m.put_back() and words(name) == [b"abcone\n"]
+    m = start("killed", b"one\n"); m.type("ia"); first = m.until(lambda: words("killed") == [b"aone\n"], 3); m.type("b")
+    yield "a kill loses no more than the last second", first and m.until(lambda: words("killed") == [b"abone\n"], 3); killed(m)
+    m = start("killed"); m.type(":recover<CR>"); yield "and the words come back", m.until(lambda: m.term.row(0) == "abone")
+    m.type(":forget<CR>"); yield ":forget deletes them and leaves the page and the screen alone", m.says("deleted") and m.term.row(0) == "abone" and read(path("killed")) == b"one\n"
+    leave(m); m = start("killed"); yield "and they are not asked about again", quiet(m) and words("killed") == []
+    m.type(":recover<CR>"); yield ":recover without words is an error", m.says("no unsaved words"); m.type(":forget<CR>"); yield "and :forget too", m.says("no unsaved words"); leave(m)
+    m = start("killed"); m.type("ix<Esc>"); m.until(lambda: words("killed")); killed(m); m = start("killed"); m.type(":forget<CR>")
+    yield "one text can be forgotten unseen", m.until(lambda: words("killed") == [], 3); leave(m)
+    m = start("new"); m.type("ia<CR>b"); m.until(lambda: words("new") == [b"a\nb\n"]); killed(m); m = start("new"); m.type(":recover<CR>:w<CR>")
+    yield "a page that was never saved", m.says("saved, 4 bytes") and read(path("new")) == b"a\nb\n"; leave(m)
+
+    for what, keys in ((":q!", "x:q!<CR>"), (":wq", "x:wq<CR>"), ("undoing them and :q", "xu:q<CR>")):
+        m = start("ended", b"one\n"); m.type(keys[0]); there = m.until(lambda: words("ended")); m.type(keys[1:]); m.end()
+        yield "after %s nothing is kept" % what, there and words("ended") == []
+    m = start("saved", b"one\n"); m.type("x"); m.until(lambda: words("saved")); killed(m); path("saved", b"ne\n"); m = start("saved")
+    yield "words that are in the page already are not kept twice", quiet(m) and words("saved") == []; leave(m)
+    m = start("more", b"one\n"); m.type("x"); m.until(lambda: words("more")); killed(m); m = start("more"); m.type(":recover<CR>ab<Esc>:w<CR>")
+    yield "words that were changed before the save stay, and it says so", m.says(":forget") and read(path("more")) == b"nbe\n" and words("more") == [b"ne\n"]
+    m.type(":forget<CR>"); yield "until they are forgotten", m.until(lambda: words("more") == [], 3); leave(m)
+
+    m = start("theirs", b"one\n"); m.type("x"); m.until(lambda: words("theirs")); killed(m); path("theirs", b"somebody's\n"); m = start("theirs"); m.type(":recover<CR>")
+    yield "words from an older page say so", m.says("changed since") and m.term.row(0) == "ne"
+    m.type("ix<Esc>:w<CR>"); yield "and :w does not write them over somebody's work", m.says("changed on disk") and read(path("theirs")) == b"somebody's\n"
+    m.until(lambda: b"xne\n" in words("theirs")); killed(m); m = start("theirs"); m.type(":recover<CR>")
+    yield "also when they were changed and lost once more", m.says("changed since") and m.term.row(0) == "xne"
+    m.type(":w!<CR>"); yield "but :w! does", m.says("saved") and read(path("theirs")) == b"xne\n"; leave(m)
+
+    one = start("two", b"one\n"); one.type("iA<Esc>"); one.until(lambda: words("two") == [b"Aone\n"]); two = start("two")
+    yield "a second editor hears of the first", two.says("another rustvim has unsaved words")
+    two.type(":recover<CR>"); shut = two.says("no unsaved words"); two.type(":forget<CR>"); yield "and can neither take nor delete its words", shut and two.says("no unsaved words") and words("two") == [b"Aone\n"]
+    two.type("iB<Esc>"); yield "each has a file of its own", two.until(lambda: words("two") == [b"Aone\n", b"Bone\n"])
+    killed(one); killed(two); m = start("two"); yield "and both are there after a kill", m.says(":recover")
+    m.type(":forget<CR>"); yield ":forget asks which one, when none was shown", m.says("2 ") and len(words("two")) == 2
+    m.type(":recover<CR>"); new = m.until(lambda: m.term.row(0) == "Bone"); m.type(":recover<CR>"); yield ":recover shows the newest, and again the one before", new and m.until(lambda: m.term.row(0) == "Aone")
+    m.type(":forget<CR>"); yield "and :forget deletes the one on the screen", m.until(lambda: b"Bone\n" in words("two") and m.says("deleted")); leave(m)
+    yield "and no other", words("two") == [b"Bone\n"]
+
+    # A file that grows over the limit fails as on a full disk.
+    def full(): signal.signal(signal.SIGXFSZ, signal.SIG_IGN); resource.setrlimit(resource.RLIMIT_FSIZE, (4000, 4000))
+    m = start("full", b"one\n", first=full); m.type("x"); m.until(lambda: words("full")); m.type("yy2000p")
+    yield "a full disk is said, and the text stays", m.says("not kept") and "[+]" in m.status()
+    yield "and the last words that had room are whole", words("full") == [b"ne\n"]
+    m.type("u"); m.type("ix"); yield "and once there is room it goes on", m.until(lambda: words("full") == [b"xne\n"], 5); m.type("<Esc>"); leave(m)
+    path("no-folder", b""); m = start("nowhere", b"one\n", env={"HOME": path("no-folder")}); m.type("x")
+    yield "a folder that can't be made is said", m.says("not kept"); m.type(":w<CR>"); yield "and the page can be saved", m.says("saved, 3 bytes"); leave(m)
+
+    crlf = (BOM + "a\r\nb\r\n").encode(); m = start("crlf", crlf); m.type("x"); m.until(lambda: words("crlf")); killed(m); m = start("crlf"); m.type(":recover<CR>:w<CR>")
+    yield "line ends and a byte order mark come back", m.says("saved") and read(path("crlf")) == (BOM + "\r\nb\r\n").encode(); leave(m)
+    m = start("both", b"a\r\nb\nc\r\n"); m.type("jdd"); m.until(lambda: words("both")); killed(m); m = start("both"); m.type(":recover<CR>:w<CR>")
+    yield "a CR that is part of the text too", m.says("saved") and read(path("both")) == b"a\r\nc\r\n"; leave(m)
+    # The second program has read a page that says the same as the words, and then that page is gone.
+    one = start("gone", b"one\n"); one.type("x"); one.until(lambda: words("gone")); path("gone", b"ne\n"); two = start("gone"); killed(one); path("gone", b"other\n"); two.type(":recover<CR>")
+    yield "words are not taken for saved when the page says something else by now", two.says("changed since") and words("gone") == [b"ne\n"]; leave(two)
+    m = start("bytes", b"a bcb\nx\n"); m.type("qafbxqj\"ap"); m.settle(); there = m.until(lambda: any(b"\x80" in w for w in words("bytes"))); killed(m); m = start("bytes"); m.type(":recover<CR>")
+    yield "and bytes that are not UTF-8", there and m.until(lambda: m.term.row(1) == "xfb<80><fd>5x"); leave(m)
+    m = start("target", b"one\n"); m.type("x"); m.until(lambda: words("target")); killed(m); os.symlink(path("target"), path("link")); m = Modal("./link"); m.ready()
+    yield "a link and another way to write the name lead to the same words", m.says(":recover"); leave(m)
+    f = path("long" * 60, b"one\n"); m = Modal(f); m.ready(); m.type("x"); m.settle(1.2); killed(m); m = Modal(f); m.ready(); yield "a name as long as a name can be", m.says(":recover"); leave(m)
+
+
 def stray():
     f = path("stray", b"a bcb\nx\n"); m = Modal(f); m.ready(); m.type("qafbxqj\"ap")
     yield "bytes that are not UTF-8 are drawn as Neovim draws them", m.until(lambda: m.term.row(1) == "xfb<80><fd>5x")
@@ -475,7 +562,7 @@ def pasted():
     m.type("<Esc>:q<CR>"); yield "and on leaving the terminal is as it was", m.end() == 0 and m.put_back() and m.term.modes.get(2004) is False
 
 
-RULES = [opening, leaving, saving, stray, macros, pasted, screen, early, size, colours, motion, selection]
+RULES = [opening, leaving, saving, kept, stray, macros, pasted, screen, early, size, colours, motion, selection]
 
 
 def results():
