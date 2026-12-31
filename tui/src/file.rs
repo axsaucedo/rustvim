@@ -102,8 +102,15 @@ impl File {
         let bytes = self.bytes(text);
         let problem = |e: Error| format!("not saved: {e}");
         let old = fs::read(&self.path);
-        let mut file = fs::File::create(&self.path).map_err(problem)?;
-        if let Err(e) = file.write_all(&bytes) {
+        // What was there goes only when the new text is in, or a program that is killed in between leaves an empty file.
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&self.path)
+            .map_err(problem)?;
+        let written = file.write_all(&bytes);
+        if let Err(e) = written.and_then(|()| file.set_len(bytes.len() as u64)) {
             // A full disk stops the write in the middle, when the old text is gone already. So that goes back.
             let back = match old {
                 Ok(old) => fs::write(&self.path, old).is_ok(),
