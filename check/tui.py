@@ -327,6 +327,10 @@ def saving():
     m.type(":q!<CR>"); m.end()
     f = path("unread", b"one\n"); m = Modal(f, first=full); m.ready(); os.chmod(f, 0o200); m.type("yy2000p:w!<CR>")
     yield "and when the old text could not be read", m.says("cut short") and m.type(":q!<CR>") and m.end() == 0
+    # Without room for 1 byte the system ends the program at its first write, so where a kill would hurt most is no matter of luck.
+    def killed(): signal.signal(signal.SIGXFSZ, signal.SIG_DFL); resource.setrlimit(resource.RLIMIT_CORE, (0, 0)); resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    f = path("killed", old); m = Modal(f, first=killed); m.ready(); m.type("x:w<CR>")
+    yield "a program that is killed as it begins to save leaves the file as it was", m.end() == -signal.SIGXFSZ and read(f) == old
 
 
 def stray():
