@@ -361,6 +361,28 @@ def kept():
     yield "line ends and a byte order mark come back", m.says("saved") and read(path("crlf")) == (BOM + "\r\nb\r\n").encode(); leave(m)
     m = start("both", b"a\r\nb\nc\r\n"); m.type("jdd"); m.until(lambda: words("both")); killed(m); m = start("both"); m.type(":recover<CR>:w<CR>")
     yield "a CR that is part of the text too", m.says("saved") and read(path("both")) == b"a\r\nc\r\n"; leave(m)
+    def lost(name, *typed):
+        """One text that was kept for each of these keys, by programs that were killed."""
+        path(name, b"one\n"); ms = []
+        for n, keys in enumerate(typed): m = start(name); m.type(keys); m.until(lambda: len(words(name)) > n); ms.append(m)
+        for m in ms: killed(m)
+        return start(name)
+    m = lost("again", "x"); m.type(":recover<CR>:w<CR>"); m.says("saved"); m.type("iA<Esc>:w<CR>"); m.until(lambda: read(path("again")) == b"Ane\n"); m.type("u")
+    yield "words that were saved once and are unsaved again are kept again", m.until(lambda: words("again") == [b"ne\n"], 3); leave(m)
+    m = lost("other", "iA<Esc>", "iB<Esc>"); m.type(":recover<CR>:w<CR>"); m.says("saved"); m.type(":forget<CR>")
+    yield ":forget deletes no text that was not shown", m.says(":recover shows which") and words("other") == [b"Aone\n"]; leave(m)
+    m = lost("twice", "iA<Esc>", "iB<Esc>"); m.type(":recover<CR>:forget<CR>"); told = m.says("deleted, 1 more, :w or :q!"); m.type(":forget<CR>"); refused = m.says(":recover shows which"); leave(m)
+    yield "also not when it is typed twice", told and refused and words("twice") == [b"Aone\n"]
+    # A folder that takes no file fails as a full disk does, and there is room again when it takes one.
+    m = start("room", b"one\n"); os.chmod(folder, 0o500); m.type("x"); told = m.says("not kept"); os.chmod(folder, 0o700); m.p.send_signal(signal.SIGHUP); m.end()
+    yield "words that had no room are written at the end, without another key", told and words("room") == [b"ne\n"]
+    m = start("retry", b"one\n"); os.chmod(folder, 0o500); m.type("x"); m.says("not kept"); os.chmod(folder, 0o700)
+    yield "and before it, once there is room", m.until(lambda: words("retry") == [b"ne\n"], 4)
+    m.type(":w<CR>"); m.says("saved"); m.until(lambda: words("retry") == []); os.chmod(folder, 0o500); m.type("x"); first = m.says("not kept"); m.type(":w<CR>"); m.says("saved"); time.sleep(1.2); m.type("ix<Esc>")
+    yield "after a save it is said anew when there is no room", first and m.says("not kept"); os.chmod(folder, 0o700); leave(m)
+    m = start("half", b"one\n"); m.type("x"); m.until(lambda: words("half")); killed(m); name = [n for n in os.listdir(folder) if n.startswith("half.")][0]; os.rename(folder + "/" + name, folder + "/" + name + ".new"); m = start("half")
+    shown = m.says(":recover"); m.type(":recover<CR>"); shown = shown and m.until(lambda: m.term.row(0) == "ne"); m.type(":forget<CR>"); m.says("deleted"); leave(m)
+    yield "words from a kill in the middle of the first write can be seen and deleted", shown and not [n for n in os.listdir(folder) if n.startswith("half.")]
     # The second program has read a page that says the same as the words, and then that page is gone.
     one = start("gone", b"one\n"); one.type("x"); one.until(lambda: words("gone")); path("gone", b"ne\n"); two = start("gone"); killed(one); path("gone", b"other\n"); two.type(":recover<CR>")
     yield "words are not taken for saved when the page says something else by now", two.says("changed since") and words("gone") == [b"ne\n"]; leave(two)
