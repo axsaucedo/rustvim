@@ -42,6 +42,8 @@ rustvim try.txt
 | `u` | and back |
 | `:w` and `:q` | save and leave. `:q!` leaves without saving |
 
+When the terminal closes on unsaved words, open the file again: `:recover` shows them and `:forget` deletes them.
+
 [WALKTHROUGH.md](WALKTHROUGH.md) shows every feature in 17 steps, with pictures of the real program.
 
 ## The engine in your own program
@@ -84,7 +86,7 @@ These are 376 of the 826 commands in Neovim's index.
 ## What is missing on purpose
 
 - Scrolling keys, such as Ctrl-D and `zz`. The view follows the cursor. You will miss these first
-- Windows, tabs, more than one file, and Ex commands other than `:s`, `:d`, `:g`, `:v`, `:w`, `:q`, `:wq` and `:x`
+- Windows, tabs, more than one file, and Ex commands other than `:s`, `:d`, `:g`, `:v`, `:w`, `:q`, `:wq`, `:x`, `:recover` and `:forget`
 - Configuration, plugins, syntax colours, the mouse and the system clipboard
 - `=`, `gq` and folds
 
@@ -99,7 +101,7 @@ These are 376 of the 826 commands in Neovim's index.
 - One command, Ctrl-R Ctrl-P in insert mode, agrees in only 92.6% of its cases, mostly because three Escapes always end insert mode here and in Neovim they do not.
 - Ten kinds of difference are written down in [exceptions/](exceptions/README.md). About half of the 62 misses are of other, rarer kinds that are not described yet. All of them count as misses.
 
-`make test` runs 3,605 checks without Neovim and takes about a minute and a half. All but five pass, and it names those five as accepted misses. A few others measure time and can fail on a busy machine.
+`make test` runs 3,654 checks without Neovim and takes about a minute and a half. All but five pass, and it names those five as accepted misses. A few others measure time and can fail on a busy machine.
 
 ```sh
 make test      # needs Rust and Python 3.11

@@ -521,7 +521,7 @@ Only your edits should be there. The next step is a file in a git repository wit
 - **What it reads:** the one file you name, and nothing else. No configuration, and not your Neovim setup.
 - **What it refuses:** a file that is not UTF-8, with a message and without touching it. `make` then adds an error line of its own.
 - **Mind the name:** a file that does not exist opens as an empty one, without a word. A wrong name looks like an empty file.
-- **What it writes:** the same file, only at `:w`, `:w!`, `:wq` and `:x`. No swap file, no backup, no undo file. A file whose last line has no line end gets one, as in Neovim.
+- **What it writes:** the same file, only at `:w`, `:w!`, `:wq` and `:x`. No backup and no undo file. Words that you have not saved lie in `~/.local/state/rustvim`, so that a closed terminal does not take them. When you open the file again, `:recover` shows them and `:forget` deletes them. A file whose last line has no line end gets one, as in Neovim.
 - **How to undo it:** `u` while it is open. After you leave, only your copy or git brings the old text back.
 
 ## What is not there
