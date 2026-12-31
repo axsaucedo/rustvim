@@ -319,6 +319,9 @@ def saving():
     m.type(":w<CR>"); yield "the next :w that fails says again that the file is cut short", m.says("cut short") and len(read(f)) == 4000
     m.type("1000dd:w<CR>"); yield "and :w saves it once there is room", m.says("saved, 2000 bytes") and read(f) == b"one\n" * 500
     m.type(":q!<CR>"); m.end()
+    f = path("narrow", b"one\n" * 1500); m = Modal(f, size=(60, 24), first=full); m.ready(); m.type("ix<Esc>:w<CR>")
+    yield "in a window of 60 columns too", m.until(lambda: m.message().startswith("not saved") and "cut short" in m.message())
+    m.type(":q!<CR>"); m.end()
     f = path("repaired", b"one\n" * 1500); m = Modal(f, first=full); m.ready(); m.type("ix<Esc>:w<CR>"); m.says("cut short")
     plain = lambda: m.until(lambda: "not saved: " in m.message() and "cut short" not in m.message())
     path("repaired", b"theirs\n"); m.type(":w!<CR>"); kept = plain() and read(f) == b"theirs\n"; m.type(":w<CR>")
