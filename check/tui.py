@@ -438,6 +438,10 @@ def kept():
     m = start("half", b"one\n"); m.type("x"); m.until(lambda: words("half")); killed(m); name = [n for n in os.listdir(folder) if n.startswith("half.")][0]; os.rename(folder + "/" + name, folder + "/" + name + ".new"); m = start("half")
     shown = m.says(":recover"); m.type(":recover<CR>"); shown = shown and m.until(lambda: m.term.row(0) == "ne"); m.type(":forget<CR>"); m.says("deleted"); leave(m)
     yield "words from a kill in the middle of the first write can be seen and deleted", shown and not [n for n in os.listdir(folder) if n.startswith("half.")]
+    m = start("twin", b"one\n"); m.type("x"); m.until(lambda: words("twin")); killed(m); name = [n for n in os.listdir(folder) if n.startswith("twin.")][0]
+    with open(folder + "/" + name + ".new", "wb") as f: f.write(b"n")
+    m = start("twin", b"ne\n"); m.settle()
+    yield "words that the page says already go, and what a kill left half beside them", "recover" not in m.message() and not [n for n in os.listdir(folder) if n.startswith("twin.")]; leave(m)
     # The second program has read a page that says the same as the words, and then that page is gone.
     one = start("gone", b"one\n"); one.type("x"); one.until(lambda: words("gone")); path("gone", b"ne\n"); two = start("gone"); killed(one); path("gone", b"other\n"); two.type(":recover<CR>")
     yield "words are not taken for saved when the page says something else by now", two.says("changed since") and words("gone") == [b"ne\n"]; leave(two)

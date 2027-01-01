@@ -140,7 +140,7 @@ impl Session {
         let mut size = crossterm::terminal::size()?;
         while !self.done {
             let changed = self.changed();
-            if self.message.is_none() {
+            if changed && self.message.is_none() {
                 self.message = kept::failed().map(Message::Error);
             }
             let facts = Facts {

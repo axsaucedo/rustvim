@@ -169,7 +169,8 @@ impl Own {
             .mode(0o600)
             .open(&new)?;
         // The system lets go of it when the program ends, however it ends. Where there are no locks, words are still worth keeping.
-        let _ = file.try_lock();
+        // Another rustvim that looks at it holds the lock for a moment only.
+        let _ = file.lock();
         let written = file.write_all(words).and_then(|()| fs::rename(&new, &path));
         if written.is_err() {
             let _ = fs::remove_file(&new);
@@ -234,6 +235,7 @@ pub fn others(page: Option<&[u8]>) -> (Vec<Old>, bool) {
             continue;
         }
         if page.is_some() && fs::read(&path).ok().as_deref() == page {
+            let _ = fs::remove_file(with(&path, ".new"));
             let _ = fs::remove_file(&path);
             continue;
         }
