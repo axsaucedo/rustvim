@@ -377,6 +377,9 @@ if __name__ == "__main__":
         elif cmd == "key":
             count += 1
             if not (fault == "key" and count == 3): ed.key(arg); typed.append(arg)
+        elif "<%s " % cmd in SET:  # the text at its end is escaped here, and hex in the keys of a case
+            f = line.rstrip("\n").split(" ", {"matches": 3, "register": 2}.get(cmd, -1)); n = {"matches": 3, "register": 2}.get(cmd, len(f))
+            k = "<%s>" % " ".join(f[:n] + [unesc(x).encode().hex() for x in f[n:]]); ed.key(k); typed.append(k)
         elif cmd == "state":
             s = ed.state(); s.pop("_seq", None)
             for k in s:
