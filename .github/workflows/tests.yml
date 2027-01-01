@@ -30,9 +30,14 @@ jobs:
       - name: The programs that the checks call
         run: |
           rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --component clippy --component rustfmt
-          brew install --quiet ruff shellcheck tmux fzf neovim jq coreutils dust
+          brew install --quiet uv ruff shellcheck tmux fzf jq coreutils dust
           npm install --global --silent ccusage@20.0.46
-          python3 -m pip install --quiet --break-system-packages pillow==12.3.0
+          python3 -m pip install --quiet --break-system-packages pillow==12.3.0 numpy==2.5.1
+          # Some checks compare with this Neovim, key by key. Homebrew has only the newest.
+          curl -fsSL -o ~/nvim.tar.gz https://github.com/neovim/neovim/releases/download/v0.11.5/nvim-macos-arm64.tar.gz
+          echo "79143d3b408f7034f90b7cf59af2276de09ef8a4c2f1a28e4c99581b249d3107  $HOME/nvim.tar.gz" | shasum -a 256 -c -
+          tar -xzf ~/nvim.tar.gz -C ~ && ln -sf ~/nvim-macos-arm64/bin/nvim /opt/homebrew/bin/nvim
+          nvim --version | head -1
           ph=$(git ls-remote https://github.com/axsaucedo/phactory.git refs/heads/main | cut -f1)
           [ -n "$ph" ] || { echo "GitHub names no main of ph"; exit 1; }
           echo "ph=$ph" >> "$GITHUB_OUTPUT"
