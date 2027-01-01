@@ -196,7 +196,10 @@ impl Session {
                 self.message = Some(Message::Info(format!("saved, {bytes} bytes")));
                 true
             }
-            Err(why) => self.error(&why),
+            Err(why) => {
+                self.stale = true; // it may have cut the file short
+                self.error(&why)
+            }
         }
     }
 }

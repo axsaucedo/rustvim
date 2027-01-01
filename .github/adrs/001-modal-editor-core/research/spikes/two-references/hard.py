@@ -1,5 +1,5 @@
 """Hand-picked cases. The expected answer is worked out from the help text at the named tag, not from an editor."""
-import ast, sys
+import ast
 from ref import ask
 
 E, CR, CV = '\x1b', '\r', '\x16'

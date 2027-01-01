@@ -1,5 +1,5 @@
 """Drives the terminal program on a real pty, reads its screen as a terminal would, and looks at the bytes on disk. See adrs/terminal.md."""
-import atexit, codecs, fcntl, json, os, re, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
+import atexit, codecs, fcntl, json, os, re, resource, select, shutil, signal, stat, struct, subprocess, sys, termios, time, unicodedata
 from nvim import ROOT, tokens
 
 MODAL = ROOT + "/target/release/rustvim"
@@ -80,11 +80,11 @@ class Modal:
     """The program on a pty. It is no controlling terminal, so the program cannot reach the one of whoever runs the checks."""
     started = []
 
-    def __init__(self, *args, size=(80, 24), env={}, argv=None):
+    def __init__(self, *args, size=(80, 24), env={}, argv=None, first=None):
         self.master, self.slave = os.openpty()
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0))
         self.before, self.term, self.raw = termios.tcgetattr(self.slave), Term(*size), b""
-        self.p = subprocess.Popen([argv or MODAL, *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, start_new_session=True, cwd=DIR,
+        self.p = subprocess.Popen([argv or MODAL, *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, start_new_session=True, cwd=DIR, preexec_fn=first,
                                   env={"TERM": "xterm-256color", "PATH": "/nonexistent", "HOME": DIR, **env})
         self.started.append(self.p)
 
@@ -229,6 +229,8 @@ def opening():
         m = Modal(f); code = m.end()
         yield "%s is refused with 1 before the screen changes" % what, code == 1 and b"\x1b" not in m.raw and m.raw.count(b"\n") == 1
     os.chmod(locked, 0o600)
+    os.makedirs(DIR + "/shut", exist_ok=True); inside = path("shut/inside", b"x\n"); os.chmod(DIR + "/shut", 0); m = Modal(inside); code = m.end(); os.chmod(DIR + "/shut", 0o700)
+    yield "so is one in a folder that may not be read, which does not open as a new file", code == 1 and b"\x1b" not in m.raw and m.raw.count(b"\n") == 1
     yield "a file that is not UTF-8 is left alone", read(bad) == b"caf\xe9\n"
 
 
@@ -264,6 +266,7 @@ def saving():
     yield ":w refuses when the file changed on disk", m.says("changed on disk") and read(f) == b"other\n"
     m.type(":wq<CR>"); refused = m.says("changed on disk")
     yield ":wq does not leave then", refused and m.p.poll() is None
+    yield "nor does :x, and it writes over nothing", m.type(":x<CR>").settle().p.poll() is None and read(f) == b"other\n"
     m.type(":w!<CR>")
     yield ":w! writes over it", m.says("saved") and read(f) == b"ne\n"
     os.chmod(f, 0o444); m.type("x:w!<CR>")
@@ -277,11 +280,60 @@ def saving():
     new = path("new"); m = Modal(new); m.ready(); path("new", b"somebody's\n"); m.type("ix<Esc>:w<CR>")
     yield "a new file that somebody else made is not lost", m.says("changed on disk") and read(new) == b"somebody's\n"
     m.type(":q!<CR>"); m.end()
+    new = path("newer"); m = Modal(new); m.ready(); path("newer", b"somebody's\n"); os.chmod(new, 0o200); m.type("ix<Esc>:w<CR>")
+    refused = m.says("changed on disk"); os.chmod(new, 0o600)
+    yield "nor one that cannot be read", refused and read(new) == b"somebody's\n"
+    m.type(":q!<CR>"); m.end()
     m = Modal(path("no/such/folder")); m.ready(); m.type("ix<Esc>:wq<CR>")
     yield "a save that fails says why and does not leave", m.says("not saved") and m.p.poll() is None
     m.type(":s/x/y/<CR>:foo<CR>")
     yield "an unknown line is an error", m.says("foo") and m.term.row(0) == "y"
     m.type(":q!<CR>"); m.end()
+    f = path("same", b"one\n"); m = Modal(f); m.ready(); m.type("rx:q<CR>")
+    yield "a change that leaves the length as it is counts as one", m.says("not saved, :w saves") and m.p.poll() is None
+    path("same", b"two\n"); m.type(":w<CR>")
+    yield "also when somebody else made it", m.says("changed on disk") and read(f) == b"two\n"
+    m.type(":q!<CR>"); m.end()
+    f = path("gone", b"one\n"); m = Modal(f); m.ready(); m.type("x:w other<CR>")
+    yield ":w with a name behind it is refused, and saves nothing", m.says("no such command") and read(f) == b"one\n" and not os.path.exists(path("other"))
+    os.remove(f); m.type(":w<CR>")
+    yield "a file that somebody has deleted is made again, with the whole text", m.says("saved, 3 bytes") and read(f) == b"ne\n"
+    os.write(m.master, b"ix\x1b:wq\r")
+    yield "keys that come together with an Escape are commands and no text", m.end() == 0 and read(f) == b"xne\n"
+    # A limit on the size of a file stands in for a full disk: it stops the write in the middle, too.
+    def full(): signal.signal(signal.SIGXFSZ, signal.SIG_IGN); resource.setrlimit(resource.RLIMIT_FSIZE, (4000, 4000))
+    old = b"one\n" * 500; f = path("full", old); m = Modal(f, first=full); m.ready(); m.type("yyG2000p:w<CR>")
+    yield "a save that the disk has no room for leaves the file as it was", m.says("not saved") and read(f) == old
+    m.type("uix<Esc>:w<CR>")
+    yield "and the next one that fits is taken", m.says("saved, ") and len(read(f)) == len(old) + 1
+    m.type(":q!<CR>"); m.end()
+    f = path("fullnew"); m = Modal(f, first=full); m.ready(); m.type("ione<Esc>yy2000p:w<CR>")
+    yield "and it leaves no half of a new file", m.says("not saved") and not os.path.exists(f)
+    m.type(":q!<CR>"); m.end()
+    f = path("behind"); os.symlink(f, path("ahead")); m = Modal(path("ahead"), first=full); m.ready(); m.type("ione<Esc>yy2000p:w<CR>")
+    yield "nor behind a link, which stays", m.says("not saved") and os.path.islink(path("ahead")) and not os.path.exists(f)
+    m.type(":q!<CR>"); m.end()
+    f = path("cut", b"one\n" * 1500); m = Modal(f, first=full); m.ready(); m.type("ix<Esc>:w<CR>")
+    yield "it says so when the old text has no room either", m.says("cut short") and len(read(f)) == 4000
+    m.type("u:q<CR>"); yield "the text then counts as unsaved, also after an undo", m.says("not saved, :w saves") and m.p.poll() is None
+    m.type(":w<CR>"); yield "the next :w that fails says again that the file is cut short", m.says("cut short") and len(read(f)) == 4000
+    m.type("1000dd:w<CR>"); yield "and :w saves it once there is room", m.says("saved, 2000 bytes") and read(f) == b"one\n" * 500
+    m.type(":q!<CR>"); m.end()
+    f = path("narrow", b"one\n" * 1500); m = Modal(f, size=(60, 24), first=full); m.ready(); m.type("ix<Esc>:w<CR>")
+    yield "in a window of 60 columns too", m.until(lambda: m.message().startswith("not saved") and "cut short" in m.message())
+    m.type(":q!<CR>"); m.end()
+    f = path("repaired", b"one\n" * 1500); m = Modal(f, first=full); m.ready(); m.type("ix<Esc>:w<CR>"); m.says("cut short")
+    plain = lambda: m.until(lambda: "not saved: " in m.message() and "cut short" not in m.message())
+    path("repaired", b"theirs\n"); m.type(":w!<CR>"); kept = plain() and read(f) == b"theirs\n"; m.type(":w<CR>")
+    yield "a cut file that somebody has repaired is theirs, and :w asks", kept and m.says("changed on disk") and read(f) == b"theirs\n"
+    os.remove(f); m.type(":w<CR>"); yield "and one that they have deleted is not said to be cut short", plain() and not os.path.exists(f)
+    m.type(":q!<CR>"); m.end()
+    f = path("unread", b"one\n"); m = Modal(f, first=full); m.ready(); os.chmod(f, 0o200); m.type("yy2000p:w!<CR>")
+    yield "and when the old text could not be read", m.says("cut short") and m.type(":q!<CR>") and m.end() == 0
+    # Without room for 1 byte the system ends the program at its first write, so where a kill would hurt most is no matter of luck.
+    def killed(): signal.signal(signal.SIGXFSZ, signal.SIG_DFL); resource.setrlimit(resource.RLIMIT_CORE, (0, 0)); resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    f = path("killed", old); m = Modal(f, first=killed); m.ready(); m.type("x:w<CR>")
+    yield "a program that is killed as it begins to save leaves the file as it was", m.end() == -signal.SIGXFSZ and read(f) == old
 
 
 def stray():
@@ -471,6 +523,8 @@ def pasted():
         m.type("<Esc>")
     m.type("i"); paste(m, "a\x1bdd\r\nb\tc\rd "); m.type("<Esc>:w<CR>")
     yield "in insert mode it is text, whatever stands in it", m.says("saved") and read(f) == b"add\nb\tc\nd one\ntwo\n"
+    m.type("gg0R"); paste(m, "zz"); m.type("<Esc>:w<CR>")
+    yield "and in replace mode it replaces", m.until(lambda: read(f) == b"zzd\nb\tc\nd one\ntwo\n")
     m.type(":"); paste(m, "q!\rx"); yield "on the line after : its first line is typed and does not run", m.until(lambda: m.message() == ":q!") and m.settle().p.poll() is None
     m.type("<Esc>:q<CR>"); yield "and on leaving the terminal is as it was", m.end() == 0 and m.put_back() and m.term.modes.get(2004) is False
 
@@ -502,8 +556,8 @@ def results():
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["record"]: record(); sys.exit()
-    bad = 0
+    bad = played = 0
     for name, rs in results():
-        fails = [m for _, m in rs if m]; bad += len(fails)
+        fails = [m for _, m in rs if m]; bad += len(fails); played += len(rs)
         print("\n".join(["FAILS  " + m for m in fails] + ["%-30s %7d %7d" % (name, len(rs), len(rs) - len(fails))]))
-    sys.exit(bool(bad))
+    sys.exit(bool(bad) or not played)
