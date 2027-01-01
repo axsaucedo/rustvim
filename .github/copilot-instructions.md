@@ -10,7 +10,7 @@ A micro version of Neovim's editing in Rust.
 
 ## Commands
 
-Run everything through `make`, which lists the targets. Run `make lint` and `make test` before a commit, and `make parity` after a change to the engine. The checks of the terminal program are timed, so do not run them at low priority.
+Run everything through `make`, which lists the targets. Run `make quick` while you work and `make all` before a merge or a release: it has lint, every check and the fresh cases against Neovim. The checks of the terminal program are timed, so do not run them at low priority.
 
 ## Rules
 
