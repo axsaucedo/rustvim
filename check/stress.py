@@ -151,4 +151,4 @@ if __name__ == "__main__":
     seed, n, bad = fresh(float(sys.argv[1]), shorten=True)
     print("\n".join(old + bad))
     print("seed %s: %d fresh cases, %d fail. Of %d found before, %d fail." % (seed, n, len(bad), len(FOUND), len(old)))
-    sys.exit(bool(old or bad))
+    sys.exit(bool(old or bad or not n))

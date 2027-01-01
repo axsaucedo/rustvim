@@ -31,7 +31,7 @@ struct Own {
     start: Option<PathBuf>,
     /// The file of this program, which page its words began from, and the open file, since that holds the lock.
     file: Option<(PathBuf, u64, fs::File)>,
-    /// The page whose words had no room at the last try. A save makes it another page, and then it is said anew.
+    /// The page whose words had no room at the last try.
     failing: Option<u64>,
 }
 
@@ -111,21 +111,34 @@ pub fn flush() {
             let _ = fs::remove_file(path);
         }
         own.failing = None;
+        *lock(&FAILED) = None;
         return;
     };
     let failed = own.write(base, &words).err();
-    let before = std::mem::replace(&mut own.failing, failed.as_ref().map(|_| base));
-    let Some(why) = failed else { return };
+    own.failing = failed.as_ref().map(|_| base);
+    *lock(&FAILED) = failed
+        .as_ref()
+        .map(|why| format!("unsaved words are not kept: {why}"));
+    if failed.is_none() {
+        return;
+    }
     // There can be room again before the next key, so they are tried again unless newer ones wait.
     lock(&NEXT).get_or_insert((base, Some(words)));
-    if before != Some(base) {
-        *lock(&FAILED) = Some(format!("unsaved words are not kept: {why}"));
-    }
 }
 
-/// Why words could not be kept, once when that begins.
+/// Whether the words that were handed over last have been tried. It never waits for the disk.
+pub fn tried() -> bool {
+    let Ok(own) = OWN.try_lock() else {
+        return false;
+    };
+    let next = lock(&NEXT);
+    next.as_ref()
+        .is_none_or(|(base, _)| own.failing == Some(*base))
+}
+
+/// Why the unsaved words are not kept, for as long as that is so.
 pub fn failed() -> Option<String> {
-    lock(&FAILED).take()
+    lock(&FAILED).clone()
 }
 
 impl Own {

@@ -1566,12 +1566,13 @@ def main():
     if args.faults:
         sys.exit(bool(faults()))
     if not os.access(program, os.X_OK):
-        # The phases before the terminal program run this too.
-        print('no terminal program yet')
-        sys.exit(bool(args.program))
+        sys.exit('no terminal program at ' + program)
+    empty = set(SOURCES) - {group for group, _, _ in CHECKS}
+    if empty:
+        sys.exit('no check in ' + ', '.join(sorted(empty)))
     good, bad = checks(program, args.only, args.brief)
     print('all       passed %3d failed %3d' % (good, bad))
-    sys.exit(bool(bad))
+    sys.exit(bool(bad) or not good)
 
 
 if __name__ == '__main__':

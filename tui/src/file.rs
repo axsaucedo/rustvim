@@ -1,7 +1,7 @@
 //! One file on disk: how its bytes become a text, and how a text becomes its bytes again.
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{Error, ErrorKind, Write};
 use std::path::PathBuf;
 
 const MARK: &str = "\u{feff}";
@@ -10,8 +10,8 @@ pub struct File {
     path: PathBuf,
     /// The bytes that were last read or saved. None while there is no file.
     disk: Option<Vec<u8>>,
-    /// What a save would write if nothing had changed since.
-    clean: Vec<u8>,
+    /// What a save would write if nothing had changed since. None when a save has cut the file short.
+    clean: Option<Vec<u8>>,
     mark: bool,
     crlf: bool,
     /// Whether the text began from an older page than the one on disk, as kept words can.
@@ -53,12 +53,12 @@ impl File {
         let mut file = File {
             path,
             disk,
-            clean: Vec::new(),
+            clean: None,
             mark,
             crlf,
             older: false,
         };
-        file.clean = file.bytes(&text);
+        file.clean = Some(file.bytes(&text));
         Ok((file, text))
     }
 
@@ -110,26 +110,55 @@ impl File {
 
     /// What a save would write, if that is something else than the file said when it was last read or saved.
     pub fn unsaved(&self, text: &str) -> Option<Vec<u8>> {
-        Some(self.bytes(text)).filter(|bytes| *bytes != self.clean)
+        Some(self.bytes(text)).filter(|bytes| Some(bytes) != self.clean.as_ref())
     }
 
-    /// What a save would write if nothing had changed since.
-    pub fn clean(&self) -> &[u8] {
-        &self.clean
+    /// What a save would write if nothing had changed since. None when a save has cut the file short.
+    pub fn clean(&self) -> Option<&[u8]> {
+        self.clean.as_deref()
     }
 
     /// Writes into the same file, so that its permissions and the links to it stay. Gives the number of bytes, or why it did not.
     pub fn save(&mut self, text: &str, over_all: bool) -> Result<usize, String> {
-        // A file that is gone holds nobody's work.
-        let theirs = || self.older || fs::read(&self.path).ok() != self.disk;
-        if !over_all && self.path.exists() && theirs() {
+        // A file that is gone holds nobody's work, and one that can't be read may hold somebody's.
+        let known = || fs::read(&self.path).is_ok_and(|now| Some(now) == self.disk);
+        if !over_all && self.path.exists() && (self.older || !known()) {
             return Err("the file changed on disk, :w! writes over it".into());
         }
         let bytes = self.bytes(text);
-        fs::write(&self.path, &bytes).map_err(|e| format!("not saved: {e}"))?;
-        self.clean.clone_from(&bytes);
+        let problem = |e: Error| format!("not saved: {e}");
+        let old = fs::read(&self.path);
+        // What was there goes only when the new text is in, or a program that is killed in between leaves an empty file.
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&self.path)
+            .map_err(problem)?;
+        let written = file.write_all(&bytes);
+        if let Err(e) = written.and_then(|()| file.set_len(bytes.len() as u64)) {
+            // A full disk stops the write in the middle, when the old text is gone already. So that goes back.
+            let back = match old {
+                Ok(old) => fs::write(&self.path, old).is_ok(),
+                // The file is new, and its name may be a link to it.
+                Err(e) if e.kind() == ErrorKind::NotFound => fs::canonicalize(&self.path)
+                    .and_then(fs::remove_file)
+                    .is_ok(),
+                Err(_) => false,
+            };
+            // After a save that cut the file, what went back is only the part that it had left, unless somebody has repaired it.
+            if back && (self.clean.is_some() || !known()) {
+                return Err(problem(e));
+            }
+            self.clean = None;
+            self.disk = fs::read(&self.path).ok();
+            // What matters most comes first, since a narrow window cuts off the end.
+            return Err(format!("not saved, and the file on disk is cut short: {e}"));
+        }
+        let count = bytes.len();
+        self.clean = Some(bytes.clone());
         self.disk = Some(bytes);
         self.older = false;
-        Ok(self.clean.len())
+        Ok(count)
     }
 }

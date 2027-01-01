@@ -365,6 +365,8 @@ def main():
         for path in args.files:
             with open(path) as f:
                 checks = json.load(f)
+            if not checks:
+                sys.exit('no check in ' + path)
             for check in checks:
                 wrong = run(check, program)
                 count[check['intent']][bool(wrong)] += 1

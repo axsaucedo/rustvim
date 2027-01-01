@@ -189,6 +189,10 @@ def our_rules(quick_run=False):
                   ("the pattern item in %s is out, so :s is an error and changes nothing" % p, refused("xab ab\n", ":s/" + patterns.keys(p) + "/X/<CR>"))]
     rules += [("%s is an error and changes nothing" % k, refused("ab\nab\nab\n", patterns.keys(k) + "<CR>")) for k in (r":s/a/\=1/", ":s/a/b/c", ":3,1s/a/b/", ":3,1d", ":g/a/w", ":g/a/normal x", ":g/a/g/b/d", ":3,1g/a/d", ":g a d", ":s/a/b/x", ":9s/a/b/", r":s/\(a/b/")]
     host = after("ab\nab\n", ":w<CR>")
+    def long_line(then):
+        """It stops in the middle, so there are both kinds of word, and what it has not reached is still there."""
+        s = after("ab" * 20000 + "\n", ":s/a/xx/g<CR>" + then); text = s.get("text", "")
+        return text == "ab" * 20000 + "\\n" if then else "message" in s and "xxb" in text and text.replace("xx", "a") == "ab" * 20000 + "\\n"
     # The macro is typed while it records, so its text stands in the first line once already.
     four, says = "a\nb\nc\nd\n", "qaA!<Esc>:w<CR>:q<CR>A?<Esc>q$x"
     rules += [("a line for the host is handed over", host.get("host") == "w" and "message" not in host),
@@ -202,6 +206,8 @@ def our_rules(quick_run=False):
               ("what stands behind a line for the host is played", after(four, says + "jVj@a").get("text") == "a!\\nb!?\\nc!?\\nd\\n"),
               ("a macro that calls itself around a line for the host ends", "message" in after("ab\n", "qaq" + "qaA!<Esc>:w<CR>@aq@a")),
               *[("all that %s with lines for the host does is one step of undo" % k, ENG.ask(four, says + "j" + k, [1, 1])[2].get("text") == "a!\\nb\\nc\\nd\\n") for k in ("@a", "2@a", "Vj@a")],
+              ("the last 1000 steps can be undone", "text %s\n" % ("a" * 1100) in wire("text " + "a" * 1200, *["key x"] * 1100, *["key " + k for k in "2000u"], "state")),
+              ("a substitute that takes too long loses nothing of the line, and u takes it back", long_line("") and long_line("u")),
               ("a slow pattern ends in time", "broken" not in after("a" * 40 + "\n", r"/\(a*\)*b<CR>") and refused("a" * 40 + "\n", r"/\(a*\)*b<CR>"))]
     # Processor time, since the machine is shared. Each takes a tenth of this. One line after the other took from 2 to 10 seconds.
     many = 80000
@@ -217,7 +223,7 @@ def our_rules(quick_run=False):
     if quick_run: return rules
     known, (seed, count, bad) = stress.known(), stress.fresh(60, 40)
     print("stress: %d fresh cases, seed %s" % (count, seed))
-    return rules + [(0, m) for m in known + bad + [None] * (count - len(bad))]
+    return rules + [(0, m) for m in known + bad + [None] * (count - len(bad)) + ([] if count else ["stress: no fresh case was played"])]
 
 
 def test(o):
@@ -236,6 +242,7 @@ def replayed(quick_run):
         compare(c, ENG.ask(c["text"], c["keys"], c["walk"])))) for c in recorded(n)]) for n in ("sessions", "hard", "found", "generated", "made", "patterns")]
     results += [("the published help", list(from_help())), ("our own rule", our_rules(quick_run)), *([] if quick_run else tui.results())]
     bad = [m for _, rs in results for ph, m in rs if m and ph not in NOT_BUILT]
+    bad += ["no check left in: " + name for name, rs in results if not rs and ("terminal" not in name or not os.environ.get("ONLY"))]  # ONLY can leave out the terminal's
     # An accepted difference still counts as a miss below and is named on every run. It only does not stop the run.
     known = [i for f in sorted(glob.glob(ROOT + "/exceptions/*.md")) for i in re.findall(r"^- \*\*Recorded:\*\* (.*)$", open(f).read(), re.M)]
     still = [i for i in known if any(m.startswith(i + ":") for m in bad)]

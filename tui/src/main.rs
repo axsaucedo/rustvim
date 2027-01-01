@@ -37,7 +37,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    kept::begin(&path);
+    kept::begin(path);
     let ended = Session::new(file, &text).run();
     kept::flush();
     match ended {
@@ -58,7 +58,7 @@ const FRAME: Duration = Duration::from_millis(16);
 /// To see whether more keys are there already. With no time at all crossterm does not look.
 const AT_ONCE: Duration = Duration::from_millis(1);
 
-/// How long after a change it is asked once whether the words could be kept.
+/// How long after a change it is asked whether the words could be kept.
 const KEPT_BY: Duration = Duration::from_secs(2);
 
 /// Neovim starts behind the indent.
@@ -90,7 +90,7 @@ struct Session {
 
 impl Session {
     fn new(file: File, text: &str) -> Session {
-        let (old, live) = kept::others(Some(file.clean()));
+        let (old, live) = kept::others(file.clean());
         let message = match &old[..] {
             [] if live => Some("another rustvim has unsaved words on this page".into()),
             [] => None,
@@ -106,7 +106,7 @@ impl Session {
         };
         Session {
             editor: editor(text),
-            base: kept::mark(file.clean()),
+            base: kept::mark(file.clean().unwrap_or_default()),
             file,
             message: message.map(Message::Info),
             changed: false,
@@ -153,7 +153,9 @@ impl Session {
             if view.moves() && !poll(FRAME)? {
                 continue;
             }
-            if std::mem::take(&mut self.handed) && !poll(KEPT_BY)? {
+            if self.handed && !poll(KEPT_BY)? {
+                // On a busy Mac the thread can be later than that.
+                self.handed = !kept::tried();
                 continue;
             }
             let start = Instant::now();
@@ -281,7 +283,7 @@ impl Session {
         };
         self.editor = editor(&self.file.text_of(&words));
         self.base = one.base;
-        self.file.older = one.base != kept::mark(self.file.clean());
+        self.file.older = Some(one.base) != self.file.clean().map(kept::mark);
         self.message = Some(if self.file.older {
             Message::Error("the page has changed since, :w! writes these words over it".into())
         } else {
@@ -336,9 +338,9 @@ impl Session {
             Ok(bytes) => {
                 self.changed = false;
                 self.stale = false;
-                self.base = kept::mark(self.file.clean());
+                self.base = kept::mark(self.file.clean().unwrap_or_default());
                 kept::give(self.base, None);
-                let (old, _) = kept::others(Some(self.file.clean()));
+                let (old, _) = kept::others(self.file.clean());
                 let more = if old.iter().any(|o| self.is_shown(o)) {
                     ", the kept words are still there, :forget deletes them"
                 } else {
@@ -347,7 +349,10 @@ impl Session {
                 self.message = Some(Message::Info(format!("saved, {bytes} bytes{more}")));
                 true
             }
-            Err(why) => self.error(&why),
+            Err(why) => {
+                self.stale = true; // it may have cut the file short
+                self.error(&why)
+            }
         }
     }
 }

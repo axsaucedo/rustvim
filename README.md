@@ -106,6 +106,7 @@ These are 376 of the 826 commands in Neovim's index.
 ```sh
 make test      # needs Rust and Python 3.11
 make parity    # needs macOS and Neovim 0.11.5 too, in /opt/homebrew/bin or as NVIM=/path/to/nvim
+make test-all  # every check there is, and make lint: both have to be green before a merge
 ```
 
 ## License
