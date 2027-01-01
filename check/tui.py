@@ -371,8 +371,8 @@ def kept():
     m.type(":recover<CR>"); yield ":recover without words is an error", m.says("no unsaved words"); m.type(":forget<CR>"); yield "and :forget too", m.says("no unsaved words"); leave(m)
     m = start("killed"); m.type("ix<Esc>"); m.until(lambda: words("killed")); killed(m); m = start("killed"); m.type(":forget<CR>")
     yield "one text can be forgotten unseen", m.until(lambda: words("killed") == [], 3); leave(m)
-    m = start("new"); m.type("ia<CR>b"); m.until(lambda: words("new") == [b"a\nb\n"]); killed(m); m = start("new"); m.type(":recover<CR>:w<CR>")
-    yield "a page that was never saved", m.says("saved, 4 bytes") and read(path("new")) == b"a\nb\n"; leave(m)
+    m = start("never"); m.type("ia<CR>b"); m.until(lambda: words("never") == [b"a\nb\n"]); killed(m); m = start("never"); m.type(":recover<CR>:w<CR>")
+    yield "a page that was never saved", m.says("saved, 4 bytes") and read(path("never")) == b"a\nb\n"; leave(m)
 
     for what, keys in ((":q!", "x:q!<CR>"), (":wq", "x:wq<CR>"), ("undoing them and :q", "xu:q<CR>")):
         m = start("ended", b"one\n"); m.type(keys[0]); there = m.until(lambda: words("ended")); m.type(keys[1:]); m.end()
