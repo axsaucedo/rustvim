@@ -4,6 +4,7 @@ use crate::fold_case;
 use crate::text::{Pos, before, char_at, class, combining, is_blank, len_at};
 use std::cell::Cell as Flag;
 use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, Hasher};
 
 /// How many nodes a pattern may have, since a count on a group copies the group.
 const MOST_NODES: usize = 20_000;
@@ -822,18 +823,41 @@ struct Run<'a> {
     least: usize,
 }
 
+/// A hash for small numbers, several times as fast as the usual one, which also withstands an attack.
+#[derive(Default)]
+struct Quick(u64);
+
+impl Hasher for Quick {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_usize(usize::from(*b));
+        }
+    }
+
+    fn write_usize(&mut self, n: usize) {
+        let mixed = (self.0 ^ n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        self.0 = mixed ^ (mixed >> 32);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type Set<T> = HashSet<T, BuildHasherDefault<Quick>>;
+
 /// Nodes and places from where nothing was found, or where the matcher is on its way.
-type Failed = HashSet<(usize, Pos)>;
+type Failed = Set<(usize, Pos)>;
 
 /// What else a walk remembers in a pattern with empty rounds or tests.
 #[derive(Default)]
 struct Seen {
     /// Where rounds began, with the groups as they were.
-    rounds: HashSet<(usize, Pos, Vec<Pos>)>,
+    rounds: Set<(usize, Pos, Vec<Pos>)>,
     /// Rounds that began 1 character behind another one, without a test.
-    clean: HashSet<(usize, Pos)>,
+    clean: Set<(usize, Pos)>,
     /// What ways without a test get to.
-    plain: HashSet<(usize, Pos, [Pos; 11])>,
+    plain: Set<(usize, Pos, [Pos; 11])>,
 }
 
 fn is_test(node: &Node) -> bool {
@@ -851,6 +875,11 @@ fn starts(kept: &[Pos]) -> [Pos; 11] {
 impl Run<'_> {
     /// The nodes that the ways which are left get to from a place without a character and without a test.
     fn find_plain(&mut self, later: &[Later], kept: &[Pos], p: Pos, found: &mut Option<Box<Seen>>) {
+        let is_here = |way: &&Later| matches!(way, Later::Try(_, place) if *place == p);
+        let last = later.iter().rev().find(|w| !matches!(w, Later::Keep(..)));
+        if last.filter(is_here).is_none() {
+            return;
+        }
         let nodes = &self.pattern.nodes;
         let mut old = kept.to_vec();
         for way in later.iter().rev() {
@@ -1164,7 +1193,7 @@ impl Run<'_> {
                     }
                     if pattern.has_same {
                         // The groups are copied, which costs more than a step.
-                        *self.steps = self.steps.saturating_sub(GROUPS);
+                        *self.steps = self.steps.saturating_sub(GROUPS * STEP);
                         new = seen.get_or_insert_default().rounds.insert((
                             at,
                             p,
@@ -1189,7 +1218,7 @@ impl Run<'_> {
                 Node::Look(ahead, len) => {
                     let mut inside = kept.to_vec();
                     let end = std::mem::take(&mut inside[1]);
-                    let found = self.run(at + 1, p, &mut inside, &mut Failed::new())?;
+                    let found = self.run(at + 1, p, &mut inside, &mut Failed::default())?;
                     if found && *ahead {
                         if inside[1].line > 0 {
                             (inside[ENDED], inside[LOOKED]) = (inside[1], p);
@@ -1286,7 +1315,7 @@ impl Pattern {
             least: 2 * STEP,
         };
         let text = lines.get(line - 1).map_or("", |l| l);
-        let mut failed = Failed::new();
+        let mut failed = Failed::default();
         let mut col = from;
         let mut kept = [Pos::default(); KEPT];
         while col <= text.len() {
