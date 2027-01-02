@@ -854,7 +854,10 @@ impl Run<'_> {
                         todo.extend([b, a].map(|by| (at.wrapping_add_signed(*by), starts)));
                     }
                     Node::Jump(by) => todo.push((at.wrapping_add_signed(*by), starts)),
-                    Node::Round(_) => todo.push((at + 1, starts)),
+                    Node::Round(_) => {
+                        plain.insert((at, p, starts));
+                        todo.push((at + 1, starts));
+                    }
                     Node::Save(slot) => {
                         if slot % 2 == 0 {
                             starts[slot / 2] = p;
