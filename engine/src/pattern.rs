@@ -10,8 +10,8 @@ const MOST_NODES: usize = 20_000;
 const MOST_DEEP: usize = 50;
 /// What one step costs, and one place to come back to, in the units of the budget for a key.
 const STEP: usize = 3;
-/// Where the start of each loop is kept, behind the starts and ends of the match and of nine groups.
-const LOOPS: usize = 20;
+/// The starts and ends of the match and of nine groups.
+const KEPT: usize = 20;
 
 #[derive(Clone, Debug)]
 enum Item {
@@ -61,8 +61,8 @@ enum Node {
     /// Goes on in the first place, and in the second if that fails.
     Split(isize, isize),
     Jump(isize),
-    /// The end of a round of a loop. It leaves the loop if that did not move since the place that was saved.
-    Moved(usize),
+    /// The start of a round that can match nothing. It fails where it was before, which ends a loop, and the groups of the empty round count.
+    Round,
     /// Looks ahead with the nodes up to the Found at that distance. False if they must not match.
     Look(bool, usize),
     Found,
@@ -74,7 +74,8 @@ pub(crate) struct Pattern {
     ignore_case: Option<bool>,
     /// A group that is matched again makes a failure depend on more than the place.
     has_same: bool,
-    loops: usize,
+    /// A round of a loop can match nothing, so a fork may have to be passed twice at 1 place.
+    has_empty: bool,
 }
 
 pub(crate) struct Match {
@@ -114,8 +115,8 @@ struct Reader<'a> {
     ignore_case: Option<bool>,
     groups: usize,
     closed: Vec<usize>,
-    loops: usize,
     has_same: bool,
+    has_empty: bool,
     /// What ~ stands for.
     replacement: Option<&'a str>,
 }
@@ -140,8 +141,8 @@ impl Pattern {
             ignore_case: None,
             groups: 0,
             closed: Vec::new(),
-            loops: 0,
             has_same: false,
+            has_empty: false,
             replacement,
         };
         let mut nodes = r.alternatives(0)?;
@@ -153,9 +154,31 @@ impl Pattern {
             nodes,
             ignore_case: r.ignore_case,
             has_same: r.has_same,
-            loops: r.loops,
+            has_empty: r.has_empty,
         })
     }
+}
+
+/// Whether nodes can match without a character. What is there again can, since its group can be empty.
+fn can_be_empty(nodes: &[Node]) -> bool {
+    let mut seen = vec![false; nodes.len() + 1];
+    let mut todo = vec![0];
+    while let Some(at) = todo.pop() {
+        if at >= nodes.len() {
+            return true;
+        }
+        if std::mem::replace(&mut seen[at], true) {
+            continue;
+        }
+        match &nodes[at] {
+            Node::One(_) | Node::Many { least: 1.., .. } => {}
+            Node::Split(a, b) => todo.extend([a, b].map(|by| at.wrapping_add_signed(*by))),
+            Node::Jump(by) => todo.push(at.wrapping_add_signed(*by)),
+            Node::Look(_, len) => todo.push(at + 1 + len),
+            _ => todo.push(at + 1),
+        }
+    }
+    false
 }
 
 impl Reader<'_> {
@@ -411,18 +434,19 @@ impl Reader<'_> {
         for _ in 0..least {
             all.extend(atom.iter().cloned());
         }
+        let empty = can_be_empty(&atom);
+        self.has_empty |= empty;
+        let mut round = vec![Node::Round; usize::from(empty)];
+        round.extend(atom);
+        let one = round.len() + 1;
         if most == usize::MAX {
-            let slot = LOOPS + self.loops;
-            self.loops += 1;
-            all.extend([split(1, atom.len() + 4), Node::Save(slot)]);
-            let back = -(atom.len() as isize + 3);
-            all.extend(atom);
-            all.extend([Node::Moved(slot), Node::Jump(back)]);
+            all.push(split(1, one + 1));
+            all.extend(round);
+            all.push(Node::Jump(-(one as isize)));
         } else {
-            let one = atom.len() + 1;
             for left in (1..=most - least).rev() {
                 all.push(split(1, one * left));
-                all.extend(atom.iter().cloned());
+                all.extend(round.iter().cloned());
             }
         }
         Ok(all)
@@ -875,6 +899,7 @@ impl Run<'_> {
     ) -> Result<bool, TooLong> {
         let pattern = self.pattern;
         let mut later: Vec<Later> = Vec::new();
+        let mut rounds = HashSet::new();
         loop {
             if *self.steps < 2 * STEP {
                 *self.steps = 0;
@@ -914,7 +939,13 @@ impl Run<'_> {
                     };
                     go(word >= 2 && left != right)
                 }
-                Node::One(cell) => self.step(cell, p).map(|p| (at + 1, p)),
+                Node::One(cell) => {
+                    if pattern.has_empty && !pattern.has_same && !failed.insert((at, p)) {
+                        None
+                    } else {
+                        self.step(cell, p).map(|p| (at + 1, p))
+                    }
+                }
                 Node::Many {
                     cell,
                     least,
@@ -940,7 +971,8 @@ impl Run<'_> {
                         *self.steps = self.steps.saturating_sub(1);
                     }
                     if known || count < *least || (!pattern.has_same && !failed.insert((at, p))) {
-                        None
+                        // No character is taken twice, but a loop may pass here with none.
+                        (pattern.has_empty && *least == 0).then_some((at + 1, p))
                     } else {
                         if *greedy && count > *least {
                             later.push(Later::Less(at + 1, end, count - least));
@@ -966,7 +998,7 @@ impl Run<'_> {
                     _ => go(true),
                 },
                 Node::Split(first, second) => {
-                    if pattern.has_same || failed.insert((at, p)) {
+                    if pattern.has_same || pattern.has_empty || failed.insert((at, p)) {
                         later.push(Later::Try(at.wrapping_add_signed(*second), p));
                         Some((at.wrapping_add_signed(*first), p))
                     } else {
@@ -974,8 +1006,14 @@ impl Run<'_> {
                     }
                 }
                 Node::Jump(by) => Some((at.wrapping_add_signed(*by), p)),
-                // A round that matched nothing is the last one, and its groups count.
-                Node::Moved(slot) => Some((at + if kept[*slot] == p { 2 } else { 1 }, p)),
+                Node::Round => {
+                    let groups = if pattern.has_same {
+                        kept.to_vec()
+                    } else {
+                        Vec::new()
+                    };
+                    go(rounds.insert((at, p, groups)))
+                }
                 Node::Look(ahead, len) => {
                     let mut inside = kept.to_vec();
                     let end = std::mem::take(&mut inside[1]);
@@ -1058,7 +1096,7 @@ impl Pattern {
         let mut col = from;
         while col <= text.len() {
             let start = Pos { line, col };
-            let mut kept = vec![Pos::default(); LOOPS + self.loops];
+            let mut kept = vec![Pos::default(); KEPT];
             kept[0] = start;
             if run.run(0, start, &mut kept, &mut failed)? {
                 let end = kept[1].max(kept[0]);
