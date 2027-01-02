@@ -2,6 +2,7 @@
 
 use crate::fold_case;
 use crate::text::{Pos, before, char_at, class, combining, is_blank, len_at};
+use std::cell::Cell as Flag;
 use std::collections::HashSet;
 
 /// How many nodes a pattern may have, since a count on a group copies the group.
@@ -10,8 +11,11 @@ const MOST_NODES: usize = 20_000;
 const MOST_DEEP: usize = 50;
 /// What one step costs, and one place to come back to, in the units of the budget for a key.
 const STEP: usize = 3;
-/// The starts and ends of the match and of nine groups.
-const KEPT: usize = 20;
+/// The starts and ends of the match and of nine groups are kept, and behind them where a place was tested last in this round.
+const TESTED: usize = 20;
+/// The same, but of the whole pattern.
+const PASSED: usize = 21;
+const KEPT: usize = PASSED + 1;
 
 #[derive(Clone, Debug)]
 enum Item {
@@ -62,7 +66,7 @@ enum Node {
     Split(isize, isize),
     Jump(isize),
     /// The start of a round that can match nothing. It fails where it was before, which ends a loop, and the groups of the empty round count.
-    Round,
+    Round(bool),
     /// Looks ahead with the nodes up to the Found at that distance. False if they must not match.
     Look(bool, usize),
     Found,
@@ -76,6 +80,12 @@ pub(crate) struct Pattern {
     has_same: bool,
     /// A round of a loop can match nothing, so a fork may have to be passed twice at 1 place.
     has_empty: bool,
+    /// It tests a place and has more than 1 way.
+    has_ways: bool,
+    /// Such a loop can run in circles in Neovim, as there is a test of the place too.
+    may_circle: bool,
+    /// It did, so Neovim says E363, and goes on with its other matcher.
+    circles: Flag<bool>,
 }
 
 pub(crate) struct Match {
@@ -151,6 +161,10 @@ impl Pattern {
         }
         nodes.push(Node::Found);
         Ok(Pattern {
+            circles: Flag::new(false),
+            has_ways: nodes.iter().any(is_test)
+                && nodes.iter().any(|n| matches!(n, Node::Split(..))),
+            may_circle: r.has_empty && nodes.iter().any(is_test),
             nodes,
             ignore_case: r.ignore_case,
             has_same: r.has_same,
@@ -436,7 +450,7 @@ impl Reader<'_> {
         }
         let empty = can_be_empty(&atom);
         self.has_empty |= empty;
-        let mut round = vec![Node::Round; usize::from(empty)];
+        let mut round = vec![Node::Round(most == usize::MAX); usize::from(empty)];
         round.extend(atom);
         let one = round.len() + 1;
         if most == usize::MAX {
@@ -793,12 +807,71 @@ struct Run<'a> {
     lines: &'a [String],
     ignore_case: bool,
     steps: &'a mut usize,
+    /// The places of the first match, while what comes before its end is walked only to see whether Neovim runs in circles there.
+    first: Option<Vec<Pos>>,
 }
 
 /// Nodes and places from where nothing was found, or where the matcher is on its way.
 type Failed = HashSet<(usize, Pos)>;
+type Plain = HashSet<(usize, Pos, [Pos; 10])>;
+
+fn is_test(node: &Node) -> bool {
+    matches!(
+        node,
+        Node::LineStart | Node::LineEnd | Node::WordStart | Node::WordEnd | Node::Look(..)
+    )
+}
+
+/// Where the match and its groups start.
+fn starts(kept: &[Pos]) -> [Pos; 10] {
+    std::array::from_fn(|n| kept[2 * n])
+}
 
 impl Run<'_> {
+    /// The nodes that the ways which are left get to from a place without a character and without a test.
+    fn find_plain(&mut self, later: &[Later], kept: &[Pos], p: Pos, plain: &mut Plain) {
+        let nodes = &self.pattern.nodes;
+        let mut old = kept.to_vec();
+        for way in later.iter().rev() {
+            let first = match way {
+                Later::Keep(slot, place) => {
+                    old[*slot] = *place;
+                    continue;
+                }
+                Later::Try(..) if old[PASSED] == p => continue,
+                Later::Try(node, place) if *place == p => *node,
+                _ => break,
+            };
+            let mut seen = HashSet::new();
+            let mut todo = vec![(first, starts(&old))];
+            while let Some((at, mut starts)) = todo.pop() {
+                *self.steps = self.steps.saturating_sub(1);
+                if !seen.insert(at) {
+                    continue;
+                }
+                match &nodes[at] {
+                    Node::Split(a, b) => {
+                        todo.extend([b, a].map(|by| (at.wrapping_add_signed(*by), starts)));
+                    }
+                    Node::Jump(by) => todo.push((at.wrapping_add_signed(*by), starts)),
+                    Node::Round(_) => todo.push((at + 1, starts)),
+                    Node::Save(slot) => {
+                        if slot % 2 == 0 {
+                            starts[slot / 2] = p;
+                        }
+                        todo.push((at + 1, starts));
+                    }
+                    node => {
+                        plain.insert((at, p, starts));
+                        if matches!(node, Node::Many { least: 0, .. }) {
+                            todo.push((at + 1, starts));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Behind the last line there is one more place, which a line end at the end of the text leads to.
     fn line(&self, p: Pos) -> &str {
         self.lines.get(p.line - 1).map_or("", |l| l)
@@ -900,14 +973,26 @@ impl Run<'_> {
         let pattern = self.pattern;
         let mut later: Vec<Later> = Vec::new();
         let mut rounds = HashSet::new();
+        let mut clean = HashSet::new();
+        let mut plain = HashSet::new();
         loop {
             if *self.steps < 2 * STEP {
                 *self.steps = 0;
                 return Err(TooLong);
             }
             *self.steps -= STEP;
+            let over = self
+                .first
+                .as_ref()
+                .is_some_and(|m| p > m[1] || pattern.circles.get());
             let go = |on: bool| on.then_some((at + 1, p));
+            // A way through a test gives way to a later one that gets to the same node here without, as in Neovim.
+            let yields =
+                !plain.is_empty() && kept[PASSED] == p && plain.contains(&(at, p, starts(kept)));
             let next = match &pattern.nodes[at] {
+                _ if over => None,
+                Node::Many { least: 0, .. } if yields => go(true),
+                _ if yields => None,
                 Node::Found
                     if at + 1 == pattern.nodes.len()
                         && p.col > 0
@@ -920,7 +1005,11 @@ impl Run<'_> {
                     if kept[1].line == 0 {
                         kept[1] = p;
                     }
-                    return Ok(true);
+                    if !pattern.looks_for_circles() || at + 1 < pattern.nodes.len() {
+                        return Ok(true);
+                    }
+                    self.first.get_or_insert_with(|| kept.to_vec());
+                    None
                 }
                 Node::LineStart => go(p.col == 0),
                 Node::LineEnd => go(p.col >= self.line(p).len()),
@@ -1006,13 +1095,28 @@ impl Run<'_> {
                     }
                 }
                 Node::Jump(by) => Some((at.wrapping_add_signed(*by), p)),
-                Node::Round => {
-                    let groups = if pattern.has_same {
-                        kept.to_vec()
-                    } else {
-                        Vec::new()
-                    };
-                    go(rounds.insert((at, p, groups)))
+                Node::Round(endless) => {
+                    let mut new = failed.insert((at, p));
+                    if *endless && pattern.looks_for_circles() {
+                        let line = self.line(p);
+                        // Neovim runs in circles if a round took a character here without a test, and a test leads to the same round now.
+                        if p.col > 0 && kept[TESTED] != p && kept[TESTED] != self.step_back(p) {
+                            clean.insert((at, p));
+                        }
+                        if !new && p.col < line.len() {
+                            let col = p.col + len_at(line, p.col);
+                            // One that got here with nothing and without a test ends the loop before that.
+                            if clean.remove(&(at, Pos { col, ..p })) && kept[TESTED] == p {
+                                pattern.circles.set(true);
+                            }
+                        }
+                    }
+                    if pattern.has_same {
+                        new = rounds.insert((at, p, kept[..TESTED].to_vec()));
+                    }
+                    later.push(Later::Keep(TESTED, kept[TESTED]));
+                    kept[TESTED] = Pos::default();
+                    go(new)
                 }
                 Node::Look(ahead, len) => {
                     let mut inside = kept.to_vec();
@@ -1031,6 +1135,13 @@ impl Run<'_> {
                 }
             };
             if let Some(next) = next {
+                if pattern.has_ways && is_test(&pattern.nodes[at]) {
+                    for slot in [TESTED, PASSED] {
+                        later.push(Later::Keep(slot, kept[slot]));
+                        kept[slot] = p;
+                    }
+                    self.find_plain(&later, kept, p, &mut plain);
+                }
                 (at, p) = next;
                 continue;
             }
@@ -1068,6 +1179,15 @@ impl Run<'_> {
 }
 
 impl Pattern {
+    /// Whether the memory that Neovim gives a pattern was not enough. It is an error there, and a search ends with it.
+    pub fn is_full(&self) -> bool {
+        self.circles.get()
+    }
+
+    fn looks_for_circles(&self) -> bool {
+        self.may_circle && !self.circles.get()
+    }
+
     /// Whether a line end can be a part of a match. As in the reference editor, one in a set does not count.
     pub fn crosses_lines(&self) -> bool {
         let crosses = |c: &Cell| c.line_end && !matches!(c.kind, Kind::Set(..));
@@ -1090,27 +1210,37 @@ impl Pattern {
             lines,
             ignore_case: self.ignore_case.unwrap_or(ignore_case),
             steps,
+            first: None,
         };
         let text = lines.get(line - 1).map_or("", |l| l);
         let mut failed = Failed::new();
         let mut col = from;
         while col <= text.len() {
             let start = Pos { line, col };
+            if run
+                .first
+                .as_ref()
+                .is_some_and(|m| start >= m[1] || self.circles.get())
+            {
+                break;
+            }
             let mut kept = vec![Pos::default(); KEPT];
             kept[0] = start;
             if run.run(0, start, &mut kept, &mut failed)? {
-                let end = kept[1].max(kept[0]);
-                let group = |n: usize| {
-                    Some((kept[2 * n], kept[2 * n + 1])).filter(|(a, b)| a.line > 0 && b.line > 0)
-                };
-                return Ok(Some(Match {
-                    start: kept[0],
-                    end,
-                    groups: (1..10).map(group).collect(),
-                }));
+                run.first = Some(kept);
+                break;
             }
             col += len_at(text, col).max(1);
         }
-        Ok(None)
+        Ok(run.first.map(|kept| {
+            let group = |n: usize| {
+                Some((kept[2 * n], kept[2 * n + 1])).filter(|(a, b)| a.line > 0 && b.line > 0)
+            };
+            Match {
+                start: kept[0],
+                end: kept[1].max(kept[0]),
+                groups: (1..10).map(group).collect(),
+            }
+        }))
     }
 }
