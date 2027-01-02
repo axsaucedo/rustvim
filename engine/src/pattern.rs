@@ -980,6 +980,12 @@ impl Run<'_> {
         Some(p)
     }
 
+    /// Whether a place is behind the first match, where only what comes before its end still matters.
+    fn is_behind(&self, p: Pos) -> bool {
+        let first = self.first.as_ref();
+        first.is_some_and(|m| p > m[1] || self.pattern.circles.get())
+    }
+
     /// Whether the nodes from one on match from a place on. The kept places are those of the match then.
     fn run(
         &mut self,
@@ -992,33 +998,26 @@ impl Run<'_> {
         let mut later: Vec<Later> = Vec::new();
         // Most patterns need none of it, so it is made when it is needed.
         let mut seen: Option<Box<Seen>> = None;
+        let has_ways = pattern.has_ways;
+        let visits_once = pattern.has_empty && !pattern.has_same;
         loop {
             if *self.steps < 2 * STEP {
                 *self.steps = 0;
                 return Err(TooLong);
             }
             *self.steps -= STEP;
-            let over = self
-                .first
-                .as_ref()
-                .is_some_and(|m| p > m[1] || pattern.circles.get());
             let go = |on: bool| on.then_some((at + 1, p));
-            // A way through a test gives way to a later one that gets to the same node here without, as in Neovim.
-            let yields = seen
-                .as_ref()
-                .is_some_and(|s| kept[PASSED] == p && s.plain.contains(&(at, p, starts(kept))));
+            let yields = has_ways
+                && seen
+                    .as_ref()
+                    .is_some_and(|s| kept[PASSED] == p && s.plain.contains(&(at, p, starts(kept))));
             let next = match &pattern.nodes[at] {
-                _ if over => None,
+                _ if has_ways && self.is_behind(p) => None,
+                // A way through a test gives way to a later one that gets to the same node here without, as in Neovim.
                 Node::Many { least: 0, .. } if yields => go(true),
                 _ if yields => None,
                 // A loop comes to a test only once at a place.
-                node if pattern.has_empty
-                    && !pattern.has_same
-                    && is_test(node)
-                    && !failed.insert((at, p)) =>
-                {
-                    None
-                }
+                node if visits_once && is_test(node) && !failed.insert((at, p)) => None,
                 Node::Found
                     if at + 1 == pattern.nodes.len()
                         && p.col > 0
@@ -1057,7 +1056,7 @@ impl Run<'_> {
                 }
                 Node::One(cell) => self
                     .step(cell, p)
-                    .filter(|_| !pattern.has_empty || pattern.has_same || failed.insert((at, p)))
+                    .filter(|_| !visits_once || failed.insert((at, p)))
                     .map(|p| (at + 1, p)),
                 Node::Many {
                     cell,
@@ -1172,7 +1171,7 @@ impl Run<'_> {
                 }
             };
             if let Some(next) = next {
-                if pattern.has_ways && is_test(&pattern.nodes[at]) {
+                if has_ways && is_test(&pattern.nodes[at]) {
                     for slot in [TESTED, PASSED] {
                         later.push(Later::Keep(slot, kept[slot]));
                         kept[slot] = p;
