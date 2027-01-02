@@ -216,7 +216,13 @@ impl Editor {
             }
             let mut found = None;
             'rounds: for round in 0..2 {
-                while line > 0 && line <= self.last() {
+                // Back from the end it goes no further than the line it began in, also if a match that starts above ends up behind it.
+                let top = if round == 1 && !way.forward {
+                    start.line
+                } else {
+                    1
+                };
+                while line >= top.max(1) && line <= self.last() {
                     let m = if way.forward {
                         let after = first.then_some(start.col + step);
                         self.match_after(pattern, line, after, way.to_end && nth == 0)?

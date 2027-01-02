@@ -177,3 +177,5 @@ a\x01b\n日\n	<C-v>j$"+y"+P""P
 ab\ncdefg\n	l3i<cursor 2 4><Up>
 ab\ncdefg\n	l3i<cursor 2 4>x<Up>y<Esc>j
 ab\ncdefg\n	li<cursor 2 4><Up>
+1x]\nab\ncd\n	jj0?]\n\zs<CR>n
+ab\n1 _b\nc\n	:%s/.\+\|\_s\+\a\{-}\zs//g<CR>
