@@ -815,7 +815,7 @@ struct Run<'a> {
 
 /// Nodes and places from where nothing was found, or where the matcher is on its way.
 type Failed = HashSet<(usize, Pos)>;
-type Plain = HashSet<(usize, Pos, [Pos; 10])>;
+type Plain = HashSet<(usize, Pos, [Pos; 11])>;
 
 fn is_test(node: &Node) -> bool {
     matches!(
@@ -824,9 +824,9 @@ fn is_test(node: &Node) -> bool {
     )
 }
 
-/// Where the match and its groups start.
-fn starts(kept: &[Pos]) -> [Pos; 10] {
-    std::array::from_fn(|n| kept[2 * n])
+/// Where the match and its groups start, and where \ze ended it.
+fn starts(kept: &[Pos]) -> [Pos; 11] {
+    std::array::from_fn(|n| kept[if n == 10 { 1 } else { 2 * n }])
 }
 
 impl Run<'_> {
@@ -861,8 +861,10 @@ impl Run<'_> {
                         todo.push((at + 1, starts));
                     }
                     Node::Save(slot) => {
-                        if slot % 2 == 0 {
-                            starts[slot / 2] = p;
+                        match slot {
+                            1 => starts[10] = p,
+                            _ if slot % 2 == 0 => starts[slot / 2] = p,
+                            _ => {}
                         }
                         todo.push((at + 1, starts));
                     }
@@ -955,7 +957,8 @@ impl Run<'_> {
             }
             if line < to.line {
                 *used += STEP;
-                if p.col < self.line(p).len() || p.line > self.lines.len() {
+                // The line end of the last line is not there a second time.
+                if p.col < self.line(p).len() || p.line >= self.lines.len() {
                     return None;
                 }
                 p = Pos {
@@ -1014,11 +1017,12 @@ impl Run<'_> {
                     // A match does not end between a character and its marks.
                     None
                 }
+                Node::Found if at + 1 < pattern.nodes.len() => return Ok(true),
                 Node::Found => {
                     if kept[1].line == 0 {
                         kept[1] = p;
                     }
-                    if !pattern.looks_for_circles() || at + 1 < pattern.nodes.len() {
+                    if !pattern.looks_for_circles() {
                         return Ok(true);
                     }
                     self.first.get_or_insert_with(|| kept.to_vec());
@@ -1138,11 +1142,14 @@ impl Run<'_> {
                     let end = std::mem::take(&mut inside[1]);
                     let found = self.run(at + 1, p, &mut inside, &mut Failed::new())?;
                     if found && *ahead {
-                        inside[1] = end;
-                        for (slot, new) in inside.into_iter().enumerate() {
-                            if kept[slot] != new {
+                        if inside[1].line == 0 {
+                            inside[1] = end;
+                        }
+                        // A \zs in there does not move the start of the match.
+                        for slot in 1..PASSED {
+                            if kept[slot] != inside[slot] {
                                 later.push(Later::Keep(slot, kept[slot]));
-                                kept[slot] = new;
+                                kept[slot] = inside[slot];
                             }
                         }
                     }
