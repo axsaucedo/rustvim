@@ -993,6 +993,14 @@ impl Run<'_> {
                 _ if over => None,
                 Node::Many { least: 0, .. } if yields => go(true),
                 _ if yields => None,
+                // A loop comes to a test only once at a place.
+                node if pattern.has_empty
+                    && !pattern.has_same
+                    && is_test(node)
+                    && !failed.insert((at, p)) =>
+                {
+                    None
+                }
                 Node::Found
                     if at + 1 == pattern.nodes.len()
                         && p.col > 0
