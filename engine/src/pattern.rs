@@ -815,7 +815,17 @@ struct Run<'a> {
 
 /// Nodes and places from where nothing was found, or where the matcher is on its way.
 type Failed = HashSet<(usize, Pos)>;
-type Plain = HashSet<(usize, Pos, [Pos; 11])>;
+
+/// What else a walk remembers in a pattern with empty rounds or tests.
+#[derive(Default)]
+struct Seen {
+    /// Where rounds began, with the groups as they were.
+    rounds: HashSet<(usize, Pos, Vec<Pos>)>,
+    /// Rounds that began 1 character behind another one, without a test.
+    clean: HashSet<(usize, Pos)>,
+    /// What ways without a test get to.
+    plain: HashSet<(usize, Pos, [Pos; 11])>,
+}
 
 fn is_test(node: &Node) -> bool {
     matches!(
@@ -831,7 +841,7 @@ fn starts(kept: &[Pos]) -> [Pos; 11] {
 
 impl Run<'_> {
     /// The nodes that the ways which are left get to from a place without a character and without a test.
-    fn find_plain(&mut self, later: &[Later], kept: &[Pos], p: Pos, plain: &mut Plain) {
+    fn find_plain(&mut self, later: &[Later], kept: &[Pos], p: Pos, found: &mut Option<Box<Seen>>) {
         let nodes = &self.pattern.nodes;
         let mut old = kept.to_vec();
         for way in later.iter().rev() {
@@ -857,7 +867,7 @@ impl Run<'_> {
                     }
                     Node::Jump(by) => todo.push((at.wrapping_add_signed(*by), starts)),
                     Node::Round(_) => {
-                        plain.insert((at, p, starts));
+                        found.get_or_insert_default().plain.insert((at, p, starts));
                         todo.push((at + 1, starts));
                     }
                     Node::Save(slot) => {
@@ -869,7 +879,7 @@ impl Run<'_> {
                         todo.push((at + 1, starts));
                     }
                     node => {
-                        plain.insert((at, p, starts));
+                        found.get_or_insert_default().plain.insert((at, p, starts));
                         if matches!(node, Node::Many { least: 0, .. }) {
                             todo.push((at + 1, starts));
                         }
@@ -980,9 +990,8 @@ impl Run<'_> {
     ) -> Result<bool, TooLong> {
         let pattern = self.pattern;
         let mut later: Vec<Later> = Vec::new();
-        let mut rounds = HashSet::new();
-        let mut clean = HashSet::new();
-        let mut plain = HashSet::new();
+        // Most patterns need none of it, so it is made when it is needed.
+        let mut seen: Option<Box<Seen>> = None;
         loop {
             if *self.steps < 2 * STEP {
                 *self.steps = 0;
@@ -995,8 +1004,9 @@ impl Run<'_> {
                 .is_some_and(|m| p > m[1] || pattern.circles.get());
             let go = |on: bool| on.then_some((at + 1, p));
             // A way through a test gives way to a later one that gets to the same node here without, as in Neovim.
-            let yields =
-                !plain.is_empty() && kept[PASSED] == p && plain.contains(&(at, p, starts(kept)));
+            let yields = seen
+                .as_ref()
+                .is_some_and(|s| kept[PASSED] == p && s.plain.contains(&(at, p, starts(kept))));
             let next = match &pattern.nodes[at] {
                 _ if over => None,
                 Node::Many { least: 0, .. } if yields => go(true),
@@ -1045,13 +1055,10 @@ impl Run<'_> {
                     };
                     go(word >= 2 && left != right)
                 }
-                Node::One(cell) => {
-                    if pattern.has_empty && !pattern.has_same && !failed.insert((at, p)) {
-                        None
-                    } else {
-                        self.step(cell, p).map(|p| (at + 1, p))
-                    }
-                }
+                Node::One(cell) => self
+                    .step(cell, p)
+                    .filter(|_| !pattern.has_empty || pattern.has_same || failed.insert((at, p)))
+                    .map(|p| (at + 1, p)),
                 Node::Many {
                     cell,
                     least,
@@ -1118,18 +1125,26 @@ impl Run<'_> {
                         let line = self.line(p);
                         // Neovim runs in circles if a round took a character here without a test, and a test leads to the same round now.
                         if p.col > 0 && kept[BEGAN] == self.step_back(p) && kept[TESTED].line == 0 {
-                            clean.insert((at, p));
+                            seen.get_or_insert_default().clean.insert((at, p));
                         }
                         if !new && p.col < line.len() {
                             let col = p.col + len_at(line, p.col);
                             // One that got here with nothing and without a test ends the loop before that.
-                            if clean.remove(&(at, Pos { col, ..p })) && kept[TESTED] == p {
+                            if seen
+                                .as_mut()
+                                .is_some_and(|s| s.clean.remove(&(at, Pos { col, ..p })))
+                                && kept[TESTED] == p
+                            {
                                 pattern.circles.set(true);
                             }
                         }
                     }
                     if pattern.has_same {
-                        new = rounds.insert((at, p, kept[..TESTED].to_vec()));
+                        new = seen.get_or_insert_default().rounds.insert((
+                            at,
+                            p,
+                            kept[..TESTED].to_vec(),
+                        ));
                     }
                     for (slot, place) in [(TESTED, Pos::default()), (BEGAN, p)] {
                         later.push(Later::Keep(slot, kept[slot]));
@@ -1146,7 +1161,7 @@ impl Run<'_> {
                             inside[1] = end;
                         }
                         // A \zs in there does not move the start of the match.
-                        for slot in 1..PASSED {
+                        for slot in 1..TESTED {
                             if kept[slot] != inside[slot] {
                                 later.push(Later::Keep(slot, kept[slot]));
                                 kept[slot] = inside[slot];
@@ -1162,7 +1177,7 @@ impl Run<'_> {
                         later.push(Later::Keep(slot, kept[slot]));
                         kept[slot] = p;
                     }
-                    self.find_plain(&later, kept, p, &mut plain);
+                    self.find_plain(&later, kept, p, &mut seen);
                 }
                 (at, p) = next;
                 continue;
@@ -1237,6 +1252,7 @@ impl Pattern {
         let text = lines.get(line - 1).map_or("", |l| l);
         let mut failed = Failed::new();
         let mut col = from;
+        let mut kept = [Pos::default(); KEPT];
         while col <= text.len() {
             let start = Pos { line, col };
             if run
@@ -1246,10 +1262,10 @@ impl Pattern {
             {
                 break;
             }
-            let mut kept = vec![Pos::default(); KEPT];
+            kept.fill(Pos::default());
             kept[0] = start;
             if run.run(0, start, &mut kept, &mut failed)? {
-                run.first = Some(kept);
+                run.first = Some(kept.to_vec());
                 break;
             }
             col += len_at(text, col).max(1);
