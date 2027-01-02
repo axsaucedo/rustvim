@@ -177,3 +177,19 @@ a\x01b\n日\n	<C-v>j$"+y"+P""P
 ab\ncdefg\n	l3i<cursor 2 4><Up>
 ab\ncdefg\n	l3i<cursor 2 4>x<Up>y<Esc>j
 ab\ncdefg\n	li<cursor 2 4><Up>
+1x]\nab\ncd\n	jj0?]\n\zs<CR>n
+ab\n1 _b\nc\n	:%s/.\+\|\_s\+\a\{-}\zs//g<CR>
+aab\n	:%s/\(\(a\{-1,}b*\)*\)*/(\1)/g<CR>
+aa\n	:%s/\(^\|a\=\)a/(\1)/<CR>
+a\n	:%s/\(a*$\)*/(\1)/g<CR>
+aab\n	:%s/\(a\|^\)*b/[&]/<CR>
+x\naab\n	/\(a\|^\)*b<CR>
+aa\n	:%s/a\(.\zs\)\@=/[&]/<CR>
+ab\n	:%s/a\(b\ze\)\@=/[&]/<CR>
+a\nb\n	:%s/\(\_s\)\@=\1/x/g<CR>
+xab\n	:%s/x\(a\ze\)\@=ab/[&]/<CR>
+xab\n	:%s/x\(ab\ze\)\@=c*/[&]/<CR>
+xab\n	:%s/x\ze\(a\ze\)\@=/[&]/<CR>
+b\n	:%s/\(^\|\)\%(b\|x\)/[&]/<CR>
+the quick brown fox jumps over the lazy dog\n	:%s/\%(\w*\|\s*\)\{20}#/x/<CR>
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n	:%s/\(^\|a*\)*$/[&]/<CR>

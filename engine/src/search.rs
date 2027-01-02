@@ -184,8 +184,14 @@ impl Editor {
         col: usize,
         ignore_case: bool,
     ) -> Option<Option<Match>> {
+        let was_full = pattern.is_full();
         match pattern.find(&self.lines, line, col, ignore_case, &mut self.steps) {
-            Ok(found) => Some(found),
+            Ok(found) => {
+                if pattern.is_full() && !was_full {
+                    self.error("The pattern needs too much memory");
+                }
+                Some(found)
+            }
             Err(_) => {
                 self.stop();
                 None
@@ -216,7 +222,13 @@ impl Editor {
             }
             let mut found = None;
             'rounds: for round in 0..2 {
-                while line > 0 && line <= self.last() {
+                // Back from the end it goes no further than the line it began in, also if a match that starts above ends up behind it.
+                let top = if round == 1 && !way.forward {
+                    start.line
+                } else {
+                    1
+                };
+                while line >= top.max(1) && line <= self.last() {
                     let m = if way.forward {
                         let after = first.then_some(start.col + step);
                         self.match_after(pattern, line, after, way.to_end && nth == 0)?
@@ -224,6 +236,9 @@ impl Editor {
                         let until = (round == 0).then_some(start);
                         self.match_before(pattern, line, until, way.to_end)?
                     };
+                    if pattern.is_full() {
+                        return None;
+                    }
                     if m.is_some() {
                         found = m;
                         break 'rounds;

@@ -41,7 +41,12 @@ Why: the same text can come from commands that repeat and undo differently.
 
 ## Patterns have their own backtracking matcher
 
-Our own backtracking matcher over the whole text, so `a\nb` crosses lines. It remembers failed pairs of node and position in patterns without back references, which keeps `\(a*\)*b` from growing without end.
+Our own backtracking matcher over the whole text, so `a\nb` crosses lines. It remembers failed pairs of node and position in patterns without back references, which keeps `\(a*\)*b` from growing without end, and a fork once for each round that began at the same place. It follows Neovim's default matcher in what that does differently from a plain backtracking one:
+
+- A round of a loop that matches nothing counts once, with its groups. A loop ends where the same round or the same test began before.
+- Of 2 ways to the same place in a pattern, one without a test such as `^` counts more than one with it.
+- In a look ahead a `\zs` does not move the start of the match, and a `\ze` ends it only if no character is taken behind the look ahead.
+- A loop that runs in circles in Neovim is an error, as its E363 is: a search ends, and a substitute goes on.
 
 - **In:** literals and escapes, `.` `^` `$` `\<` `\>` `\zs` `\ze`; `*` `\+` `\=` `\?` `\{n,m}` `\{-n,m}`; `\|` `\(\)` `\%(\)` `\1` to `\9`; `[]` with ranges, `^` and `[:name:]`; `\s \d \w \a \l \u \x \o \h \k`, their capitals, and `\_` before them; `\n \t \e \r \_. \_^ \_$ \_[]`; `\c \C \v \m \M \V`; `\@=` `\@!` `~`. An empty pattern means the last one. Offsets are `e s b + -` with counts, and `;`.
 - **In a replacement:** `&` `\0` to `\9` `~` `\r \n \t \\ \& \u \U \l \L \e \E`.

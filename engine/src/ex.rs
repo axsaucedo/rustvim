@@ -663,8 +663,9 @@ impl Editor {
                 self.cursor.line = line;
                 let mut skip = false;
                 let mut again = false;
-                if last_from == Some(from) && m.end.line == line && m.end.col == from {
-                    // An empty match right behind another match does not count.
+                if ahead == 0 && last_from == Some(from) && m.end.line == line && m.end.col == from
+                {
+                    // An empty match right behind another match does not count, unless the search for it began in a line above.
                     if from >= old.len() {
                         skip = true;
                     } else {

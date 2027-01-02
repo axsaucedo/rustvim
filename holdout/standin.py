@@ -3,7 +3,8 @@
 import codecs, fcntl, json, os, select, signal, struct, sys, termios, time, tty
 
 import run
-from tui import AMBER, BLUE, BRIGHT, GREEN, GROUND, NEON, NEON_GROUND, PINK, PURPLE, RED, SELECTED, cells
+import tui
+from tui import AMBER, BLUE, BRIGHT, GREEN, GROUND, NEON, NEON_GROUND, PINK, PURPLE, RED, SELECTED
 
 FAULT = os.environ.get('FAULT', '')
 USAGE = 'usage: rustvim FILE'
@@ -25,6 +26,16 @@ def read(path):
 def full(text):
     """The text with its final newline."""
     return text + '\n' if text and not text.endswith('\n') and FAULT != 'nofix' else text
+
+
+def raw(text):
+    """The bytes of a text from Neovim. A recorded macro can have some that are no UTF-8."""
+    return text.encode('utf-8', 'surrogateescape')
+
+
+def cells(line):
+    """As in tui.py, and a byte that is no UTF-8 as Neovim shows it."""
+    return tui.cells(''.join('<%02x>' % (ord(c) - 0xdc00) if '\udc80' <= c <= '\udcff' else c for c in line))
 
 
 def style(fg=None, bg=None, chosen=False):
@@ -105,9 +116,9 @@ def chosen(lines):
     l1, c1, l2, c2 = map(int, n)
 
     def span(line, byte):
-        b = lines[line].encode()
-        start = len(cells(b[:byte].decode()))
-        return start, start + max(1, len(cells(b[byte:].decode()[:1])))
+        b = raw(lines[line])
+        start = len(cells(b[:byte].decode('utf-8', 'surrogateescape')))
+        return start, start + max(1, len(cells(b[byte:].decode('utf-8', 'surrogateescape')[:1])))
     a, b = (l1 - 1,) + span(l1 - 1, c1), (l2 - 1,) + span(l2 - 1, c2)
     a, b = sorted([a, b])
     if kind == '^V':
@@ -127,7 +138,7 @@ def draw():
     if state['text'].endswith('\n'):
         lines.pop()
     line, byte = state['cursor'][0] - 1, state['cursor'][1]
-    start, rest = lines[line].encode()[:byte].decode(), lines[line].encode()[byte:].decode()
+    start, rest = (b.decode('utf-8', 'surrogateescape') for b in (raw(lines[line])[:byte], raw(lines[line])[byte:]))
     mode = state['mode']
     if mode[0] == 'R' and state['blocking'] and FAULT != 'r':
         mode = 'n'
@@ -185,7 +196,7 @@ def draw():
     out.append('\x1b[%d;%dH\x1b[%d q\x1b[?25h' % (y + 1, x + 1, shape))
     out = ''.join(out)
     if out != last or FAULT == 'idle':
-        os.write(1, out.encode())
+        os.write(1, raw(out))
         last = out
     return t < 1
 
@@ -208,7 +219,7 @@ def changed():
 def save(force=False):
     global clean, seen, seen_stat
     text = full(state['text'])
-    data = (BOM * bom + (text.replace('\n', '\r\n') if crlf else text)).encode()
+    data = raw(BOM * bom + (text.replace('\n', '\r\n') if crlf else text))
     try:
         if not force and changed():
             return say('the file changed on disk, :w! saves anyway')
@@ -245,6 +256,16 @@ def host(line):
         say('not a command: ' + line)
 
 
+def ended():
+    """Neovim has ended by itself, as a macro of :w and :q does. What it wrote into its own file is saved here."""
+    code = engine.job.wait(run.WAIT)
+    wrote = read(engine.dir.name + '/text').decode('utf-8', 'surrogateescape')
+    if code == 0 and wrote != text:
+        state['text'] = wrote
+        save()
+    leave(code)
+
+
 def key(k):
     global pending
     k = NAMES.get(k, k)
@@ -258,8 +279,11 @@ def key(k):
         engine.type(['<Esc>'])
         ask()
         return host(typing[1:])
-    engine.type([k])
-    ask()
+    try:
+        engine.type([k])
+        ask()
+    except run.Broken:
+        return ended()
     if k == '<CR>' and typing:
         say(engine.call('nvim_exec_lua', 'local m = vim.v.errmsg vim.v.errmsg = "" return m', []) or '')
     waits = state['blocking'] or state['mode'].startswith('no') or state['mode'] == 'n' and (k == '"' or pending == '"')
