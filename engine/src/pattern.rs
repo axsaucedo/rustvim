@@ -15,7 +15,9 @@ const STEP: usize = 3;
 const TESTED: usize = 20;
 /// The same, but of the whole pattern.
 const PASSED: usize = 21;
-const KEPT: usize = PASSED + 1;
+/// Where this round began.
+const BEGAN: usize = 22;
+const KEPT: usize = BEGAN + 1;
 
 #[derive(Clone, Debug)]
 enum Item {
@@ -1111,7 +1113,7 @@ impl Run<'_> {
                     if *endless && pattern.looks_for_circles() {
                         let line = self.line(p);
                         // Neovim runs in circles if a round took a character here without a test, and a test leads to the same round now.
-                        if p.col > 0 && kept[TESTED] != p && kept[TESTED] != self.step_back(p) {
+                        if p.col > 0 && kept[BEGAN] == self.step_back(p) && kept[TESTED].line == 0 {
                             clean.insert((at, p));
                         }
                         if !new && p.col < line.len() {
@@ -1125,8 +1127,10 @@ impl Run<'_> {
                     if pattern.has_same {
                         new = rounds.insert((at, p, kept[..TESTED].to_vec()));
                     }
-                    later.push(Later::Keep(TESTED, kept[TESTED]));
-                    kept[TESTED] = Pos::default();
+                    for (slot, place) in [(TESTED, Pos::default()), (BEGAN, p)] {
+                        later.push(Later::Keep(slot, kept[slot]));
+                        kept[slot] = place;
+                    }
                     go(new)
                 }
                 Node::Look(ahead, len) => {
