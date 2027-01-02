@@ -11,13 +11,20 @@ const MOST_NODES: usize = 20_000;
 const MOST_DEEP: usize = 50;
 /// What one step costs, and one place to come back to, in the units of the budget for a key.
 const STEP: usize = 3;
-/// The starts and ends of the match and of nine groups are kept, and behind them where a place was tested last in this round.
-const TESTED: usize = 20;
-/// The same, but of the whole pattern.
-const PASSED: usize = 21;
-/// Where this round began.
-const BEGAN: usize = 22;
-const KEPT: usize = BEGAN + 1;
+/// What the walk behind a match may cost that looks for circles.
+const CIRCLES: usize = 2_000 * STEP;
+/// The starts and ends of the match and of nine groups are kept, and behind them what a walk has to know of its way: where a \ze in a look
+/// ahead was, and where that look ahead began,
+const GROUPS: usize = 20;
+const ENDED: usize = 20;
+const LOOKED: usize = 21;
+/// where a place was tested last in this round, and in the whole pattern,
+const TESTED: usize = 22;
+const PASSED: usize = 23;
+/// where this round began, and how many began there, which is kept as a line.
+const BEGAN: usize = 24;
+const ROUNDS: usize = 25;
+const KEPT: usize = ROUNDS + 1;
 
 #[derive(Clone, Debug)]
 enum Item {
@@ -67,7 +74,7 @@ enum Node {
     /// Goes on in the first place, and in the second if that fails.
     Split(isize, isize),
     Jump(isize),
-    /// The start of a round that can match nothing. It fails where it was before, which ends a loop, and the groups of the empty round count.
+    /// The start of a round that can match nothing, and whether the loop has no last round. It fails where it was before, which ends a loop, and the groups of the empty round count.
     Round(bool),
     /// Looks ahead with the nodes up to the Found at that distance. False if they must not match.
     Look(bool, usize),
@@ -811,6 +818,8 @@ struct Run<'a> {
     steps: &'a mut usize,
     /// The places of the first match, while what comes before its end is walked only to see whether Neovim runs in circles there.
     first: Option<Vec<Pos>>,
+    /// How many steps have to be left. That walk may take a part of them only.
+    least: usize,
 }
 
 /// Nodes and places from where nothing was found, or where the matcher is on its way.
@@ -845,6 +854,7 @@ impl Run<'_> {
         let nodes = &self.pattern.nodes;
         let mut old = kept.to_vec();
         for way in later.iter().rev() {
+            *self.steps = self.steps.saturating_sub(1);
             let first = match way {
                 Later::Keep(slot, place) => {
                     old[*slot] = *place;
@@ -854,11 +864,14 @@ impl Run<'_> {
                 Later::Try(node, place) if *place == p => *node,
                 _ => break,
             };
-            let mut seen = HashSet::new();
             let mut todo = vec![(first, starts(&old))];
             while let Some((at, mut starts)) = todo.pop() {
-                *self.steps = self.steps.saturating_sub(1);
-                if !seen.insert(at) {
+                *self.steps = self.steps.saturating_sub(2 * STEP);
+                if *self.steps < self.least {
+                    return;
+                }
+                let plain = &mut found.get_or_insert_default().plain;
+                if !plain.insert((at, p, starts)) {
                     continue;
                 }
                 match &nodes[at] {
@@ -866,10 +879,7 @@ impl Run<'_> {
                         todo.extend([b, a].map(|by| (at.wrapping_add_signed(*by), starts)));
                     }
                     Node::Jump(by) => todo.push((at.wrapping_add_signed(*by), starts)),
-                    Node::Round(_) => {
-                        found.get_or_insert_default().plain.insert((at, p, starts));
-                        todo.push((at + 1, starts));
-                    }
+                    Node::Round(_) | Node::Many { least: 0, .. } => todo.push((at + 1, starts)),
                     Node::Save(slot) => {
                         match slot {
                             1 => starts[10] = p,
@@ -878,12 +888,7 @@ impl Run<'_> {
                         }
                         todo.push((at + 1, starts));
                     }
-                    node => {
-                        found.get_or_insert_default().plain.insert((at, p, starts));
-                        if matches!(node, Node::Many { least: 0, .. }) {
-                            todo.push((at + 1, starts));
-                        }
-                    }
+                    _ => {}
                 }
             }
         }
@@ -1001,7 +1006,10 @@ impl Run<'_> {
         let has_ways = pattern.has_ways;
         let visits_once = pattern.has_empty && !pattern.has_same;
         loop {
-            if *self.steps < 2 * STEP {
+            if *self.steps < self.least {
+                if self.first.is_some() {
+                    return Ok(false);
+                }
                 *self.steps = 0;
                 return Err(TooLong);
             }
@@ -1028,13 +1036,19 @@ impl Run<'_> {
                 }
                 Node::Found if at + 1 < pattern.nodes.len() => return Ok(true),
                 Node::Found => {
-                    if kept[1].line == 0 {
+                    // A \ze in a look ahead counts if no character was taken behind that.
+                    if kept[ENDED].line > 0 && kept[LOOKED] == p {
+                        kept[1] = kept[ENDED];
+                    } else if kept[1].line == 0 {
                         kept[1] = p;
                     }
                     if !pattern.looks_for_circles() {
                         return Ok(true);
                     }
-                    self.first.get_or_insert_with(|| kept.to_vec());
+                    if self.first.is_none() {
+                        self.first = Some(kept.to_vec());
+                        self.least = self.steps.saturating_sub(CIRCLES).max(2 * STEP);
+                    }
                     None
                 }
                 Node::LineStart => go(p.col == 0),
@@ -1110,7 +1124,14 @@ impl Run<'_> {
                     _ => go(true),
                 },
                 Node::Split(first, second) => {
-                    if pattern.has_same || pattern.has_empty || failed.insert((at, p)) {
+                    // An empty round may pass a fork once more, as its groups differ then.
+                    let rounds = if kept[BEGAN] == p {
+                        kept[ROUNDS].line
+                    } else {
+                        0
+                    };
+                    let way = at + rounds * pattern.nodes.len();
+                    if pattern.has_same || failed.insert((way, p)) {
                         later.push(Later::Try(at.wrapping_add_signed(*second), p));
                         Some((at.wrapping_add_signed(*first), p))
                     } else {
@@ -1139,13 +1160,24 @@ impl Run<'_> {
                         }
                     }
                     if pattern.has_same {
+                        // The groups are copied, which costs more than a step.
+                        *self.steps = self.steps.saturating_sub(GROUPS);
                         new = seen.get_or_insert_default().rounds.insert((
                             at,
                             p,
-                            kept[..TESTED].to_vec(),
+                            kept[..GROUPS].to_vec(),
                         ));
                     }
-                    for (slot, place) in [(TESTED, Pos::default()), (BEGAN, p)] {
+                    let before = if kept[BEGAN] == p {
+                        kept[ROUNDS].line
+                    } else {
+                        0
+                    };
+                    let rounds = Pos {
+                        line: before + 1,
+                        col: 0,
+                    };
+                    for (slot, place) in [(TESTED, Pos::default()), (BEGAN, p), (ROUNDS, rounds)] {
                         later.push(Later::Keep(slot, kept[slot]));
                         kept[slot] = place;
                     }
@@ -1156,9 +1188,10 @@ impl Run<'_> {
                     let end = std::mem::take(&mut inside[1]);
                     let found = self.run(at + 1, p, &mut inside, &mut Failed::new())?;
                     if found && *ahead {
-                        if inside[1].line == 0 {
-                            inside[1] = end;
+                        if inside[1].line > 0 {
+                            (inside[ENDED], inside[LOOKED]) = (inside[1], p);
                         }
+                        inside[1] = end;
                         // A \zs in there does not move the start of the match.
                         for slot in 1..TESTED {
                             if kept[slot] != inside[slot] {
@@ -1247,6 +1280,7 @@ impl Pattern {
             ignore_case: self.ignore_case.unwrap_or(ignore_case),
             steps,
             first: None,
+            least: 2 * STEP,
         };
         let text = lines.get(line - 1).map_or("", |l| l);
         let mut failed = Failed::new();
