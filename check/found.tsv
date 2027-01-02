@@ -187,3 +187,9 @@ x\naab\n	/\(a\|^\)*b<CR>
 aa\n	:%s/a\(.\zs\)\@=/[&]/<CR>
 ab\n	:%s/a\(b\ze\)\@=/[&]/<CR>
 a\nb\n	:%s/\(\_s\)\@=\1/x/g<CR>
+xab\n	:%s/x\(a\ze\)\@=ab/[&]/<CR>
+xab\n	:%s/x\(ab\ze\)\@=c*/[&]/<CR>
+xab\n	:%s/x\ze\(a\ze\)\@=/[&]/<CR>
+b\n	:%s/\(^\|\)\%(b\|x\)/[&]/<CR>
+the quick brown fox jumps over the lazy dog\n	:%s/\%(\w*\|\s*\)\{20}#/x/<CR>
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n	:%s/\(^\|a*\)*$/[&]/<CR>
