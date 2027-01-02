@@ -179,3 +179,11 @@ ab\ncdefg\n	l3i<cursor 2 4>x<Up>y<Esc>j
 ab\ncdefg\n	li<cursor 2 4><Up>
 1x]\nab\ncd\n	jj0?]\n\zs<CR>n
 ab\n1 _b\nc\n	:%s/.\+\|\_s\+\a\{-}\zs//g<CR>
+aab\n	:%s/\(\(a\{-1,}b*\)*\)*/(\1)/g<CR>
+aa\n	:%s/\(^\|a\=\)a/(\1)/<CR>
+a\n	:%s/\(a*$\)*/(\1)/g<CR>
+aab\n	:%s/\(a\|^\)*b/[&]/<CR>
+x\naab\n	/\(a\|^\)*b<CR>
+aa\n	:%s/a\(.\zs\)\@=/[&]/<CR>
+ab\n	:%s/a\(b\ze\)\@=/[&]/<CR>
+a\nb\n	:%s/\(\_s\)\@=\1/x/g<CR>
