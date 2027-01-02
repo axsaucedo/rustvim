@@ -1124,14 +1124,17 @@ impl Run<'_> {
                     _ => go(true),
                 },
                 Node::Split(first, second) => {
-                    // An empty round may pass a fork once more, as its groups differ then.
+                    // An empty round may pass a fork once more, as its groups differ then. A fork in front of a round leaves that to the round.
                     let rounds = if kept[BEGAN] == p {
                         kept[ROUNDS].line
                     } else {
                         0
                     };
                     let way = at + rounds * pattern.nodes.len();
-                    if pattern.has_same || failed.insert((way, p)) {
+                    if pattern.has_same
+                        || matches!(pattern.nodes[at + 1], Node::Round(_))
+                        || failed.insert((way, p))
+                    {
                         later.push(Later::Try(at.wrapping_add_signed(*second), p));
                         Some((at.wrapping_add_signed(*first), p))
                     } else {
